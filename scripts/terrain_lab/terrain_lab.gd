@@ -2772,15 +2772,16 @@ func resolve_structure_change(result: Dictionary) -> void:
 	queue_redraw()
 
 const SustainLedger = preload("res://scripts/terrain_lab/site_sustain.gd")
-## The supply ledgers and the Site clock take the same accepted windows, but a ledger adds each to a large absolute time
-## (at + seconds: ~3e-11 s of rounding at 4e5 s, of one sign for long runs) and the minute clock closes a minute a step
-## ends within 1e-8 minutes of. Measured 2026-11-28 (溪前鎮 at x16, after the Site clock counted every window): the two
-## parted by ~1e-9 s an hour, 1.5e-7 s in five days; a year in one Site reaches the save's 1e-5 s (供養時鐘超前／落後
-## Site). So after a frame's steps a ledger within LEDGER_CLOCK_TOLERANCE of the Site clock reads it, as a Region
-## frame's ledgers read its frame clock (_region_advance_original_party_body). It never moves a ledger across a meal: the
-## new time keeps every cohort's meal_until at or after it and within its next meal (SiteSustain.validate), and stays in
-## the same meal period, else the ledger waits for the next frame.
-const LEDGER_CLOCK_TOLERANCE := 0.000001
+## The supply ledgers and the Site clock take the same accepted windows, but the minute clock drops a window under 1e-8
+## minutes and closes a minute within 1e-8 minutes of its end (SiteRuntime.advance), and a ledger adds each window to a
+## large absolute time (at + seconds: ~3e-11 s of rounding at 4e5 s). A town at x16 cut runs of windows that short (an
+## action residue to an exchange query boundary, 2.4e-10 action s) and its ledgers ran 4.6e-5 s ahead in some 40 frames,
+## up to 1.2e-6 s a frame: every later save was refused (供養時鐘超前 Site; found 2026-11-28, 選現成人物 captain in
+## 溪前鎮, day 2). So after a frame's steps a ledger within LEDGER_CLOCK_TOLERANCE (5e-6 s, half the save's 1e-5 s) of
+## the Site clock reads it, as a Region frame's ledgers read its frame clock (_region_advance_original_party_body). It
+## never moves a ledger across a meal: the new time keeps every cohort's meal_until at or after it and within its next
+## meal (SiteSustain.validate), and stays in the same meal period, else the ledger waits for the next frame.
+const LEDGER_CLOCK_TOLERANCE := 0.000005
 
 func _reanchor_supply_ledgers() -> void:
 	if terrain == null or terrain.site.is_empty(): return
@@ -10013,7 +10014,8 @@ func _prepare_region_main_interval(maximum: float, local_tactical: float, travel
 	# the step asks for. The clipped interval is the one the late clip below makes from the same limit.
 	var gd_originals := false
 	for original: TerrainLab in originals: gd_originals = gd_originals or not (original.crowd_site != null and original.crowd_site.active)
-	if not gd_originals and limited < accepted_action - ACTION_TIME_EPSILON:
+	# Only a positive limit: a zero one is the zero-time endpoint refused below, as before (a zero-width clip is not asked for).
+	if not gd_originals and limited > ACTION_TIME_EPSILON and limited < accepted_action - ACTION_TIME_EPSILON:
 		interval = slot.preview_region_interval(limited, simulation_speed, minf(limited, tactical))
 		if not interval.get("ok", false) or interval.get("pending", false): return _region_preflight_failure(originals, interval)
 		accepted_action = float(interval.action_end) - float(interval.action_begin)

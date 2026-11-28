@@ -4210,14 +4210,13 @@ static func advance(data: TerrainData, real_seconds: float, worker_ready: bool =
 	# Float residue below the clock epsilon is the same finished combat; left in place it reaches the native begin
 	# window as a sub-representable prefix that makes no progress (site_fire_native_admission_test, DIAG8).
 	if float(data.site.combat_left) <= 0.000000000001: data.site["combat_left"] = 0.0
-	# Every accepted window is Site time, however short. The loop once stopped at 1e-8 minutes (6e-7 game s): a native
-	# begin window that short (the action residual to an exchange query boundary, 2.4e-10 action s at x16) moved the
-	# supply ledgers and not the minute phase. The phase then lay under its grid, the next boundaries it bounds came
-	# short, and their residues were cut as windows that short again: a town at x16 ground through frames where the Site
-	# clock stood still while its ledgers ran 4.6e-5 s ahead, and every later save was refused (供養時鐘超前 Site; found
-	# 2026-11-28, 選現成人物 captain in 溪前鎮, day 2). The loop ends: a slice either takes all that is left or closes
-	# the minute (1 - phase >= 1e-8 after the snap below).
-	while minutes > 0.0:
+	# The minute clock keeps its 1e-8 minute floor and closes a minute within 1e-8 minutes of its end, as it always did:
+	# both absorb the float residue of the Region clock's game/action round trip, so a live Site and a cold Site replaying
+	# its journal see the same minute boundaries. Counting every window and closing only at the end (2026-11-28,
+	# 190d3fd/d086f8d) left residues that no step could take (a 1e-9 s piece below the action epsilon: a band's route
+	# stood the world still, a cold village refused its journal REGION_OWNER_UNCLIPPED_ENDPOINT) and was reverted
+	# 2026-11-29. What the floor drops the supply ledgers no longer keep: TerrainLab._reanchor_supply_ledgers.
+	while minutes > 0.00000001:
 		var slice := minf(minutes, 1.0 - float(data.site.phase))
 		data.site["phase"] = float(data.site.phase) + slice
 		if checked_point:
@@ -4228,14 +4227,7 @@ static func advance(data: TerrainData, real_seconds: float, worker_ready: bool =
 				crew_work.call(slice * 60.0) # Same original legacy phase.
 			advance_ship_builds(data, occupied)
 		minutes -= slice
-		# The minute closes when a slice reached its end (a float residue under 1e-12 minutes) or when the phase would
-		# pass the saved range (0.999999999). It once closed within 1e-8 minutes of the end, so a step ending up to
-		# 6e-7 s before the minute moved the Site clock that much ahead; with every window counted (above) nothing took
-		# it back, the Site ran ahead of the Region grid and a grid-aligned step then overran the minute the shared
-		# point checks (prepare_shared_runtime_work_prefix, INVALID_INTERVAL on every frame: the world stood still, found
-		# 2026-11-28, leader start in 溪前鎮 at x16, day 5). A step ending earlier inside the minute's last 6e-7 s keeps its
-		# phase; the next step's minute limit cuts the rest (_region_owner_action_limit) and closes it exactly.
-		if float(data.site.phase) >= 1.0 - 0.000000000001 or float(data.site.phase) > 0.999999999:
+		if float(data.site.phase) >= 0.99999999:
 			data.site["phase"] = 0.0
 			data.site["minute"] = int(data.site.minute) + 1
 			if checked_point: checked_clock["minute_due"] = true
