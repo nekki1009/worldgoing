@@ -9464,10 +9464,16 @@ func _region_land_route_preview(party: Dictionary, plan: Dictionary, path: Strin
 	var weather_end := to
 	var registry: Variant = control.get("faction_registry", {})
 	if registry is Dictionary and RegionWeather.enabled(registry):
-		var now := RegionWeather.at(str(pin.get("world_instance_id", "")), str(pin.get("atlas_id", "")), Vector2i(int(node.site[0]), int(node.site[1])), world)
+		# A Region clock a float residue short of a slot's end is already in the next slot (RegionTravel.EPS, as the upkeep
+		# events): the piece to that end (1e-9 game s at 107999.999999999 against 108000) was below the step's action
+		# epsilon, so the joint interval was cut to zero at it on every step and the world stood still (found 2026-11-29: a
+		# band sent home from the 6th head's village, day 1 06:00).
+		var weather_time := world
+		if RegionWeather.slot_end(world) - world <= RegionTravel.EPS: weather_time = RegionWeather.slot_end(world)
+		var now := RegionWeather.at(str(pin.get("world_instance_id", "")), str(pin.get("atlas_id", "")), Vector2i(int(node.site[0]), int(node.site[1])), weather_time)
 		options.speed_multiplier = float(options.speed_multiplier) * RegionWeather.speed_factor(now)
 		options["rest_factor"] = RegionWeather.rest_factor(now, RegionWeather.sheltered(input))
-		weather_end = minf(to, RegionWeather.slot_end(world))
+		weather_end = minf(to, RegionWeather.slot_end(weather_time))
 	var endpoint := RegionTravel.next_upkeep_event(input, options.merged({"until": weather_end}, true))
 	if not endpoint.ok: return endpoint
 	var end := minf(weather_end, float(endpoint.at))

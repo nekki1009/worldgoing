@@ -69,6 +69,8 @@ func _run() -> void:
 	if "--profile" in OS.get_cmdline_user_args():
 		lab.combat_profile_enabled = true
 		lab.combat_profile_usec = {}
+		slot.profile_enabled = true # the Region slot's own stages (qe_*, ...), printed with the Lab's
+		slot.profile_usec = {}
 	print("LONGRUN %s %s at %s, day %d" % [role, str(person.name), str(person.site), first_day])
 	for frame: int in range(4000000):
 		await process_frame
@@ -118,6 +120,9 @@ func _run() -> void:
 		stages.sort_custom(func(x: Variant, y: Variant) -> bool: return float(lab.combat_profile_usec[x]) > float(lab.combat_profile_usec[y]))
 		var run_days := maxf(1.0, float(last_day - first_day))
 		for stage: Variant in stages.slice(0, 50): print("LONGRUN stage %s %.2f s a game day" % [str(stage), float(lab.combat_profile_usec[stage]) / 1000000.0 / run_days])
+		var slot_stages: Array = slot.profile_usec.keys()
+		slot_stages.sort_custom(func(x: Variant, y: Variant) -> bool: return float(slot.profile_usec[x]) > float(slot.profile_usec[y]))
+		for stage: Variant in slot_stages.slice(0, 30): print("LONGRUN slot stage %s %.2f s a game day" % [str(stage), float(slot.profile_usec[stage]) / 1000000.0 / run_days])
 	print("LONGRUN_PASS %s %d days in %.0f s" % [role, last_day - first_day, float(Time.get_ticks_msec() - started_ms) / 1000.0])
 	_finished = true
 	TerrainArmy.release_contact_source()
