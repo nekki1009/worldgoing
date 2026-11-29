@@ -5,6 +5,9 @@ extends SceneTree
 ## Site (ignoring himself, and ignoring nobody), and his route home and to three fixed far cells is searched both ways.
 ## The memo reads the vehicles' claimed cells, the crowd's occupancy mask and the crowd-owned teams once per search
 ## (2026-11-29: a town's housing return read them again for each of ~1,000 searched cells).
+## The work team's search test (SiteWorkTeam._search_occupied: one work selection or travel route) is checked the same
+## way for the first workers against the per-step `occupied` test: every cell, the routes to the far cells, and the
+## zone choice (SiteRuntime.choose_task) each worker would make.
 const SITE := "res://scenes/terrain_lab/TerrainLab.tscn"
 const RegionEntry = preload("res://scripts/region_lab/region_entry.gd")
 const ScenarioPeople = preload("res://scripts/main_menu/scenario_people.gd")
@@ -15,6 +18,8 @@ var _checks := 0
 var _cells := 0
 var _routes := 0
 var _found := 0
+var _workers := 0
+var _choices := 0
 var _failed := false
 
 func _arg(name: String, fallback: String) -> String:
@@ -60,6 +65,44 @@ func _compare(lab: TerrainLab, when: String) -> void:
 			if old != new:
 				_fail("%s person %d from %s to %s: route %d cells, route blocker %d cells" % [when, identity, str(person.cell), str(goal), old.size(), new.size()])
 				return
+	_compare_workers(lab, when)
+
+func _compare_workers(lab: TerrainLab, when: String) -> void:
+	var terrain: TerrainData = lab.terrain
+	var far: Array[Vector2i] = [Vector2i(2, 2), Vector2i(terrain.size.x - 3, terrain.size.y / 2), Vector2i(terrain.size.x / 2, terrain.size.y - 3)]
+	var wt: RefCounted = lab.site_controller.work_team
+	for identity: int in wt.active_ids().slice(0, RESIDENTS_A_CHECK):
+		var worker: Dictionary = wt._person(identity)
+		if worker.is_empty(): continue
+		_workers += 1
+		var team: Variant = worker.owner
+		var index := int(worker.unit)
+		var threats := {}
+		var occupied := func(cell: Vector2i) -> bool: return wt._occupied(cell, team, index) or bool(lab._fatigue_threat(cell, team.faction_id, team, index, threats))
+		var searched: Callable = wt._search_occupied(team, index, threats)
+		for y: int in range(terrain.size.y):
+			for x: int in range(terrain.size.x):
+				var cell := Vector2i(x, y)
+				_cells += 1
+				if bool(occupied.call(cell)) != bool(searched.call(cell)):
+					_fail("%s worker %d: cell %s occupied %s, search %s" % [when, identity, str(cell), str(occupied.call(cell)), str(searched.call(cell))])
+					return
+		for goal: Vector2i in far:
+			var old: Array[Vector2i] = terrain.path_between(worker.cell, goal, occupied)
+			var new: Array[Vector2i] = terrain.path_between(worker.cell, goal, wt._search_occupied(team, index, threats))
+			_routes += 1
+			if not old.is_empty(): _found += 1
+			if old != new:
+				_fail("%s worker %d from %s to %s: route %d cells, search %d cells" % [when, identity, str(worker.cell), str(goal), old.size(), new.size()])
+				return
+		var task: Dictionary = worker.row.get("work_task", {}).duplicate(true)
+		var claims: Dictionary = wt.reserved_targets(identity)
+		var first: Dictionary = SiteRuntime.choose_task(terrain, worker.cell, occupied, task.duplicate(true), worker.row.cargo, claims, int(team.faction_id))
+		var second: Dictionary = SiteRuntime.choose_task(terrain, worker.cell, wt._search_occupied(team, index, threats), task.duplicate(true), worker.row.cargo, claims, int(team.faction_id))
+		_choices += 1
+		if JSON.stringify(first) != JSON.stringify(second):
+			_fail("%s worker %d chooses %s, with the search %s" % [when, identity, JSON.stringify(first), JSON.stringify(second)])
+			return
 
 func _run() -> void:
 	var role := _arg("role", "captain")
@@ -102,15 +145,20 @@ func _run() -> void:
 		await process_frame
 		lab._process(1.0 / 30.0)
 		lab.site_controller.person_actions.settle_after_contacts()
+		var elapsed := int(lab.terrain.site.minute) - start
+		# The workers on duty depend on the run (a slower machine shifts the town's day); the first ones are checked as
+		# soon as they start, and the run goes on (up to three times as long) until some were.
+		if _workers == 0 and not lab.site_controller.work_team.active_ids().is_empty(): _compare_workers(lab, "minute %d, first workers" % elapsed)
+		if elapsed >= hours * 60 and _workers > 0 or elapsed >= hours * 180: break
 		if int(lab.terrain.site.minute) < next: continue
 		next = int(lab.terrain.site.minute) + every
-		_compare(lab, "minute %d" % (int(lab.terrain.site.minute) - start))
-		if int(lab.terrain.site.minute) - start >= hours * 60: break
+		_compare(lab, "minute %d" % elapsed)
 	if _found == 0: _fail("no route was found (the test proves nothing)")
+	if _workers == 0: _fail("no worker was checked (the test proves nothing)")
 	TerrainArmy.release_contact_source()
 	await process_frame
 	if _failed:
 		quit(1)
 		return
-	print("ROUTE_BLOCKER_PARITY_PASS %d resident checks, %d cells, %d routes (%d found)" % [_checks, _cells, _routes, _found])
+	print("ROUTE_BLOCKER_PARITY_PASS %d resident checks, %d worker checks, %d cells, %d routes (%d found), %d work choices" % [_checks, _workers, _cells, _routes, _found, _choices])
 	quit(0)

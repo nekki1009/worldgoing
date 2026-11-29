@@ -422,13 +422,15 @@ func _advance_selected(seconds: float, prepare_only: bool = false) -> Dictionary
 			if not _work_retry_ready(identity, person, seconds, prepare_only):
 				continue
 			var selected := SiteRuntime.fail("NO_TARGET")
+			# One selection is one search: the vehicle and the zone choices read the same unchanged Site.
+			var searched := _search_occupied(team, index, threats)
 			if SiteRuntime.inventory_size(row.cargo) == 0:
-				selected = _choose_vehicle_task(team, person.cell, occupied, claims)
+				selected = _choose_vehicle_task(team, person.cell, searched, claims)
 			if not bool(selected.ok):
 				var excluded: Dictionary = claims
 				var job_excluded := ResidentWork.excluded_for(lab.terrain.site, identity)
 				if not job_excluded.is_empty(): excluded = claims.merged(job_excluded) # 平民 C2: only the household's job.
-				selected = SiteRuntime.choose_task(lab.terrain, person.cell, occupied, task, row.cargo, excluded, int(team.faction_id))
+				selected = SiteRuntime.choose_task(lab.terrain, person.cell, searched, task, row.cargo, excluded, int(team.faction_id))
 			SiteRuntime.assign_task(lab.terrain, selected, task)
 			if not bool(selected.ok):
 				_retry_left[identity] = RETRY_SECONDS
@@ -450,7 +452,7 @@ func _advance_selected(seconds: float, prepare_only: bool = false) -> Dictionary
 			task["mode"] = "travel"
 			if not _work_retry_ready(identity, person, seconds, prepare_only):
 				continue
-			var next := _next_step(identity, person.cell, destination, occupied)
+			var next := _next_step(identity, person.cell, destination, _search_occupied(team, index, threats))
 			if next == TerrainArmy.INVALID_CELL or not _work_step(person, next):
 				_routes.erase(identity)
 				_retry_left[identity] = RETRY_SECONDS
@@ -1149,7 +1151,34 @@ func _person(identity: int) -> Dictionary:
 	person["row"] = person.owner.combat_units[index]
 	return person
 
-func _occupied(cell: Vector2i, requesting_team: Variant, requesting_index: int) -> bool:
+## One search's occupied test (a work selection, a travel route): the same answer as the per-step `occupied` test,
+## `_occupied(cell, team, index) or lab._fatigue_threat(cell, ...)`, for every cell, with _occupied's cell-independent reads
+## made once for the search (see `search` there). Nothing moves during one search; make a new one for each.
+func _search_occupied(team: Variant, index: int, threats: Dictionary) -> Callable:
+	var search := {}
+	return func(cell: Vector2i) -> bool:
+		return _occupied(cell, team, index, search) or bool(lab._fatigue_threat(cell, team.faction_id, team, index, threats))
+
+## `search` (optional): a memo the cells of one search share (_search_occupied). Every read here is pure and nothing moves
+## during a search, so these are read once: the requester's identity, the vehicles' claimed cells (when vehicle_blocked is
+## the vehicles' own blocks_cell), the native siege occupancy mask, the deployment registry and the actors and teams the
+## crowd does not own. A worker whose job was out of reach searched ~9,000 cells at ~11 us each (2026-11-29, 180 ms).
+func _occupied(cell: Vector2i, requesting_team: Variant, requesting_index: int, search: Variant = null) -> bool:
+	if search is Dictionary:
+		if search.is_empty(): _prepare_search_occupied(search, requesting_team, requesting_index)
+		if search.vehicle_cells is Dictionary:
+			if search.vehicle_cells.has(cell): return true
+		elif vehicle_blocked.is_valid() and bool(vehicle_blocked.call(cell)): return true
+		if search.siege is PackedByteArray:
+			if not lab.terrain.contains(cell): return true
+			var mask: PackedByteArray = search.siege
+			if mask.size() != lab.terrain.size.x * lab.terrain.size.y or mask[lab.terrain.index(cell)] != 0: return true
+		if search.registry != null:
+			var leased: Variant = search.registry.slot_owners.get(cell)
+			if leased != null and int(leased.formation_id) != requesting_team.team_id: return true
+		for actor: TerrainTestCharacter in search.actors:
+			if not actor.site_exited and (actor.terrain_cell == cell or actor.is_moving() and actor.movement_from_cell == cell): return true
+		return _teams_occupy(cell, requesting_team, requesting_index, search.teams)
 	if vehicle_blocked.is_valid() and bool(vehicle_blocked.call(cell)):
 		return true
 	if "crowd_site" in lab and lab.crowd_site != null and lab.crowd_site.active:
@@ -1167,8 +1196,22 @@ func _occupied(cell: Vector2i, requesting_team: Variant, requesting_index: int) 
 		if actor.person_id == requesting_team.combat_identity(requesting_index): continue
 		if not actor.site_exited and (actor.terrain_cell == cell or actor.is_moving() and actor.movement_from_cell == cell):
 			return true
-	for team: TerrainArmy in lab.combat_armies:
-		if _native_active() and lab.crowd_site.owns_original_team(team): continue
+	return _teams_occupy(cell, requesting_team, requesting_index, lab.combat_armies, true)
+
+func _prepare_search_occupied(search: Dictionary, requesting_team: Variant, requesting_index: int) -> void:
+	var identity: int = requesting_team.combat_identity(requesting_index)
+	var vehicles: Variant = lab.site_controller.vehicles if lab.get("site_controller") != null else null
+	search["vehicle_cells"] = vehicles.claimed_cells() if vehicles != null and vehicle_blocked.is_valid() and vehicle_blocked == Callable(vehicles, "blocks_cell") else null
+	search["siege"] = lab.crowd_site.siege_people_mask([identity]) if "crowd_site" in lab and lab.crowd_site != null and lab.crowd_site.active else null
+	search["registry"] = lab.combat_movement_coordinator.deployment_registry if "combat_movement_coordinator" in lab and lab.combat_movement_coordinator != null else null
+	var native := _native_active()
+	search["actors"] = lab.combat_actors.filter(func(actor: TerrainTestCharacter) -> bool: return not (native and lab.crowd_site.contains_person(actor.person_id)) and actor.person_id != identity)
+	search["teams"] = lab.combat_armies.filter(func(team: TerrainArmy) -> bool: return not (native and lab.crowd_site.owns_original_team(team)))
+
+## _occupied's team part over `teams`; `check_owned`: skip the crowd-owned ones here (a search passes them pre-filtered).
+func _teams_occupy(cell: Vector2i, requesting_team: Variant, requesting_index: int, teams: Array, check_owned: bool = false) -> bool:
+	for team: TerrainArmy in teams:
+		if check_owned and _native_active() and lab.crowd_site.owns_original_team(team): continue
 		# Actual cells, including settled KO/dead bodies, outlive combat maps.
 		for index in range(team.cells.size()):
 			if team.combat_identity(index) == requesting_team.combat_identity(requesting_index) or bool(team.combat_hot_get(index, &"site_exited", false)) or team._ship_embarked(index): continue
