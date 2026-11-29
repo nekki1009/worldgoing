@@ -123,6 +123,7 @@ func _run() -> void:
 		var slot_stages: Array = slot.profile_usec.keys()
 		slot_stages.sort_custom(func(x: Variant, y: Variant) -> bool: return float(slot.profile_usec[x]) > float(slot.profile_usec[y]))
 		for stage: Variant in slot_stages.slice(0, 30): print("LONGRUN slot stage %s %.2f s a game day" % [str(stage), float(slot.profile_usec[stage]) / 1000000.0 / run_days])
+	print("LONGRUN memory: static %.0f MB, objects %d" % [OS.get_static_memory_usage() / 1048576.0, int(Performance.get_monitor(Performance.OBJECT_COUNT))])
 	print("LONGRUN_PASS %s %d days in %.0f s" % [role, last_day - first_day, float(Time.get_ticks_msec() - started_ms) / 1000.0])
 	_finished = true
 	TerrainArmy.release_contact_source()

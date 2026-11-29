@@ -2170,8 +2170,20 @@ func _route_context_detached(original: TerrainData, cache_key: String, use_cache
 		_route_context_cache[cache_key] = detached
 		RegionRoute.register_readonly_body(detached, "%d|%s" % [get_instance_id(), cache_key])
 		_route_context_cache_order.append(cache_key)
-		while _route_context_cache_order.size() > ROUTE_CONTEXT_CACHE_LIMIT:
-			var evicted: String = _route_context_cache_order.pop_front()
+		# Perf (2026-11-29, a village of demo A at x16: 7 Site files read and parsed again on every route context, 1,447 a
+		# game day, ~90 s): the cache held 32 bodies for a world of 46 Sites plus the live ones, so a context asking for
+		# every Site evicted the files it then had to read again. The cache now holds every Site of the marker (and 16
+		# more), and a full cache gives up a live body first: a live key changes with its Site every step, while a file's
+		# (path and SHA-256) stays until the file is written again.
+		var limit := maxi(ROUTE_CONTEXT_CACHE_LIMIT, _marker.get("sites", {}).size() + 16)
+		while _route_context_cache_order.size() > limit:
+			var at := 0
+			for index: int in _route_context_cache_order.size():
+				if _route_context_cache_order[index].begins_with("live|"):
+					at = index
+					break
+			var evicted: String = _route_context_cache_order[at]
+			_route_context_cache_order.remove_at(at)
 			RegionRoute.unregister_readonly_body(_route_context_cache.get(evicted))
 			_route_context_cache.erase(evicted)
 			_route_context_file_navigation.erase(evicted)
