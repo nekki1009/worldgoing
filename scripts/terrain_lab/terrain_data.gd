@@ -272,7 +272,20 @@ func path_water_between(start: Vector2i, goal: Vector2i, blocked: Callable = Cal
 	result.reverse()
 	return result
 
+## The plain TerrainData script, read once (a subclass that overrides a step rule keeps the generic search below).
+static var _plain_script: Script = null
+
+## A shortest route from `start` to `goal` (both excluded / included as before) over can_step edges, skipping cells
+## `blocked` refuses and edges `step_blocked` refuses; empty when none. Breadth-first in DIRECTIONS order: the first
+## route found wins. On the plain TerrainData the search reads the step rules from the arrays directly
+## (_path_between_plain, the same answer: terrain_path_fast_parity_test); a subclass keeps the generic search.
 func path_between(start: Vector2i, goal: Vector2i, blocked: Callable = Callable(), step_blocked: Callable = Callable()) -> Array[Vector2i]:
+	if _plain_script == null: _plain_script = (load("res://scripts/terrain_lab/terrain_data.gd") as Script)
+	if get_script() == _plain_script: return _path_between_plain(start, goal, blocked, step_blocked)
+	return _path_between_generic(start, goal, blocked, step_blocked)
+
+## path_between through can_step itself (every subclass, and the reference the plain search is tested against).
+func _path_between_generic(start: Vector2i, goal: Vector2i, blocked: Callable = Callable(), step_blocked: Callable = Callable()) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	if not is_walkable(start) or not is_walkable(goal) or start == goal:
 		return result
@@ -299,6 +312,74 @@ func path_between(start: Vector2i, goal: Vector2i, blocked: Callable = Callable(
 	var cursor := goal
 	while cursor != start:
 		result.append(cursor)
+		cursor = previous[cursor]
+	result.reverse()
+	return result
+
+## _path_between_generic on the plain TerrainData with can_step (can_step_static with no profile: can_navigation_step
+## and static_blocked) and is_walkable read from the arrays once per search, and the visited cells kept by index. The same
+## cells are visited in the same order, and `blocked` / `step_blocked` are called for the same cells in the same order.
+## A town's route searches spent ~3 us a searched cell in the can_step calls and the Vector2i dictionary (2026-11-29).
+func _path_between_plain(start: Vector2i, goal: Vector2i, blocked: Callable, step_blocked: Callable) -> Array[Vector2i]:
+	var result: Array[Vector2i] = []
+	if not is_walkable(start) or not is_walkable(goal) or start == goal:
+		return result
+	var width := size.x
+	var height := size.y
+	var walk := flags
+	var bridge := bridge_walkable
+	var bridged := bridge.size() == walk.size()
+	var static_cells := static_blocked
+	var unblocked := static_cells.is_empty()
+	var ramps := navigation_ramps()
+	var heights := navigation_heights()
+	var has_blocked := blocked.is_valid()
+	var has_step_blocked := step_blocked.is_valid()
+	var previous := PackedInt32Array()
+	previous.resize(width * height)
+	previous.fill(-1)
+	var start_index := index(start)
+	var goal_index := index(goal)
+	previous[start_index] = start_index
+	var pending: Array[Vector2i] = [start]
+	var head := 0
+	while head < pending.size():
+		var current := pending[head]
+		head += 1
+		if current == goal:
+			break
+		var a := current.y * width + current.x
+		# can_step's own checks on `current` (is_terrain_walkable and static_blocked); every neighbour fails without them.
+		if not ((walk[a] & Flag.WALKABLE) != 0 or bridged and bridge[a] != 0) or not unblocked and static_cells[a] != 0:
+			continue
+		for direction: int in range(4):
+			var next := current + DIRECTIONS[direction]
+			if next.x < 0 or next.y < 0 or next.x >= width or next.y >= height:
+				continue
+			var b := next.y * width + next.x
+			if previous[b] >= 0:
+				continue
+			if not ((walk[b] & Flag.WALKABLE) != 0 or bridged and bridge[b] != 0):
+				continue
+			var reverse := (direction + 2) % 4
+			if (ramps[a] & (1 << (direction + 4))) != 0 or (ramps[b] & (1 << (reverse + 4))) != 0:
+				continue
+			var difference := absi(int(heights[a]) - int(heights[b]))
+			if not (difference == 0 or (difference == 1 and (ramps[a] & (1 << direction)) != 0 and (ramps[b] & (1 << reverse)) != 0)):
+				continue
+			if not unblocked and static_cells[b] != 0:
+				continue
+			if has_step_blocked and bool(step_blocked.call(current, next)):
+				continue
+			if has_blocked and bool(blocked.call(next)):
+				continue
+			previous[b] = a
+			pending.append(next)
+	if previous[goal_index] < 0:
+		return result
+	var cursor := goal_index
+	while cursor != start_index:
+		result.append(Vector2i(cursor % width, cursor / width))
 		cursor = previous[cursor]
 	result.reverse()
 	return result
