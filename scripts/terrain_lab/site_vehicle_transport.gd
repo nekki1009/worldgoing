@@ -1017,6 +1017,13 @@ func blocks_cell(cell: Vector2i, ignore_operator: int = 0, ignore_team: int = 0)
 		if _claims(vehicle).has(cell): return true
 	return false
 
+## Every cell a vehicle claims: blocks_cell(cell) with no ignored operator or team is claimed_cells().has(cell), for a
+## caller that tests many cells with nothing moving between them (one route search, SitePersonActions.prison_blocked).
+func claimed_cells() -> Dictionary:
+	var result := {}
+	for vehicle: Dictionary in records().values(): result.merge(_claims(vehicle))
+	return result
+
 func team_blocks_cell(team: TerrainArmy, cell: Vector2i) -> bool:
 	if not team.has_army(): return false
 	for vehicle: Dictionary in records().values():

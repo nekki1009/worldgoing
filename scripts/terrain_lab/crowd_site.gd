@@ -155,11 +155,18 @@ func sync_terrain() -> bool:
 	return true
 
 
-func reserves_cell(cell: Vector2i, ignored_ids: Array = []) -> bool:
+## `memo` (optional, a Dictionary): one route search's cells share the mask read for the same ignored people (the native
+## mask is a const read and nothing moves during a search; SitePersonActions.prison_route_blocker).
+func reserves_cell(cell: Vector2i, ignored_ids: Array = [], memo: Variant = null) -> bool:
 	if not active or crowd == null or not lab.terrain.contains(cell): return false
 	var mask := _occupancy_cache
 	if not ignored_ids.is_empty() or mask.is_empty():
-		mask = crowd.get_occupancy_mask(PackedInt64Array(ignored_ids))
+		if memo is Dictionary and memo.has("occupancy") and memo.occupancy_ignored == ignored_ids: mask = memo.occupancy
+		else:
+			mask = crowd.get_occupancy_mask(PackedInt64Array(ignored_ids))
+			if memo is Dictionary:
+				memo["occupancy"] = mask
+				memo["occupancy_ignored"] = ignored_ids.duplicate()
 		if ignored_ids.is_empty(): _occupancy_cache = mask
 	var index: int = lab.terrain.index(cell)
 	return index < mask.size() and mask[index] != 0

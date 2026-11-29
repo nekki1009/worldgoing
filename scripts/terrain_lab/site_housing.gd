@@ -129,7 +129,7 @@ static func assign(lab: Variant, identity: int, house_id: String, requester_id: 
 		if selected_cell >= 0 and selected_cell != index or claimed.has(index): continue
 		var cell: Vector2i = lab.terrain.cell_from_index(index)
 		if lab.site_controller.person_actions.prison_blocked(cell, [identity]): continue
-		if cell != checked.person.cell and lab.terrain.path_between(checked.person.cell, cell, func(step: Vector2i) -> bool: return lab.site_controller.person_actions.prison_blocked(step, [identity])).is_empty(): continue
+		if cell != checked.person.cell and lab.terrain.path_between(checked.person.cell, cell, lab.site_controller.person_actions.prison_route_blocker([identity])).is_empty(): continue
 		destination = index
 		break
 	if destination < 0: return Runtime.fail("CAPACITY", "沒有空閒可達的住宅門前休息格")

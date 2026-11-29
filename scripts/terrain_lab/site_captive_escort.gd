@@ -205,10 +205,11 @@ func _advance_release_walks() -> void:
 		_step(executor, route[0], 0)
 
 func _route(person: Dictionary, destination: Vector2i, occupied_goal: bool, ignored_ids: Array = [], contacts: Array[Dictionary] = []) -> Array[Vector2i]:
+	var route := {} # one search's memo (SitePersonActions.prison_route_blocker)
 	return lab.terrain.path_between(person.cell, destination, func(cell: Vector2i) -> bool:
 		if cell == person.cell or occupied_goal and cell == destination:
 			return false
-		return actions.prison_blocked(cell, [int(person.person_id)] + ignored_ids, contacts))
+		return actions.prison_blocked(cell, [int(person.person_id)] + ignored_ids, contacts, route))
 
 func _step(person: Dictionary, destination: Vector2i, guard_id: int) -> bool:
 	if person.owner is CrowdOwner:

@@ -197,10 +197,24 @@ func prison_contacts(prison_id: String, participant_ids: Array = []) -> Array[Di
 		contacts.append(person)
 	return contacts
 
-func prison_blocked(cell: Vector2i, ignored_ids: Array = [], contacts: Array[Dictionary] = []) -> bool:
+## One route search's blocked test for TerrainData.path_between: prison_blocked(cell, ignored_ids, contacts) for every cell,
+## sharing one memo between the cells of that search (see prison_blocked's `route`). Make a new one for each search.
+func prison_route_blocker(ignored_ids: Array, contacts: Array[Dictionary] = []) -> Callable:
+	var route := {}
+	return func(cell: Vector2i) -> bool: return prison_blocked(cell, ignored_ids, contacts, route)
+
+## `route` (optional): a memo that the cells of one route search share. Nothing moves during a search and every read here
+## is pure, so the reads that do not depend on the cell are made once per search: the vehicles' claimed cells, the crowd's
+## occupancy mask for these ignored people, and which teams the crowd does not own. A town's housing return read a whole
+## Site mask and every vehicle footprint again for each of ~1,000 searched cells (~13 ms a route; 2026-11-29).
+func prison_blocked(cell: Vector2i, ignored_ids: Array = [], contacts: Array[Dictionary] = [], route: Variant = null) -> bool:
 	if not lab.terrain.is_walkable(cell): return true
 	var controller: Variant = lab.get("site_controller")
-	if controller != null and controller.vehicles != null and controller.vehicles.blocks_cell(cell): return true
+	var has_vehicles: bool = controller != null and controller.vehicles != null
+	if route is Dictionary:
+		if not route.has("vehicle_cells"): route["vehicle_cells"] = controller.vehicles.claimed_cells() if has_vehicles else {}
+		if route.vehicle_cells.has(cell): return true
+	elif has_vehicles and controller.vehicles.blocks_cell(cell): return true
 	var crowd: Variant = lab.get("crowd_site")
 	var native_ignored := ignored_ids.duplicate()
 	for person: Dictionary in contacts:
@@ -208,9 +222,14 @@ func prison_blocked(cell: Vector2i, ignored_ids: Array = [], contacts: Array[Dic
 		# adjacent safety margin. Their actual cell remains reserved for every route.
 		if cell == person.cell and not ignored_ids.has(int(person.person_id)): return true
 		native_ignored.append(int(person.person_id))
-	if crowd != null and bool(crowd.active) and crowd.reserves_cell(cell, native_ignored): return true
-	for team: TerrainArmy in lab.combat_armies:
-		if crowd != null and bool(crowd.active) and crowd.owns_original_team(team): continue
+	var crowd_active: bool = crowd != null and bool(crowd.active)
+	if crowd_active and crowd.reserves_cell(cell, native_ignored, route): return true
+	var teams: Array = lab.combat_armies
+	if route is Dictionary:
+		if not route.has("teams"): route["teams"] = lab.combat_armies.filter(func(team: TerrainArmy) -> bool: return not (crowd_active and crowd.owns_original_team(team)))
+		teams = route.teams
+	for team: TerrainArmy in teams:
+		if not route is Dictionary and crowd_active and crowd.owns_original_team(team): continue
 		if not team.reserves_terrain_cell(cell): continue
 		# Read the original reservation owners, including swept movement leases.
 		var own := false
@@ -466,7 +485,7 @@ func _prison_release_geometry(executor_id: int, target_id: int, job: Dictionary 
 	var contacts := prison_contacts(str(original.prison_id), [executor_id, target_id])
 	if prison_blocked(target.cell, [target_id], contacts) or prison_blocked(executor.cell, [executor_id], contacts) or prison_blocked(original.slot.exit_cell, [executor_id], contacts): return Runtime.fail("OCCUPIED", "出監出口或接觸格被占用")
 	if executor.cell != original.slot.exit_cell:
-		var route: Array[Vector2i] = lab.terrain.path_between(executor.cell, original.slot.exit_cell, func(cell: Vector2i) -> bool: return prison_blocked(cell, [executor_id], contacts))
+		var route: Array[Vector2i] = lab.terrain.path_between(executor.cell, original.slot.exit_cell, prison_route_blocker([executor_id], contacts))
 		if route.is_empty(): return Runtime.fail("UNREACHABLE", "接觸格至出口沒有合法空路")
 	original.person = target
 	return original
@@ -2299,7 +2318,7 @@ func begin_housing_return(person_id: int, requester_id: int, flee: bool = false)
 	if checked.person.owner is CrowdOwner and not checked.person.owner.crowd_site.crowd.has_method("order_housing_step"): return Runtime.fail("CROWD_BUILD_MISMATCH")
 	if Housing._attends(lab, person_id): return Runtime.ok("原人物已在家")
 	var destination: Vector2i = lab.terrain.cell_from_index(int(registered.cell))
-	var route: Array[Vector2i] = lab.terrain.path_between(checked.person.cell, destination, func(cell: Vector2i) -> bool: return prison_blocked(cell, [person_id]))
+	var route: Array[Vector2i] = lab.terrain.path_between(checked.person.cell, destination, prison_route_blocker([person_id]))
 	if checked.person.cell != destination and route.is_empty(): return Runtime.fail("UNREACHABLE")
 	var job := _new_job(checked.person, "housing_return", 0)
 	job.merge({"house_id": str(registered.house_id), "cell": int(registered.cell), "requester_id": requester_id, "duration": 0.0, "flee": flee,
@@ -2350,7 +2369,7 @@ func advance_housing_jobs(action_seconds: float) -> void:
 		job["route_elapsed"] = float(job.route_elapsed) + action_seconds
 		if float(job.route_elapsed) < 0.5: continue
 		job["route_elapsed"] = 0.0
-		var route: Array[Vector2i] = lab.terrain.path_between(person.cell, lab.terrain.cell_from_index(int(job.cell)), func(cell: Vector2i) -> bool: return prison_blocked(cell, [int(job.executor_id)]))
+		var route: Array[Vector2i] = lab.terrain.path_between(person.cell, lab.terrain.cell_from_index(int(job.cell)), prison_route_blocker([int(job.executor_id)]))
 		if route.is_empty(): job["paused"] = "WAIT_OCCUPANCY"; continue
 		var committed := false
 		if person.owner is CrowdOwner:
@@ -2370,7 +2389,7 @@ func begin_cart_walk(person_id: int, cell: Vector2i, requester_id: int) -> Dicti
 	if person.owner is CrowdOwner and not person.owner.crowd_site.crowd.has_method("order_housing_step"): return Runtime.fail("CROWD_BUILD_MISMATCH")
 	if not lab.terrain.contains(cell) or not lab.terrain.is_walkable(cell): return Runtime.fail("UNREACHABLE")
 	if person.cell == cell: return Runtime.ok("原人物已在車旁")
-	var route: Array[Vector2i] = lab.terrain.path_between(person.cell, cell, func(step: Vector2i) -> bool: return prison_blocked(step, [person_id]))
+	var route: Array[Vector2i] = lab.terrain.path_between(person.cell, cell, prison_route_blocker([person_id]))
 	if route.is_empty(): return Runtime.fail("UNREACHABLE")
 	var job := _new_job(person, "cart_walk", 0)
 	job.merge({"cell": int(lab.terrain.index(cell)), "requester_id": requester_id, "duration": 0.0, "terrain": lab.terrain, "site_state": lab.terrain.site,
