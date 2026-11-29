@@ -9996,6 +9996,17 @@ func _prepare_region_main_interval(maximum: float, local_tactical: float, travel
 			if not due_capture.ok: return due_capture
 			return {"ok": true, "pending": true, "status": "REGION_EVENT_PENDING"}
 		limited = minf(limited, slot.GameplayClock.action_for_game(capture_game, simulation_speed, float(interval.tactical_seconds)))
+		# Perf (2026-11-29, the captain town at x16 headless): this live crowd Site's work retry event (SiteWorkTeam
+		# .next_work_event_seconds, game seconds) narrowed 2,006 of its 2,135 narrowed native begin previews a game day, and
+		# the step then prepared the window again (~31 s a game day). In peace it clips here first, by the same
+		# action_for_game the window's work collection uses, so the preview below is asked for the width the step asks for
+		# and the step keeps it; the joint interval is the one the late clip made from the narrowed window. Only this Site
+		# (cold crowd owners clip in their own replay pieces), and not while an unused preview is pending (clearing it can
+		# cancel a worker before the window reads the retry).
+		if original == self and crowd_site != null and crowd_site.active and _native_begin_preview_ticket.is_empty() and float(interval.tactical_seconds) <= 0.0 and _native_combat_left() <= 0.0:
+			var retry := float(site_controller.work_team.next_work_event_seconds())
+			if is_finite(retry) and retry > ACTION_TIME_EPSILON and retry < accepted_game:
+				limited = minf(limited, slot.GameplayClock.action_for_game(retry, simulation_speed, 0.0))
 	pmi = _combat_profile_stage("pmi_guards_capture", pmi)
 	# prepare_region_gameplay_interval requires each travelling NPC party's own
 	# route preview to end exactly at the interval end. A seam crossing or upkeep
