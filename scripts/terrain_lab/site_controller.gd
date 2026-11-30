@@ -10307,6 +10307,15 @@ func crowd_npc_dispatch_origin(origin: Dictionary, team_id: int) -> Dictionary:
 			if aboard.size() == 2 and bool(aboard[0]): vessel = int(aboard[1])
 		var receipt: PackedFloat64Array = native.call("site_person_release_aboard", index, vessel) if vessel >= 0 else native.call("site_person_release", index)
 		if receipt.size() != 8: return Runtime.fail("RELEASE_REFUSED", "原生釋放被拒；保留原隊伍")
+	# Decision A2: the settled dead leave with the team, inert, as in both player departures (CrowdSite.departure_release
+	# and departure_origin_candidate); their rows are already in the converted snapshot. Left unreleased here, a fallen
+	# member stayed on the departed team's native formation roster, and ArmyCrowd.site_formation_reuse refused the team
+	# when it came home (NATIVE_REFUSED step fault; found 2026-12-01: a village's daily 9-person team after its first death).
+	for member: int in plan.get("inert", []):
+		var dead_index := int(native.call("soldier_index", member))
+		if dead_index < 0: return Runtime.fail("INVALID_CROWD", "群眾候選原生陣亡人物缺失")
+		var dead_receipt: PackedFloat64Array = native.call("site_person_release_dead", dead_index) if native.has_method("site_person_release_dead") else PackedFloat64Array()
+		if dead_receipt.size() != 8: return Runtime.fail("RELEASE_REFUSED", "原生陣亡者釋放被拒；保留原隊伍")
 	var released: PackedByteArray = native.call("save_state")
 	if released.is_empty(): return Runtime.fail("INVALID_CROWD", "群眾候選原生內容無法保存")
 	section["blob"] = Marshalls.raw_to_base64(released)
@@ -14833,10 +14842,22 @@ func settle_gd_mesh_supply_contact(prepared: Dictionary) -> void:
 		_publish_sustain_team_commands(row.owner, row.entry, was_routed, {"regrouped": false}, 0.0,
 			_team_safe(row.owner, row.members), _team_stopped(row.owner, true))
 
+## The game seconds until a cohort short of food begins to starve (hunger 48 hours), INF when it already does. A step
+## cut at that boundary leaves the hunger a rounding residue short of 48 about every other time (47.99999999999999, one
+## ulp): the next boundary is then 2.6e-11 game seconds ahead, below any step's action time, and it cut every native begin
+## window to zero for ever: the world stood still at the first starving cohort of a crowd Site (REGION_ZERO_ENDPOINT_REQUIRED,
+## or INVALID_TIME from the sustain projection; found 2026-11-29 with the 6th head's village, day 4-5). A boundary within
+## Sustain.EPS is reached, as a meal that close is (_native_sustain_due_candidate): the next step crosses it, and Sustain
+## charges the hunger past 48 as it does inside any step.
+static func starvation_limit(hunger: float, deficit: float) -> float:
+	if deficit <= 0.0 or hunger >= 48.0: return INF
+	var ahead: float = (48.0 - hunger) / deficit * Sustain.HOUR
+	return ahead if ahead > Sustain.EPS else INF
+
 func native_checked_supply_interval_limit(maximum: float) -> Dictionary:
 	# Counterfactual BEGIN bounds call this READ-ONLY method. The original zero
 	# meal publisher runs once in shared_supply_event_limit before snapshot.
-	if not is_finite(maximum) or maximum <= 0.0: return Runtime.fail("INVALID_TIME")
+	if not is_finite(maximum) or maximum <= 0.0: return Runtime.fail("INVALID_TIME", "supply interval limit asked for %.17f s" % maximum)
 	var rows: Dictionary = _native_sustain_limit_rows()
 	if not rows.ok: return rows
 	var limit: float = maximum
@@ -14848,7 +14869,7 @@ func native_checked_supply_interval_limit(maximum: float) -> Dictionary:
 			var deficit: float = 1.0 - float(cohort.coverage)
 			if deficit <= 0.0: continue
 			var hunger: float = float(cohort.hunger)
-			if hunger < 48.0: limit = minf(limit, (48.0 - hunger) / deficit * Sustain.HOUR)
+			limit = minf(limit, starvation_limit(hunger, deficit))
 			for identity: int in cohort.ids:
 				var hp: float = _native_sustain_member_hp(row.members, identity)
 				if hp > 0.0: limit = minf(limit, (maxf(0.0, 48.0 - hunger) + hp) / deficit * Sustain.HOUR)
@@ -14859,7 +14880,7 @@ func native_checked_supply_interval_limit(maximum: float) -> Dictionary:
 	for key: String in lab.terrain.site.get("person_supply", {}):
 		if _native_sustain_original_person(int(key)): continue
 		limit = minf(limit, _shared_supply_state_limit(lab.terrain.site.person_supply[key], captivity_supply.personal_members_id(int(key)), maximum))
-	if not is_finite(limit) or limit <= 0.0: return Runtime.fail("INVALID_TIME")
+	if not is_finite(limit) or limit <= 0.0: return Runtime.fail("INVALID_TIME", "supply interval limit %.17f of %.17f s at Site %.17f s" % [limit, maximum, (float(lab.terrain.site.get("minute", 0)) + float(lab.terrain.site.get("phase", 0.0))) * 60.0])
 	return Runtime.ok("Original current supply boundary; no state/cost/time writes", {"game_seconds": limit})
 
 ## The read-only supply boundary needs only each native sustain row's state and its members' hp. These are the rows of
@@ -15004,7 +15025,14 @@ func _native_sustain_point_projection(held: Dictionary, payments: Array) -> Dict
 			var until: float = float(cohort.meal_until)
 			if until <= at: until = Sustain._next_meal(at)
 			seconds = minf(seconds, until - at)
-		if not is_finite(seconds) or seconds <= 0.0 or at + seconds <= at: return Runtime.fail("INVALID_TIME")
+		if not is_finite(seconds) or seconds <= 0.0: return Runtime.fail("INVALID_TIME", "sustain piece %.17f s at %.17f (left %.17f, meals %s)" % [seconds, at, left, str(state.cohorts.map(func(cohort: Dictionary) -> String: return "%.17f" % float(cohort.meal_until)))])
+		# A piece below the ledger clock's own resolution moves nothing, as Sustain.advance_to leaves a ledger whose target
+		# equals its `at`. A point of 2.6e-11 game s at a noon meal (ulp of 302400 s is 5.8e-11) was refused here at every
+		# step: the ledger had reached noon a residue before the world, and the world stood still (found 2026-11-29, the 6th
+		# head's village on day 4).
+		if at + seconds == at:
+			left = maxf(0.0, left - seconds)
+			continue
 		var context: Dictionary = {"safe": false, "stopped": false, "hot_read": reader, "pending_hp": pending_hp}
 		if held.has("food_locations"): context["food_locations"] = held.food_locations
 		var outcome: Dictionary = Sustain.advance_to(state, held.members, stock, at + seconds, context)
@@ -15198,17 +15226,17 @@ func settle_native_supply_begin_endpoint(maximum: float) -> Dictionary:
 		prior.append_array(_native_sustain_projection_debits(candidate))
 		for cohort: Dictionary in candidate.state.cohorts:
 			var meal: float = float(cohort.meal_until) - float(candidate.state.at)
-			if not is_finite(meal) or meal <= 0.0: return Runtime.fail("INVALID_TIME")
+			if not is_finite(meal) or meal <= 0.0: return Runtime.fail("INVALID_TIME", "begin supply: meal %.17f at ledger %.17f (Site %.17f s)" % [float(cohort.meal_until), float(candidate.state.at), (float(lab.terrain.site.get("minute", 0)) + float(lab.terrain.site.get("phase", 0.0))) * 60.0])
 			limit = minf(limit, meal)
 			var deficit: float = 1.0 - float(cohort.coverage)
 			if deficit <= 0.0: continue
 			var hunger: float = float(cohort.hunger)
-			if hunger < 48.0: limit = minf(limit, (48.0 - hunger) / deficit * Sustain.HOUR)
+			limit = minf(limit, starvation_limit(hunger, deficit))
 			for identity: int in cohort.ids:
 				var hp: float = float(row.held.life.get(identity, {}).get("hp", 0.0))
 				if hp <= 0.0: continue
 				limit = minf(limit, (maxf(0.0, 48.0 - hunger) + hp) / deficit * Sustain.HOUR)
-	if not is_finite(limit) or limit <= 0.0: return Runtime.fail("INVALID_TIME")
+	if not is_finite(limit) or limit <= 0.0: return Runtime.fail("INVALID_TIME", "begin supply limit %.17f of %.17f s" % [limit, maximum])
 	# ALL original states/stocks have been checked, with shared inventory debits.
 	# No callback/yield can alter them before this original zero-time tail.
 	for candidate: Dictionary in candidates:

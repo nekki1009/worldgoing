@@ -6689,7 +6689,7 @@ func _preview_npc_sea_party_to(token: String, party: Dictionary, plan: Dictionar
 		if not interval.has(field) or not GameplayClock.seconds(interval[field]): return fail("MISSING_REGION_INTERVAL", "原NPC船需真ACTION／tactical／scale")
 	var world := float(control.logical_game_seconds)
 	if absf(float(interval.game_begin) - world) > 0.00000001 or absf(float(interval.action_begin) - float(control.fire_clock.action_seconds)) > 0.00000001:
-		return fail("CLOCK_CONTRACT")
+		return fail("CLOCK_CONTRACT", "ship interval %.17f/%.17f, world %.17f/%.17f" % [float(interval.game_begin), float(interval.action_begin), world, float(control.fire_clock.action_seconds)])
 	var cursor: Dictionary = party.upkeep.get("sea_cursor", {})
 	var index := int(cursor.get("action_index", -1))
 	if index < 0 or index > plan.get("action_steps", []).size(): return fail("CORRUPT_SEA_CURSOR")
@@ -7184,7 +7184,7 @@ func record_completed_region_travel_step(token: String, prepared: Dictionary, ou
 	if not str(control.active_site_id).is_empty() or token != str(region_travel_journey().get("token", "")) or not prepared.get("ok", false) or not prepared.get("progress_complete", false) or int(prepared.get("generation", -1)) != int(_marker.get("generation", 0)) or int(prepared.get("revision", -1)) != int(region_registry().revision):
 		return fail("STALE_REGION_PERMIT")
 	var interval: Dictionary = prepared.interval
-	if float(control.logical_game_seconds) != float(interval.game_begin) or float(control.fire_clock.action_seconds) != float(interval.action_begin): return fail("CLOCK_CONTRACT")
+	if float(control.logical_game_seconds) != float(interval.game_begin) or float(control.fire_clock.action_seconds) != float(interval.action_begin): return fail("CLOCK_CONTRACT", "journey interval %.17f/%.17f, world %.17f/%.17f" % [float(interval.game_begin), float(interval.action_begin), float(control.logical_game_seconds), float(control.fire_clock.action_seconds)])
 	# Endpoints already accepted by the original graph can lose low bits when
 	# their ACTION difference is reconstructed. Keep its original interval;
 	# use the original graph bounds only to validate this round trip.
@@ -7192,16 +7192,16 @@ func record_completed_region_travel_step(token: String, prepared: Dictionary, ou
 	var tactical_seconds := float(interval.tactical_seconds)
 	if not _seconds(action_delta) or action_delta <= 0.0 or action_delta > 1.0 / 30.0 + 0.000000001 \
 			or not _seconds(tactical_seconds) or tactical_seconds > action_delta + 0.000000000001:
-		return fail("CLOCK_CONTRACT")
+		return fail("CLOCK_CONTRACT", "journey action %.17f tactical %.17f" % [action_delta, tactical_seconds])
 	var expected := preview_fire_interval(control.fire_clock, float(control.logical_game_seconds), maxf(action_delta, tactical_seconds), float(interval.scale), tactical_seconds)
 	if not expected.ok or not _seconds(interval.action_end) or not _seconds(interval.game_end) \
 			or float(interval.game_end) <= float(interval.game_begin) \
 			or absf(float(expected.action_end) - float(interval.action_end)) > 0.000000000001 \
 			or absf(float(expected.game_end) - float(interval.game_end)) > 0.00000001:
-		return fail("CLOCK_CONTRACT")
+		return fail("CLOCK_CONTRACT", "journey end %.17f/%.17f, expected %.17f/%.17f" % [float(interval.action_end), float(interval.game_end), float(expected.action_end), float(expected.game_end)])
 	expected.action_end = interval.action_end
 	expected.game_end = interval.game_end
-	if expected != interval: return fail("CLOCK_CONTRACT")
+	if expected != interval: return fail("CLOCK_CONTRACT", "journey interval %s, expected %s" % [JSON.stringify(interval).left(400), JSON.stringify(expected).left(400)])
 	if not outcome.get("party") is Dictionary or str(outcome.party.get("party_id", "")) != token or absf(float(outcome.party.get("upkeep", {}).get("at", -1.0)) - float(interval.game_end)) > 0.00000001:
 		return fail("INCOMPLETE_PARTY_PROGRESS")
 	if not region_original_travel_interval.is_valid(): return fail("MISSING_TRAVEL_HOST")
@@ -7231,8 +7231,9 @@ func record_completed_region_travel_step(token: String, prepared: Dictionary, ou
 		if not settled.ok or settled.legacy or float(settled.pending) > 0.00000001 or fire.get("epoch") != interval.epoch or int(fire.get("sequence", -1)) != int(interval.sequence) or float(fire.get("action_seconds", -1.0)) != float(interval.action_end) or float(fire.get("game_seconds", -1.0)) != float(interval.game_end) or not original._region_point_pending.get("interval_complete", false):
 			return fail("INCOMPLETE_REGION_PROGRESS")
 	var delta := float(interval.game_end) - float(interval.game_begin)
+	var world_before := float(control.logical_game_seconds)
 	var now := advance_world_time(delta)
-	if now != float(interval.game_end): return fail("CLOCK_CONTRACT")
+	if now != float(interval.game_end): return fail("CLOCK_CONTRACT", "world %.17f + %.17f = %.17f, interval end %.17f" % [world_before, delta, now, float(interval.game_end)])
 	append_completed_fire_interval(control.fire_clock, interval)
 	region_registry().revision = int(region_registry().revision) + 1
 	_travel_party_runtime = outcome.party

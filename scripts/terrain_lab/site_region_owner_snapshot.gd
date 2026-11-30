@@ -14,6 +14,12 @@ static func capture(roots: Dictionary, references: Dictionary, context: Dictiona
 	if not _valid_references(references): return Runtime.fail("INVALID_REGION_REFERENCE")
 	var graph := {"nodes": [], "seen": [], "error": ""}
 	var encoded := _encode(roots, references, graph, 0, false)
+	if str(graph.error) == "UNBOUND_REGION_REFERENCE":
+		# Encode again with the path kept, only to name where it was met (the refusal named nothing; a 10-day long run
+		# stood still on it, 2026-11-29).
+		var traced := {"nodes": [], "seen": [], "error": "", "path": [], "detail": ""}
+		_encode(roots, references, traced, 0, false)
+		return Runtime.fail(str(graph.error), str(traced.detail))
 	if not str(graph.error).is_empty(): return Runtime.fail(str(graph.error))
 	var snapshot: Dictionary = {"version": VERSION, "context": stamp, "root": encoded, "nodes": graph.nodes}
 	return Runtime.ok("", {"state": snapshot, "snapshot": snapshot})
@@ -106,6 +112,7 @@ static func _encode(value: Variant, references: Dictionary, graph: Dictionary, d
 			if is_same(value, references[key]): return {"kind": "reference", "key": key, "type": typeof(value)}
 	if value is Object or value is Callable or value is Signal:
 		graph["error"] = "UNBOUND_REGION_REFERENCE"
+		if graph.has("path") and str(graph.detail).is_empty(): graph["detail"] = "%s at %s" % [str(value).left(160), str(graph.path).left(600)]
 		return {}
 	if value is Dictionary or value is Array:
 		for index: int in graph.seen.size():
@@ -117,12 +124,20 @@ static func _encode(value: Variant, references: Dictionary, graph: Dictionary, d
 		graph.seen.append(value)
 		var node := {"kind": "dictionary" if value is Dictionary else "array", "entries": []}
 		graph.nodes.append(node)
+		var traced: bool = graph.has("path")
 		if value is Dictionary:
 			for key: Variant in value:
 				if key == null or key is Object or key is Dictionary or key is Array or key is Callable or key is Signal or not Checkpoint.supported(key):
 					graph["error"] = "INVALID_REGION_OWNER_KEY"
 					return {}
+				if traced: graph.path.append(key)
 				node.entries.append([_encode(key, references, graph, depth + 1), _encode(value[key], references, graph, depth + 1)])
+				if traced: graph.path.pop_back()
+		elif traced:
+			for entry_index: int in value.size():
+				graph.path.append(entry_index)
+				node.entries.append(_encode(value[entry_index], references, graph, depth + 1))
+				graph.path.pop_back()
 		else:
 			for entry: Variant in value: node.entries.append(_encode(entry, references, graph, depth + 1))
 		return {"kind": "node", "index": index}

@@ -8894,13 +8894,13 @@ func _prepare_shared_work_step(action_seconds: float, game_seconds: float, tacti
 	if terrain == null or site_controller == null:
 		return SiteRuntime.fail("SHARED_WORK_OWNER_UNAVAILABLE")
 	if not is_finite(action_seconds) or action_seconds <= 0.0 or not is_finite(game_seconds) or game_seconds <= 0.0:
-		return SiteRuntime.fail("INVALID_TIME")
+		return SiteRuntime.fail("INVALID_TIME", "shared work step asked for action %.17f game %.17f" % [action_seconds, game_seconds])
 	var collected: Dictionary = _collect_original_shared_work_requests(action_seconds, game_seconds, tactical_seconds, native_combat_begin)
 	if not collected.ok: return collected
 	action_seconds = float(collected.action_seconds)
 	game_seconds = float(collected.game_seconds)
 	if not is_finite(action_seconds) or action_seconds <= 0.0 or not is_finite(game_seconds) or game_seconds <= 0.0:
-		return SiteRuntime.fail("INVALID_TIME")
+		return SiteRuntime.fail("INVALID_TIME", "shared work collection left action %.17f game %.17f" % [action_seconds, game_seconds])
 	var native_active: bool = crowd_site != null and crowd_site.active
 	var limit := minf(game_seconds, _shared_production_event_limit(game_seconds))
 	var selected_retry := float(site_controller.work_team.prepared_retry_endpoint())
@@ -9949,9 +9949,10 @@ func _prepare_region_main_interval(maximum: float, local_tactical: float, travel
 		var party_original := prepare_region_party_original_owner(token, selected_party.party, slot)
 		if not party_original.ok: return party_original
 		maximum = minf(maximum, party_original.lab._region_party_original_action_limit(maximum))
+		if maximum <= ACTION_TIME_EPSILON: return SiteRuntime.fail("REGION_ZERO_ENDPOINT_REQUIRED", "party %s original limit %.20f" % [token, maximum])
 		if party_original.lab.crowd_site != null and party_original.lab.crowd_site.active: native_frames[token] = party_original.lab
 	pmi = _combat_profile_stage("pmi_party_owners", pmi)
-	if maximum <= ACTION_TIME_EPSILON: return SiteRuntime.fail("REGION_ZERO_ENDPOINT_REQUIRED")
+	if maximum <= ACTION_TIME_EPSILON: return SiteRuntime.fail("REGION_ZERO_ENDPOINT_REQUIRED", "step maximum %.20f" % maximum)
 	var action_begin := float(slot.control.fire_clock.action_seconds)
 	for original: TerrainLab in originals:
 		var demand := minf(maximum, float(original.terrain.site.get("combat_left", 0.0)))
@@ -9983,11 +9984,13 @@ func _prepare_region_main_interval(maximum: float, local_tactical: float, travel
 	# quantizes by ~3.6e-12 (1 ULP), which exceeds ACTION_TIME_EPSILON.
 	var accepted_game := SiteRuntime.game_seconds(accepted_action, float(interval.tactical_seconds)) * simulation_speed
 	var limited := accepted_action
+	var zero_cause := "" # The first limit that left no time (named in a REGION_ZERO_ENDPOINT_REQUIRED refusal).
 	# Check every source and due capture BEFORE preparing any future work.
 	for original: TerrainLab in originals:
 		var guarded := original._region_original_interval_guard(interval)
 		if not guarded.ok: return _region_preflight_failure(originals, guarded)
 		limited = minf(limited, original._region_owner_action_limit(accepted_action, float(interval.tactical_seconds)))
+		if limited <= ACTION_TIME_EPSILON and zero_cause.is_empty(): zero_cause = "owner limit of %s" % str(original.terrain.site.get("id", ""))
 		var capture_sample: Dictionary = original.site_controller.Settlement.capture_sample(original)
 		var capture_game: float = original.site_controller.Settlement.capture_interval_limit(original.terrain, capture_sample, accepted_game)
 		if capture_game <= ACTION_TIME_EPSILON:
@@ -9996,6 +9999,7 @@ func _prepare_region_main_interval(maximum: float, local_tactical: float, travel
 			if not due_capture.ok: return due_capture
 			return {"ok": true, "pending": true, "status": "REGION_EVENT_PENDING"}
 		limited = minf(limited, slot.GameplayClock.action_for_game(capture_game, simulation_speed, float(interval.tactical_seconds)))
+		if limited <= ACTION_TIME_EPSILON and zero_cause.is_empty(): zero_cause = "capture %.20f game s" % capture_game
 		# Perf (2026-11-29, the captain town at x16 headless): this live crowd Site's work retry event (SiteWorkTeam
 		# .next_work_event_seconds, game seconds) narrowed 2,006 of its 2,135 narrowed native begin previews a game day, and
 		# the step then prepared the window again (~31 s a game day). In peace it clips here first, by the same
@@ -10007,6 +10011,7 @@ func _prepare_region_main_interval(maximum: float, local_tactical: float, travel
 			var retry := float(site_controller.work_team.next_work_event_seconds())
 			if is_finite(retry) and retry > ACTION_TIME_EPSILON and retry < accepted_game:
 				limited = minf(limited, slot.GameplayClock.action_for_game(retry, simulation_speed, 0.0))
+				if limited <= ACTION_TIME_EPSILON and zero_cause.is_empty(): zero_cause = "work retry %.20f game s" % retry
 	pmi = _combat_profile_stage("pmi_guards_capture", pmi)
 	# prepare_region_gameplay_interval requires each travelling NPC party's own
 	# route preview to end exactly at the interval end. A seam crossing or upkeep
@@ -10017,6 +10022,7 @@ func _prepare_region_main_interval(maximum: float, local_tactical: float, travel
 		if not stop.ok: return _region_preflight_failure(originals, stop)
 		if float(stop.at) < float(interval.game_end) - 0.0000001:
 			limited = minf(limited, slot.GameplayClock.action_for_game(float(stop.at) - float(interval.game_begin), simulation_speed, float(interval.tactical_seconds)))
+			if limited <= ACTION_TIME_EPSILON and zero_cause.is_empty(): zero_cause = "party %s stop at %.17f" % [token, float(stop.at)]
 	pmi = _combat_profile_stage("pmi_npc_preview", pmi)
 	# Perf (2026-11-28, a town at x16 headless): the live crowd Site's preview below keeps its prepared window for the step
 	# only when it did not narrow the interval. A minute boundary, a capture or a party stop had usually narrowed it
@@ -10047,14 +10053,16 @@ func _prepare_region_main_interval(maximum: float, local_tactical: float, travel
 					_clear_shared_work_step()
 					return _region_preflight_failure(originals, window)
 				limited = minf(limited, float(window.action_seconds))
+				if limited <= ACTION_TIME_EPSILON and zero_cause.is_empty(): zero_cause = "native begin window %.20f" % float(window.action_seconds)
 				if float(window.action_seconds) == accepted_action: _native_begin_preview_ticket = {"maximum": accepted_action, "combat_begin": combat_now, "result": window}
 				else: _clear_shared_work_step()
 			continue
 		var work: Dictionary = original._prepare_shared_work_step(accepted_action, accepted_game, float(interval.tactical_seconds))
 		if not work.get("ok", false): return _region_preflight_failure(originals, work)
 		limited = minf(limited, float(work.action_seconds))
+		if limited <= ACTION_TIME_EPSILON and zero_cause.is_empty(): zero_cause = "shared work of %s %.20f" % [str(original.terrain.site.get("id", "")), float(work.action_seconds)]
 	pmi = _combat_profile_stage("pmi_work", pmi)
-	if limited <= ACTION_TIME_EPSILON: return _region_preflight_failure(originals, SiteRuntime.fail("REGION_ZERO_ENDPOINT_REQUIRED"))
+	if limited <= ACTION_TIME_EPSILON: return _region_preflight_failure(originals, SiteRuntime.fail("REGION_ZERO_ENDPOINT_REQUIRED", "%s left %.20f of %.20f action s at world %.17f" % [zero_cause, limited, accepted_action, float(slot.control.logical_game_seconds)]))
 	if limited < accepted_action and not _native_begin_preview_ticket.is_empty(): _clear_shared_work_step()
 	if limited < accepted_action - ACTION_TIME_EPSILON:
 		interval = slot.preview_region_interval(limited, simulation_speed, minf(limited, tactical))
@@ -11698,7 +11706,7 @@ func _region_gameplay_party_progress(token: String, before: Dictionary, after: D
 	var slot: RegionSaveSlot = site_controller.region_slot
 	if slot == null or absf(float(before.upkeep.at) - float(interval.game_begin)) > 0.00000001 \
 			or absf(float(after.upkeep.at) - float(interval.game_end)) > 0.00000001:
-		return SiteRuntime.fail("CLOCK_CONTRACT")
+		return SiteRuntime.fail("CLOCK_CONTRACT", "party %s upkeep %.17f..%.17f, interval %.17f..%.17f" % [token, float(before.upkeep.at), float(after.upkeep.at), float(interval.game_begin), float(interval.game_end)])
 	var gpp: int = Time.get_ticks_usec() if combat_profile_enabled else 0 # Optional counters only; never a simulation clock.
 	var restored := prepare_region_party_original_owner(token, before, slot)
 	gpp = _combat_profile_stage("gpp_restore_owner", gpp)
@@ -12517,7 +12525,7 @@ func _region_advance_original_travel_interval(request: Dictionary) -> Dictionary
 	if live_body != (str(selected.party.upkeep.get("live", {}).get("upkeep", "")) == "liveBody"): return SiteRuntime.fail("REGION_PARTY_MODE")
 	var maximum := party_original._region_party_original_action_limit(float(request.maximum_action_seconds))
 	if restricted: maximum = minf(maximum, float(down.remaining_action_seconds))
-	if maximum <= ACTION_TIME_EPSILON: return SiteRuntime.fail("REGION_ZERO_ENDPOINT_REQUIRED")
+	if maximum <= ACTION_TIME_EPSILON: return SiteRuntime.fail("REGION_ZERO_ENDPOINT_REQUIRED", "party %s maximum %.20f (restricted %s)" % [token, maximum, str(restricted)])
 	simulation_speed = float(request.scale)
 	var local_tactical := minf(maximum, float(party_original.terrain.site.get("combat_left", 0.0))) if live_body else 0.0
 	if live_body and (party_original._fire_activity() or party_original._siege_tactical_active() or party_original._region_melee_tactical_demand()): local_tactical = maximum
@@ -13208,7 +13216,7 @@ func _region_advance_original_quiet_minute(target: float, game_seconds: float) -
 	var action_seconds := game_seconds / (60.0 * simulation_speed)
 	if not is_finite(action_seconds) or action_seconds <= 0.0 \
 		or absf(SiteRuntime.game_seconds(action_seconds, combat_left) * simulation_speed - game_seconds) > (maxf(ACTION_TIME_EPSILON, game_seconds * 0.000000001) if coarse else ACTION_TIME_EPSILON):
-		return SiteRuntime.fail("CLOCK_CONTRACT")
+		return SiteRuntime.fail("CLOCK_CONTRACT", "cold quiet minute of %s: game %.17f action %.17f (coarse %s)" % [str(terrain.site.get("id", "")), game_seconds, action_seconds, str(coarse)])
 	var original := terrain
 	var action_begin := fire_action_cursor
 	var action_end := action_begin + action_seconds
@@ -13401,7 +13409,12 @@ func _region_cold_quiet_limit(maximum: float) -> float:
 			var meal := float(cohort.meal_until)
 			if meal > at + ACTION_TIME_EPSILON: limit = minf(limit, meal - at)
 			var deficit := 1.0 - float(cohort.coverage)
-			if deficit > 0.0: limit = minf(limit, maxf(0.0, 48.0 - float(cohort.hunger)) / deficit * SiteStore.Sustain.HOUR)
+			if deficit > 0.0:
+				# A starvation boundary a rounding residue ahead is reached (SiteController.starvation_limit): the quiet prefix
+				# ends here and the exact steps take over, as when the hunger is at 48. Such a residue (2.6e-11 game s) is below
+				# the ledger clock's resolution, so a quiet step of it would move nothing and be taken again for ever.
+				var ahead: float = SiteController.starvation_limit(float(cohort.hunger), deficit)
+				limit = minf(limit, ahead if is_finite(ahead) else 0.0)
 	return limit
 
 func region_cold_actual_progress() -> Dictionary:
@@ -13520,7 +13533,10 @@ func _region_advance_original_cold_budget(target: float, budget_usec: int, max_s
 			# The actual original providers and physical Fire completion just ran.
 			# Consume their existing accepted journal endpoint; never publish world time.
 			if absf(fire_action_cursor - float(journal.action_end)) > ACTION_TIME_EPSILON:
-				return site_controller.latch_original_step_fault(SiteRuntime.fail("CLOCK_CONTRACT"))
+				# The values are in the message (a 15-day long run met this once on day 5 with no detail, 2026-11-29).
+				return site_controller.latch_original_step_fault(SiteRuntime.fail("CLOCK_CONTRACT", "cold quiet replay of %s ended its journal at action %.17f, journal %.17f..%.17f (%d steps, %d quiet steps, coarse %s, game %.17f)" % [
+					str(terrain.site.get("id", "")), fire_action_cursor, float(journal.action_begin), float(journal.action_end), int(journal.get("consumed_steps", 0)),
+					steps, str(bool(_region_cold_isolated.get("coarse", false))), game]))
 			RegionSaveSlot.record_completed_fire_replay(terrain.site, journal)
 			_fire_replay_segment_offset += int(journal.consumed_steps)
 		steps += 1
@@ -13725,7 +13741,7 @@ func _region_cold_quiet_journal(maximum_game_seconds: float) -> Dictionary:
 	if float(result.game_end) - float(result.game_begin) > maximum_game_seconds + tolerance \
 		or absf((float(result.action_end) - float(result.action_begin)) * 60.0 * simulation_speed \
 			- (float(result.game_end) - float(result.game_begin))) > tolerance:
-		return SiteRuntime.fail("CLOCK_CONTRACT")
+		return SiteRuntime.fail("CLOCK_CONTRACT", "joined journal rows %.17f..%.17f action, %.17f..%.17f game, maximum %.17f, %d steps" % [float(result.action_begin), float(result.action_end), float(result.game_begin), float(result.game_end), maximum_game_seconds, count])
 	if _fire_replay_segment_index < _fire_replay_boundaries.size():
 		result["action_end"] = float(_fire_replay_boundaries[_fire_replay_segment_index][_fire_replay_segment_offset + count])
 		result["live_boundaries"] = _fire_replay_boundaries[_fire_replay_segment_index].slice(_fire_replay_segment_offset, _fire_replay_segment_offset + count + 1)

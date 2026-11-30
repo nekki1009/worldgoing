@@ -1219,6 +1219,12 @@ static func advance_upkeep(party: Dictionary, to_game_seconds: float, options: D
 				people[person].fatigue_rest = advanced[1]
 		upkeep.at = end
 		if not events.is_empty(): break # Original death/action cleanup, never another loop's travel.
+	# What is left to the asked end is under EPS (the loop takes no piece that short): the party's clock alone moves to it.
+	# A joint interval of 4.3e-8 game s (a work retry ending a residue after a minute) left a travelling band's clock at the
+	# interval's beginning, and the Region step that checks it against the interval's end to 1e-8 failed CLOCK_CONTRACT
+	# (found 2026-11-29, the 6th head's village, day 4-5). Nothing is eaten, walked or tired over such a remainder, and an
+	# event stop keeps its own clock.
+	if events.is_empty() and float(upkeep.at) < to_game_seconds: upkeep.at = to_game_seconds
 	var final_pools := _pools(content)
 	for pool: Dictionary in final_pools:
 		if float(pool.state.get("fatigue", 0.0)) >= Fatigue.WORK_REST_AT - EPS: upkeep.resting = true
@@ -2258,7 +2264,15 @@ static func _crowd_arrival_teams(destination: Dictionary, nav: TerrainData, armi
 		if revived.has(team_id): # the team takes back the native formation its tombstone kept
 			formation = int(revived[team_id].formation)
 			if not bool(native.call("site_formation_reuse", formation, native_faction, float(team_leader.x) + 0.5, float(team_leader.y) + 0.5, 0.0, cols, 1.0, troop, training)):
-				return fail("NATIVE_REFUSED", "原生群眾拒絕重新啟用離隊隊伍的陣列")
+				# What the native saw is in the message (a 15-day long run met this twice with nothing to go on, 2026-12-01).
+				var in_formation: Array = [] # [person id, listed as away by a team entry, arriving now] of every native slot in it
+				var slots: PackedInt32Array = native.call("memberships") if native.has_method("memberships") else PackedInt32Array()
+				var slot_ids: PackedInt64Array = native.call("person_ids")
+				for soldier: int in range(mini(slot_ids.size(), slots.size() / 3)):
+					if int(slots[soldier * 3]) == formation: in_formation.append([int(slot_ids[soldier]), held.has(int(slot_ids[soldier])), returned.has(int(slot_ids[soldier]))])
+				return fail("NATIVE_REFUSED", "原生群眾拒絕重新啟用離隊隊伍的陣列（team %d formation %d faction slot %d; info %s; slots in it %s; work point %s; tombstone %s; arriving %d）" % [team_id, formation, native_faction,
+					str(native.call("formation_info", formation)) if native.has_method("formation_info") else "?", str(in_formation).left(700),
+					str(native.call("work_point_state")) if native.has_method("work_point_state") else "?", JSON.stringify(revived[team_id]).left(400), units.size()])
 		else:
 			formation = int(native.call("add_formation", native_faction, float(team_leader.x) + 0.5, float(team_leader.y) + 0.5, 0.0, cols, 1.0, troop, training))
 		if formation < 0: return fail("INVALID", "原隊伍無法加入群眾")

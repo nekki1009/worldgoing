@@ -8418,7 +8418,7 @@ func native_fire_point_envelope_requests(game_seconds: float) -> Dictionary:
 	# PURE conservative pre-World upper effort, solely for clipping REST80.
 	# This is not permission to work and is never passed to a real consumer.
 	# Include existing approach jobs: they can truly arrive at this endpoint.
-	if not is_finite(game_seconds) or game_seconds <= 0.0: return Runtime.fail("INVALID_TIME")
+	if not is_finite(game_seconds) or game_seconds <= 0.0: return Runtime.fail("INVALID_TIME", "upper effort asked for %.17f game s" % game_seconds)
 	var requests: Array[Dictionary] = []
 	var keys: Array = _jobs.keys()
 	keys.sort_custom(func(a: String, b: String) -> bool: return int(a) < int(b))
@@ -8538,7 +8538,7 @@ func record_fire_pot_release(vehicle: Dictionary, flight: Dictionary) -> void:
 
 func native_fire_point_candidates(action_begin: float, action_end: float, game_seconds: float) -> Dictionary:
 	if not is_finite(game_seconds) or game_seconds <= 0.0 or not is_finite(action_begin) or not is_finite(action_end) or action_end <= action_begin:
-		return Runtime.fail("INVALID_TIME")
+		return Runtime.fail("INVALID_TIME", "fire point candidates %.17f..%.17f, game %.17f" % [action_begin, action_end, game_seconds])
 	var records: Array[Dictionary] = []
 	var requests: Array[Dictionary] = []
 	var keys: Array = _jobs.keys()
