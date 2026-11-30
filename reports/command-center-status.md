@@ -1,7 +1,18 @@
 # 專案指揮中心狀態看板
 
-更新：2026-11-29 19:05（台北）
+更新：2026-12-01 05:35（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
+
+## 2026-11-29 19:15 – 12-01 05:35（台北）長跑驗證：四個世界停住／步驟錯誤（本機 b68c9c8、bf81b98，未推送）
+- 推送後換 Site 長跑：第 8 位隊長 10 天、第 4 位首長 10 天通過；第 6 位村長（1173:13253）15 天幾乎每次都在第 3–9 天失敗。把腳本換回 a2ea60e 對照，3 次都在第 4 天同樣失敗 → 原本就有，不是 11/29 加速造成（全套回歸只跑這個村 3 天）。11/29 21:55 用量上限中斷 28 小時，當時工作目錄停在 a2ea60e 腳本，12/01 02:05 已原樣還原。
+- 修正 1：供養預算（_native_sustain_point_projection）遇到比帳本時鐘刻度還小的一段（2.6e-11 秒）當作不動，不再 INVALID_TIME。
+- 修正 2：旅途供養（RegionTravel.advance_upkeep）不到容許值（1e-7 秒）的尾數只移動隊伍時鐘；原本 4.3e-8 秒的共同區間讓土匪隊伍時鐘落後世界，CLOCK_CONTRACT。
+- 修正 3（最大的一個）：缺糧的人餓到 48 小時邊界時，上一步切在邊界會留下飢餓值 47.99999999999999（差一個最小刻度），下一步上限 2.6e-11 遊戲秒＝0 動作時間，群眾 Site 每步都被切成 0、世界永遠停住。SiteController.starvation_limit：離邊界不到 1e-9 秒當作已到。任何群眾 Site 只要有人餓滿 48 小時約一半機率會卡死。
+- 修正 4：NPC 隊伍從群眾 Site 出發（crowd_npc_dispatch_origin）只釋放活人，漏了「遺物已結算、隨隊帶走的陣亡者」；陣亡者留在離隊陣列的原生編制裡，隊伍回村時原生拒絕重新啟用陣列（NATIVE_REFUSED）。村子每天進出的 9 人隊第一次有人死後就中。
+- 診斷：這些路徑上沒有數值的拒絕都補上數值（CLOCK_CONTRACT、INVALID_TIME、REGION_ZERO_ENDPOINT_REQUIRED 指出是哪個上限、UNBOUND_REGION_REFERENCE 指出路徑、陣列重用拒絕列出編制）。探針：受控人物死亡算正常結束並回報怎麼吃的、拒絕訊息另印十六進位、`--roster-trace`。
+- 測試：site_starvation_limit_test、site_sustain_projection_residue_test、region_gameplay_travel_test 新增 4 項、region_crowd_npc_dead_dispatch_test（各自在修正前失敗）。帶四個修正的村長 15／14／13 天三次都沒有引擎錯誤（13 天全程；第 7 天村長被殺；第 13 天村長餓死，遊戲照設計等玩家）。
+- 全套回歸 FULL_FF 300 項 05:26 開跑。
+- 待 Nekki 決定：放著不動的村長第 13 天餓死（自己的一人隊只吃自家房子存糧 3 份穀）；是否該自動吃村子公糧。首長第 8 天遇過一次 UNBOUND_REGION_REFERENCE，未重現，已補上位置訊息。
 
 ## 2026-11-29 12:40–19:05（台北）鎮上管線：三處尋路加速與預覽沿用（51d80c7、3bc113b、7681c79、7cbcc0f，已推送）
 - Nekki 12:30 前「好了就push」已推 d301ee4..a2ea60e。之後在隊長溪前鎮（16 倍無畫面）分段：戰鬥推進裡的住宅工作 13–16、居民作息 10–12 秒／遊戲日，幾乎都是返家尋路；收集工作裡的工作隊選工在有工作到不了的那天約 64–80 秒（一天約 1.2 萬次選工、352 次尋路只找到 17 條，每次走遍約 9,000 格、約 180 毫秒）。
