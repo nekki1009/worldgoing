@@ -1,6 +1,6 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-01 05:35（台北）
+更新：2026-12-01 07:50（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
 ## 2026-11-29 19:15 – 12-01 05:35（台北）長跑驗證：四個世界停住／步驟錯誤（本機 b68c9c8、bf81b98，未推送）
@@ -11,7 +11,8 @@ CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/
 - 修正 4：NPC 隊伍從群眾 Site 出發（crowd_npc_dispatch_origin）只釋放活人，漏了「遺物已結算、隨隊帶走的陣亡者」；陣亡者留在離隊陣列的原生編制裡，隊伍回村時原生拒絕重新啟用陣列（NATIVE_REFUSED）。村子每天進出的 9 人隊第一次有人死後就中。
 - 診斷：這些路徑上沒有數值的拒絕都補上數值（CLOCK_CONTRACT、INVALID_TIME、REGION_ZERO_ENDPOINT_REQUIRED 指出是哪個上限、UNBOUND_REGION_REFERENCE 指出路徑、陣列重用拒絕列出編制）。探針：受控人物死亡算正常結束並回報怎麼吃的、拒絕訊息另印十六進位、`--roster-trace`。
 - 測試：site_starvation_limit_test、site_sustain_projection_residue_test、region_gameplay_travel_test 新增 4 項、region_crowd_npc_dead_dispatch_test（各自在修正前失敗）。帶四個修正的村長 15／14／13 天三次都沒有引擎錯誤（13 天全程；第 7 天村長被殺；第 13 天村長餓死，遊戲照設計等玩家）。
-- 全套回歸 FULL_FF 300 項 05:26 開跑。
+- 全套回歸 FULL_FF 300 項全部並行通過（05:26–07:45，含 4 個新測試、村長 10 天每日存檔）。
+- 07:46 Nekki：「村長可吃公糧，也幫我想一下其他身份的情況」。查程式：首長／村長（自成一人隊、保留房子）與隊長的隊伍都已由配給日從公倉補到 3 天份；村長餓死是公倉空了。新探針 scenario_food_log_probe（四種身份每日飢餓、存糧、公倉、挨餓人數）量測中，量完給表與建議，Nekki 看過前不改吃飯規則。
 - 待 Nekki 決定：放著不動的村長第 13 天餓死（自己的一人隊只吃自家房子存糧 3 份穀）；是否該自動吃村子公糧。首長第 8 天遇過一次 UNBOUND_REGION_REFERENCE，未重現，已補上位置訊息。
 
 ## 2026-11-29 12:40–19:05（台北）鎮上管線：三處尋路加速與預覽沿用（51d80c7、3bc113b、7681c79、7cbcc0f，已推送）
