@@ -27,8 +27,54 @@ func _fail(message: String, detail: Variant = null) -> void:
 	if _finished: return
 	_finished = true
 	push_error("LONGRUN_FAIL %s %s" % [message, JSON.stringify(detail).left(1500) if detail != null else ""])
+	# The verifier's log garbles non-ASCII text: the refusal's own message again as UTF-8 hex.
+	if detail is Dictionary and detail.has("message"): print("LONGRUN_FAIL_HEX " + str(detail.message).to_utf8_buffer().hex_encode())
 	TerrainArmy.release_contact_source()
 	quit(1)
+
+## `--roster-trace`: every change of a native formation's formal roster or of its number of native slots at the live
+## Site, with the team entry that owns the formation (a departed team's formation must come back to roster 0 before the
+## team returns: ArmyCrowd.site_formation_reuse refuses otherwise; 2026-12-01).
+var _rosters := {}
+func _trace_rosters(lab: TerrainLab, frame: int) -> void:
+	var site: Variant = lab.crowd_site
+	if site == null or not bool(site.active) or site.crowd == null or not site.crowd.has_method("formation_info"): return
+	var slots := {}
+	var memberships: PackedInt32Array = site.crowd.memberships()
+	for soldier: int in range(memberships.size() / 3): slots[int(memberships[soldier * 3])] = int(slots.get(int(memberships[soldier * 3]), 0)) + 1
+	var seen := {}
+	for formation: int in range(int(site.crowd.formation_count())):
+		var info: PackedInt32Array = site.crowd.formation_info(formation)
+		var now := [int(info[4]) if info.size() >= 5 else -1, int(slots.get(formation, 0))]
+		var key := "%s:%d" % [str(lab.terrain.site.get("id", "")), formation]
+		seen[key] = true
+		if _rosters.get(key) == now: continue
+		var owner := ""
+		for team: Dictionary in site.teams:
+			if int(team.get("formation", -1)) == formation: owner = "team %d%s%s, away %d + %d" % [int(team.get("team_id", -1)), " departed" if bool(team.get("departed", false)) else "", " solo" if bool(team.get("solo", false)) else "", team.get("person_ids", []).size(), team.get("departed_person_ids", []).size()]
+		# Each native slot of the formation: [person id, still mapped at the Site, hp, absent kind, fatigue-bound count].
+		var detail: Array = []
+		var ids: PackedInt64Array = site.crowd.person_ids()
+		for soldier: int in range(mini(ids.size(), memberships.size() / 3)):
+			if int(memberships[soldier * 3]) != formation: continue
+			var absent: PackedFloat64Array = site.crowd.site_person_absent_state(soldier) if site.crowd.has_method("site_person_absent_state") else PackedFloat64Array()
+			detail.append([int(ids[soldier]), site.contains_person(int(ids[soldier])), snappedf(float(site.soldier_state(soldier).get("hp", -1.0)), 0.01), int(absent[1]) if absent.size() == 2 and absent[0] > 0.0 else 0])
+		var state: Dictionary = site.formation_state(formation)
+		print("ROSTER frame %d minute %s formation %d: roster/slots %s -> %s (%s) fatigue_count %s slots %s" % [frame, str(lab.terrain.site.get("minute")), formation, str(_rosters.get(key, "new")), str(now), owner, str(state.get("fatigue_count", "?")), str(detail).left(900)])
+		_rosters[key] = now
+
+## How `identity` was fed (his supply ledger's cohort and food), for the death report: starved or killed.
+func _feeding_of(lab: TerrainLab, identity: int) -> String:
+	var site: Dictionary = lab.terrain.site
+	for key: String in site.get("team_supply", {}):
+		var entry: Dictionary = site.team_supply[key]
+		for cohort: Dictionary in entry.get("sustain", {}).get("cohorts", []):
+			if identity in cohort.ids or float(identity) in cohort.ids:
+				return "Fed by team %s: hunger %.2f h, coverage %.2f, %d people in the cohort, food %s" % [key, float(cohort.hunger), float(cohort.coverage), cohort.ids.size(), JSON.stringify(entry.get("inventory", entry.get("locations", {}))).left(300)]
+	var personal: Dictionary = site.get("person_supply", {}).get(str(identity), {})
+	for cohort: Dictionary in personal.get("cohorts", []):
+		return "Fed alone: hunger %.2f h, coverage %.2f" % [float(cohort.hunger), float(cohort.coverage)]
+	return "No supply ledger holds him"
 
 func _run() -> void:
 	var role := _arg("role", "leader")
@@ -71,6 +117,7 @@ func _run() -> void:
 		lab.combat_profile_usec = {}
 		slot.profile_enabled = true # the Region slot's own stages (qe_*, ...), printed with the Lab's
 		slot.profile_usec = {}
+	var roster_trace := "--roster-trace" in OS.get_cmdline_user_args()
 	print("LONGRUN %s %s at %s, day %d" % [role, str(person.name), str(person.site), first_day])
 	for frame: int in range(4000000):
 		await process_frame
@@ -78,6 +125,7 @@ func _run() -> void:
 		lab._process(1.0 / 30.0)
 		frames += 1
 		controller.person_actions.settle_after_contacts()
+		if roster_trace: _trace_rosters(lab, frames)
 		if not controller._original_step_fault.is_empty():
 			return _fail("a step fault on day %d" % (last_day - first_day), controller._original_step_fault)
 		# An autosave refused for a broken state (not BUSY or a pending handoff) is shown on the Site only: fail on it.
@@ -95,6 +143,19 @@ func _run() -> void:
 			still = 0
 		else:
 			still += 1
+			# The controlled person died: the game waits for the player's choice (the family dialog pauses the tree). That is
+			# the play's own end, not a standstill; the run ends here and says so (found 2026-11-29: a head killed on day 5 read
+			# as "the world stands still").
+			if still == 300 and paused:
+				var death: Dictionary = controller.family_continuity.death_tick()
+				if death.get("ok", false) and str(death.get("status", "")) == "DEAD":
+					_finished = true
+					print("LONGRUN the controlled person %d died on day %d (clock %.3f, Site minute %s); the game waits for the player's choice. %s" % [int(death.person_id), last_day - first_day, clock, str(lab.terrain.site.get("minute")), _feeding_of(lab, int(death.person_id))])
+					print("LONGRUN_PASS %s ended by the controlled person's death after %d days in %.0f s" % [role, last_day - first_day, float(Time.get_ticks_msec() - started_ms) / 1000.0])
+					TerrainArmy.release_contact_source()
+					await process_frame
+					quit(0)
+					return
 			if still == 300 or still >= 3000:
 				# What the world waits on: the last refusal, a pending point or Region event, the Site's own clocks.
 				var why := {"site": str(lab.terrain.site.get("id", "")), "pending": controller.region_operation_pending(), "paused": bool(lab.terrain.site.get("paused", false)),
