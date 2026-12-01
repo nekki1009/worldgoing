@@ -172,6 +172,17 @@ static func go_home(controller: Variant, band: int) -> Dictionary:
 		var captain := int(controller.team_captain_of_team(team_id))
 		var person: Dictionary = lab.crowd_site.combat_target(captain) if captain > 0 else {}
 		if person.is_empty(): refusals.append([team_id, "NO_COMMANDER"]); continue
+		# Travel takes only a team standing at its post (RegionTravel refuses any other order BUSY). A raid's attack order
+		# outlives the raid when nobody is left to fight in the open (the villagers keep to their houses), and nothing took
+		# it back: the team was refused every day and never left (found 2026-12-02: a band's nine stood in a raided
+		# village from day 12 to day 30, nobody there went back to the fields and the village's grain ran out). The team
+		# is told to hold first, as an expedition going home is (SiteBanditSuppression.go_home), and leaves at once.
+		var order := 0
+		for team: Dictionary in lab.crowd_site.teams:
+			if int(team.team_id) == team_id: order = int(lab.crowd_site.formation_state(int(team.formation)).get("order", 0))
+		if order != 0:
+			var held: Dictionary = lab.crowd_site.issue_order(team_id, TerrainArmy.CombatOrder.HOLD, Vector2i(-1, -1), -1, "bandit_home")
+			if not held.get("ok", false): refusals.append([team_id, "HOLD_REFUSED", str(held.get("code", "")), str(held.get("message", ""))]); continue
 		var component: int = RegionTravelSite.start_component(slot, here.site, person.cell, lab.terrain)
 		var token := "band_home_%s" % Crypto.new().generate_random_bytes(12).hex_encode()
 		var prepared: Dictionary = slot.prepare_npc_region_dispatch(lab, "captain:band", team_id, goal, component, [], token)
