@@ -1643,19 +1643,22 @@ static func feature_recipe(feature: Dictionary) -> Dictionary:
 		definition["name"] = str(FEATURES[kind].name)
 	return definition
 
-## 聚落的田留種 (Nekki 2026-12-01, decision 1B): where a settlement feeds its people, a grain field of its owner keeps one
-## of a plain batch's grain as seed (8 grain -> 7 grain and 1 seed). No technology is asked. A batch of another recipe and
-## a batch of the technology tree (a trial, a protocol, an order) keep their own output. Seeds were only made by 適地留種
+## 聚落的田留種 (Nekki 2026-12-01, decision 1B, and 「也留」 for the fiber and fodder fields the same day): where a
+## settlement feeds its people, a field of its owner keeps one unit of a plain batch as seed: 8 grain -> 7 grain and 1
+## seed, 5 fiber -> 4 and 1 seed, 10 fodder -> 9 and 1 seed. No technology is asked. A batch of another recipe and a
+## batch of the technology tree (a trial, a protocol, an order) keep their own output. Seeds were only made by 適地留種
 ## (F02), which nobody born in a scenario settlement can operate: a town's seven fields spent its 30 seeds in four days
 ## and could never be sown again, while the same town unopened kept seed by formula.
+const FIELD_SEED_FROM := {"farm": "grain", "fiber_farm": "fiber", "fodder_farm": "fodder"}
 static func settlement_field_output(state: Dictionary, feature: Dictionary, output: Dictionary) -> Dictionary:
 	var settlement: Variant = state.get("settlement", {})
 	if not settlement is Dictionary or int(settlement.get("meals", 0)) != 1 or int(feature.get("owner_faction", -1)) != int(settlement.get("owner_faction", -2)): return output
-	if str(feature.get("kind", "")) != "farm" or not str(feature.get("recipe_id", "")).is_empty() or int(output.get("grain", 0)) < 2 or output.has("seeds"): return output
+	var crop := str(FIELD_SEED_FROM.get(str(feature.get("kind", "")), ""))
+	if crop.is_empty() or not str(feature.get("recipe_id", "")).is_empty() or int(output.get(crop, 0)) < 2 or output.has("seeds"): return output
 	for field: String in ["tech_trial", "farm_trial_protocol", "technology_order", "technology_settlement_order"]:
 		if feature.has(field): return output
 	var kept: Dictionary = output.duplicate(true)
-	kept["grain"] = int(kept.grain) - 1
+	kept[crop] = int(kept[crop]) - 1
 	kept["seeds"] = 1
 	return kept
 

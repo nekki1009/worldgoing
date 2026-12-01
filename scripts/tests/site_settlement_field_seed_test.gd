@@ -1,10 +1,12 @@
 extends SceneTree
-## 聚落的田留種 (Nekki 2026-12-01, decision 1B): where a settlement feeds its people, a grain field of its owner keeps one of
-## a plain batch's grain as seed (8 grain -> 7 grain and 1 seed), with no technology. Seeds were only made by 適地留種 (F02),
+## 聚落的田留種 (Nekki 2026-12-01, decision 1B, and 「也留」 for fiber and fodder): where a settlement feeds its people, a
+## field of its owner keeps one unit of a plain batch as seed (8 grain -> 7 and 1 seed, 5 fiber -> 4 and 1 seed, 10
+## fodder -> 9 and 1 seed), with no technology. Seeds were only made by 適地留種 (F02),
 ## which nobody born in a scenario settlement can operate: a town's seven fields spent 30 seeds in four days and could
 ## never be sown again. Data only.
-## - SiteRuntime.settlement_field_output: the settlement owner's plain grain field gives 7 grain and 1 seed; another
-##   owner's field, another kind, another recipe, a batch of the technology tree, a settlement that does not feed its
+## - SiteRuntime.settlement_field_output: the settlement owner's plain grain field gives 7 grain and 1 seed, its fiber
+##   and fodder fields one unit less and 1 seed; another owner's field, a building that is no field, another recipe, a
+##   batch of the technology tree, a settlement that does not feed its
 ##   people and a Site without a settlement keep the recipe's own output; the given output is not changed;
 ## - the day's work by formula (SiteResidentWork.daily_production) gives the same: thirty days leave the seed as it
 ##   was and 7 grain a batch; without meals a batch still spends its seed for 8 grain;
@@ -51,7 +53,12 @@ func _run() -> void:
 	if not _ok(kept == {"grain": 7, "seeds": 1} and given == {"grain": 8}, "the settlement's own grain field gives 7 grain and 1 seed; the recipe's record is not changed", [kept, given]): return
 	# Everything else keeps the recipe's own output.
 	if not _ok(Runtime.settlement_field_output(state, _farm(2), given) == given, "another owner's field"): return
-	if not _ok(Runtime.settlement_field_output(state, _farm(1, "fiber_farm"), {"fiber": 5}) == {"fiber": 5}, "a fiber field"): return
+	var fiber: Dictionary = Runtime.feature_recipe(_farm(1, "fiber_farm"))
+	var fodder: Dictionary = Runtime.feature_recipe(_farm(1, "fodder_farm"))
+	if not _ok(fiber.get("input") == {"seeds": 1} and fiber.get("output") == {"fiber": 5} and fodder.get("input") == {"seeds": 1} and fodder.get("output") == {"fodder": 10}, "a fiber field is 1 seed for 5 fiber, a fodder field 1 seed for 10 fodder", [fiber, fodder]): return
+	if not _ok(Runtime.settlement_field_output(state, _farm(1, "fiber_farm"), fiber.output) == {"fiber": 4, "seeds": 1} and fiber.output == {"fiber": 5}, "the settlement's fiber field gives 4 fiber and 1 seed"): return
+	if not _ok(Runtime.settlement_field_output(state, _farm(1, "fodder_farm"), fodder.output) == {"fodder": 9, "seeds": 1}, "its fodder field 9 fodder and 1 seed"): return
+	if not _ok(Runtime.settlement_field_output(state, _farm(2, "fiber_farm"), fiber.output) == {"fiber": 5} and Runtime.settlement_field_output(state, _farm(1, "kiln"), {"pottery": 2}) == {"pottery": 2}, "another owner's fiber field and a building that is no field keep theirs"): return
 	var keeping := _farm()
 	keeping["recipe_id"] = "retain_seed"
 	var keeping_output: Dictionary = Runtime.feature_recipe(keeping).output
