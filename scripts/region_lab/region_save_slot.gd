@@ -4498,7 +4498,12 @@ func prepare_npc_region_arrival(event: Dictionary) -> Dictionary:
 		# (INVALID_FIRE_BARRIER; found 2026-11-24). Only then the active Site's point is closed, and the cold owners'
 		# points, as a live arrival and a live departure do, and the publication is taken again. A publication that
 		# went through is left as it was (the active Site keeps its open point's progress for its own next publication).
-		if published is Dictionary and not published.get("ok", false) and str(published.get("code", "")) == "INVALID_FIRE_BARRIER":
+		# The same open point is refused UNBOUND_REGION_REFERENCE, before the fire state is even looked at, when a work team
+		# has a job in it (a household on its field, resting at night too): the point's unfinished endpoint keeps the step's
+		# checked prefixes, whose work-team entries hold that step's own occupancy lambda, which no owner snapshot can hold.
+		# Nothing closed the point, the arrival was tried again every frame and the world stood still for good (found
+		# 2026-12-01: a village head's world, day 11, when a band's raid party reached a settlement nobody had opened).
+		if published is Dictionary and not published.get("ok", false) and str(published.get("code", "")) in ["INVALID_FIRE_BARRIER", "UNBOUND_REGION_REFERENCE"]:
 			var active_owner: Variant = region_owner_lab.call(str(control.active_site_id), "live") if not str(control.active_site_id).is_empty() else {}
 			if active_owner is Dictionary and active_owner.get("ok", false) and active_owner.get("lab") is TerrainLab:
 				var active_lab: TerrainLab = active_owner.lab

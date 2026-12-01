@@ -12,6 +12,9 @@ const SITE := "res://scenes/terrain_lab/TerrainLab.tscn"
 const RegionEntry = preload("res://scripts/region_lab/region_entry.gd")
 const ScenarioPeople = preload("res://scripts/main_menu/scenario_people.gd")
 const Bandit = preload("res://scripts/region_lab/region_bandit.gd")
+const BanditFormula = preload("res://scripts/region_lab/region_bandit_formula.gd")
+const HangTrace = preload("res://scripts/tests/hang_trace.gd")
+const Aftermath = preload("res://scripts/terrain_lab/site_bandit_aftermath.gd")
 const PACKAGE := "res://assets/scenarios/demo_a/demo_a.json"
 const FOODS := ["grain", "wild_food", "fish", "meat"]
 
@@ -26,10 +29,39 @@ func _initialize() -> void:
 	create_timer(3300.0).timeout.connect(func() -> void: _end("FOODLOG_FAIL 3300-second deadline", 1))
 	_run.call_deferred()
 
+## The pending region point of a Lab, in a few words.
+func _point_state(name: String, lab: Variant) -> String:
+	if lab == null or not is_instance_valid(lab): return name + " gone"
+	var point: Dictionary = lab._region_point_pending
+	if point.is_empty(): return "%s no point (consuming %s)" % [name, str(lab._region_point_consuming)]
+	var endpoint: Dictionary = point.get("native_checked", {})
+	return "%s point complete %s consuming %s endpoint %s finished %s keys %s" % [name, str(point.get("interval_complete", "-")), str(lab._region_point_consuming),
+		"empty" if endpoint.is_empty() else "kept", str(endpoint.get("finished", "-")), str(endpoint.keys())]
+
+## How many dictionaries and arrays a value holds, itself included.
+func _containers(value: Variant, depth: int) -> int:
+	if depth > 48 or not (value is Dictionary or value is Array): return 0
+	var total := 1
+	if value is Dictionary:
+		for key: Variant in value: total += _containers(value[key], depth + 1)
+	else:
+		for entry: Variant in value: total += _containers(entry, depth + 1)
+	return total
+
+func _copy_tree(from: String, to: String) -> bool:
+	var source := DirAccess.open(from)
+	if source == null or DirAccess.make_dir_recursive_absolute(to) != OK: return false
+	for file: String in source.get_files():
+		if source.copy(from.path_join(file), to.path_join(file)) != OK: return false
+	for folder: String in source.get_directories():
+		if not _copy_tree(from.path_join(folder), to.path_join(folder)): return false
+	return true
+
 func _end(line: String, code: int) -> void:
 	if _finished: return
 	_finished = true
 	print(line)
+	HangTrace.stop()
 	TerrainArmy.release_contact_source()
 	quit(code)
 
@@ -251,8 +283,63 @@ func _log(lab: TerrainLab, day: int) -> void:
 		var band: Variant = registry.entries[key].get("bandit")
 		if not band is Dictionary or not band.get("lair") is Dictionary or str(band.lair.get("site_id", "")) != str(site.get("id", "")): continue
 		print("FOODLOG band %s day %d: hoard %s hunger %s fed_day %s fallen %s" % [str(key), day, JSON.stringify(band.get("hoard", {})), str(band.get("hunger", 0)), str(band.get("fed_day", "-")), str(band.get("fallen", 0))])
+	# 山賊吃飯 (3A), the whole world: every band's food, hunger, people lost and heat, and the day's formula raids.
+	var bands: Array = []
+	var band_keys: Array = registry.get("entries", {}).keys()
+	band_keys.sort_custom(func(a: Variant, b: Variant) -> bool: return int(a) < int(b))
+	for band_key: Variant in band_keys:
+		var row: Dictionary = registry.entries[band_key]
+		var table: Variant = row.get("bandit")
+		if str(row.get("kind", "")) != "bandit" or not table is Dictionary: continue
+		var food := 0
+		for item: String in ["grain", "wild_food", "fish", "meat"]: food += int(table.get("hoard", {}).get(item, 0))
+		bands.append("%s%s food %d hunger %d lost %d heat %d raids %d" % [str(band_key), "" if str(row.get("status", "")) == "active" else "(" + str(row.get("status", "")) + ")", food, int(table.get("hunger", 0)), int(table.get("fallen", 0)), int(table.get("heat", 0)), table.get("raided", {}).size()])
+	var formula: Dictionary = lab.site_controller.region_slot.get_meta(&"bandit_formula_last", {}) if lab.site_controller.region_slot != null else {}
+	var raids: Array = []
+	for raid: Variant in formula.get("raids", []):
+		if raid is Dictionary: raids.append("%s->%s %s took %s" % [str(raid.get("band", "")), str(raid.get("target", "")), "won" if bool(raid.get("won", false)) else "lost", JSON.stringify(raid.get("taken", {}))])
+	print("FOODLOG world day %d: %s | formula day %s raids: %s" % [day, "; ".join(bands), str(formula.get("day", "-")), "; ".join(raids).left(900)])
+	# `--band-why`: what every band's chief reckons with today (why a hungry band does not go out): his armed people,
+	# the settlements he knows within reach, and what refuses each of them.
+	if "--band-why" in OS.get_cmdline_user_args() and lab.site_controller.region_slot != null:
+		var why_slot: Variant = lab.site_controller.region_slot
+		for why_key: Variant in band_keys:
+			var why_row: Dictionary = registry.entries[why_key]
+			var why_table: Variant = why_row.get("bandit")
+			if str(why_row.get("kind", "")) != "bandit" or str(why_row.get("status", "")) != "active" or not why_table is Dictionary or not why_table.get("lair") is Dictionary: continue
+			var why_band := int(why_key)
+			var why_lair := str(why_table.lair.site_id)
+			var why_home: Dictionary = BanditFormula.summary(why_slot, BanditFormula.site_key(why_lair))
+			var why_armed: int = BanditFormula.attack(why_home.summary.people, why_band) - int(why_table.get("fallen", 0)) if why_home.ok else -1
+			var why_size: int = BanditFormula.band_people(why_home.summary.people, why_band) if why_home.ok else -1
+			var why_seen: Array = []
+			for why_target: Dictionary in BanditFormula.known_settlements(why_slot, why_band, why_lair):
+				var why_marks := ""
+				if not Aftermath.worth_taking(why_target.stock): why_marks += " nothing-to-take"
+				if float(why_armed) < float(why_target.strength) * Bandit.RAID_STRENGTH: why_marks += " too-strong"
+				if Bandit.protected(registry, why_band, str(why_target.site_id), day): why_marks += " protected"
+				if Bandit.raided_lately(why_table, str(why_target.site_id), day): why_marks += " raided-lately"
+				why_seen.append("%s strength %.1f%s" % [BanditFormula.site_key(str(why_target.site_id)), float(why_target.strength), why_marks if not why_marks.is_empty() else " OK"])
+			print("FOODLOG why day %d: band %s lair %s open %s raid_ai %s heat %d armed %d of %d near %d rested %s | %s" % [day, str(why_key), BanditFormula.site_key(why_lair), str(BanditFormula.is_open(why_slot, why_lair)), str(why_table.get("raid_ai", false)), int(why_table.get("heat", 0)), why_armed, why_size, BanditFormula.near_keys(why_slot, why_lair).size(), str(Bandit.raid_rested(why_table, day)), "; ".join(why_seen)])
 
 func _run() -> void:
+	# `--patch=<res script>|<file>`: this process runs that script with the source of <file> (a candidate of a change;
+	# nothing is written to disk). The script object stays the same, so every script that preloaded it runs the candidate.
+	for argument: String in OS.get_cmdline_user_args():
+		if not argument.begins_with("--patch="): continue
+		var pair := argument.trim_prefix("--patch=").split("|")
+		var patched := load(pair[0]) as GDScript if pair.size() == 2 else null
+		var candidate := FileAccess.get_file_as_string(pair[1]) if pair.size() == 2 else ""
+		if patched == null or candidate.is_empty(): return _end("FOODLOG_FAIL the patch was not read: %s" % argument, 1)
+		patched.source_code = candidate
+		if patched.reload(true) != OK: return _end("FOODLOG_FAIL the patch does not compile: %s" % argument, 1)
+		print("FOODLOG patched %s with %s (%d characters)" % [pair[0], pair[1], candidate.length()])
+	# `--hang-trace`: when no frame ends for ten seconds, which functions the main thread is in (hang_trace.gd).
+	if "--hang-trace" in OS.get_cmdline_user_args():
+		for wanted: String in _arg("stack-of", "").split(",", false): HangTrace.stack_of[wanted] = true
+		var traced: Dictionary = HangTrace.instrument(["res://scripts/terrain_lab", "res://scripts/region_lab"])
+		print("FOODLOG hang trace: %d scripts, %d functions; refused %s" % [int(traced.patched), int(traced.functions), str(traced.refused)])
+		HangTrace.start()
 	var role := _arg("role", "head")
 	var days := int(_arg("days", "15"))
 	var person: Dictionary = {}
@@ -264,14 +351,25 @@ func _run() -> void:
 			continue
 		person = row
 		break
-	if person.is_empty() or not RegionEntry.request_new_world(person.site, {"name": str(person.name)}, "吃飯", "", PACKAGE, {"mode": "neutral"}, {"surname": str(person.name).left(1)}, {"free_points": false, "template": "", "scenario": {"id": "demo_a_kaiken", "version": 1}}, [], {"name": str(person.name)}):
+	# `--continue-from=<a saved user folder>`: no birth; that folder's region_lab is copied into user:// and its last
+	# world entered as it was saved (to look again at a moment a long run reached).
+	var continued := _arg("continue-from", "")
+	if not continued.is_empty():
+		if person.is_empty() or not _copy_tree(continued.path_join("region_lab"), "user://region_lab") or not RegionEntry.request_resume(): return _end("FOODLOG_FAIL the saved world was not entered", 1)
+	elif person.is_empty() or not RegionEntry.request_new_world(person.site, {"name": str(person.name)}, "吃飯", "", PACKAGE, {"mode": "neutral"}, {"surname": str(person.name).left(1)}, {"free_points": false, "template": "", "scenario": {"id": "demo_a_kaiken", "version": 1}}, [], {"name": str(person.name)}):
 		return _end("FOODLOG_FAIL refused", 1)
 	change_scene_to_file(SITE)
 	var lab: TerrainLab = null
 	var deadline := Time.get_ticks_msec() + 600000
+	var waited := 0
 	while Time.get_ticks_msec() < deadline:
 		await process_frame
 		var scene := current_scene as TerrainLab
+		waited += 1
+		HangTrace.frame += 1
+		if not str(RegionEntry.menu_message).is_empty(): return _end("FOODLOG_FAIL the world was refused: %s (hex %s)" % [str(RegionEntry.menu_message), str(RegionEntry.menu_message).to_utf8_buffer().hex_encode()], 1)
+		if waited % 300 == 0 and "--beat" in OS.get_cmdline_user_args() and scene != null and scene.site_controller != null:
+			print("FOODLOG waiting to enter, frame %d, %d ms: boot %s; pending %s; message %s" % [waited, Time.get_ticks_msec(), str(scene.site_controller._boot_request.keys()), JSON.stringify(scene.site_controller._region_pending.get("pending", {})).left(900), str(scene.site_controller.message.text) if scene.site_controller.message != null else ""])
 		if scene != null and scene.site_controller != null and scene.site_controller.region_slot != null and scene.site_controller._boot_request.is_empty() and scene.crowd_site != null and scene.crowd_site.active:
 			lab = scene
 			break
@@ -285,6 +383,8 @@ func _run() -> void:
 	var last_clock := float(slot.control.logical_game_seconds)
 	var still := 0
 	var work_dump := "--work-dump" in OS.get_cmdline_user_args()
+	# `--beat`: every hundred frames the clock has not moved, where it stands and what the controller says.
+	var beat := "--beat" in OS.get_cmdline_user_args()
 	var dumped := -1
 	print("FOODLOG %s index %s at %s" % [role, _arg("index", "0"), str(person.site)])
 	_log(lab, 0)
@@ -302,10 +402,29 @@ func _run() -> void:
 			resident.body["technology"] = packet
 			granted += 1
 		print("FOODLOG granted %s to %d housed residents" % [grant, granted])
+	# `--snapshot-bench`: what a checkpoint capture of this Site costs (the reference index alone, then the whole capture).
+	if "--snapshot-bench" in OS.get_cmdline_user_args():
+		for bench: int in range(3):
+			var bench_began := Time.get_ticks_usec()
+			var bench_refs: Dictionary = lab._region_owner_references()
+			var bench_indexed := Time.get_ticks_usec()
+			var bench_captured: Dictionary = controller.capture_region_checkpoint("region_checkpoint", true)
+			print("FOODLOG snapshot bench %d: %d references in %.1f ms; capture %s in %.1f ms" % [bench, bench_refs.size(), (bench_indexed - bench_began) / 1000.0, str(bench_captured.get("code", "ok")) if not bench_captured.get("ok", false) else "ok", (Time.get_ticks_usec() - bench_indexed) / 1000.0])
+		var bench_counts: Array = []
+		for bench_key: Variant in lab.terrain.site: bench_counts.append([_containers(lab.terrain.site[bench_key], 0), str(bench_key)])
+		bench_counts.sort_custom(func(left: Array, right: Array) -> bool: return int(left[0]) > int(right[0]))
+		print("FOODLOG snapshot bench containers: site %d; %s" % [_containers(lab.terrain.site, 0), str(bench_counts.slice(0, 14))])
+		if days <= 0: return _end("FOODLOG_END snapshot bench", 0)
 	for frame: int in range(4000000):
 		await process_frame
 		if _finished: return
+		HangTrace.frame += 1
+		var frame_began := Time.get_ticks_msec()
 		lab._process(1.0 / 30.0)
+		if beat and Time.get_ticks_msec() - frame_began > 1000:
+			var states: Array[String] = [_point_state("active", lab)]
+			for bound_id: Variant in slot._region_original_labs: states.append(_point_state(str(bound_id).get_slice(":", 1) + ":" + str(bound_id).get_slice(":", 2), slot._region_original_labs[bound_id]))
+			print("FOODLOG slow frame %d: %d ms at %.3f game seconds; %s; message %s" % [frame, Time.get_ticks_msec() - frame_began, float(slot.control.logical_game_seconds), " | ".join(states), str(controller.message.text) if controller.message != null else ""])
 		controller.person_actions.settle_after_contacts()
 		if not controller._original_step_fault.is_empty():
 			return _end("FOODLOG_FAIL a step fault on day %d: %s (hex %s)" % [last_day - first_day, str(controller._original_step_fault.get("code", "")), str(controller._original_step_fault.get("message", "")).to_utf8_buffer().hex_encode()], 1)
@@ -315,6 +434,7 @@ func _run() -> void:
 			still = 0
 		else:
 			still += 1
+			if beat and still % 100 == 0: print("FOODLOG still %d frames at %.3f game seconds (day %d), %d ms; message %s" % [still, clock, last_day - first_day, Time.get_ticks_msec(), str(controller.message.text).to_utf8_buffer().hex_encode() if controller.message != null else ""])
 			if still == 300 and paused:
 				var death: Dictionary = controller.family_continuity.death_tick()
 				if death.get("ok", false) and str(death.get("status", "")) == "DEAD":

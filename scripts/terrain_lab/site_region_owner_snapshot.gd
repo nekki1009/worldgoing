@@ -6,6 +6,7 @@ const LIMIT := 100000
 const VERSION: int = 2
 const MAX_ATOM_BYTES: int = 33554432
 
+static var _unbound_traced := false
 static func capture(roots: Dictionary, references: Dictionary, context: Dictionary) -> Dictionary:
 	var stamp := context.duplicate(true)
 	stamp.erase("owners")
@@ -19,6 +20,10 @@ static func capture(roots: Dictionary, references: Dictionary, context: Dictiona
 		# stood still on it, 2026-11-29).
 		var traced := {"nodes": [], "seen": [], "error": "", "path": [], "detail": ""}
 		_encode(roots, references, traced, 0, false)
+		# `--replay-trace` (a test's user argument): who asked for this capture, once.
+		if not _unbound_traced and "--replay-trace" in OS.get_cmdline_user_args():
+			_unbound_traced = true
+			print("REPLAY_TRACE unbound reference %s; asked by %s" % [str(traced.detail).left(300), str(get_stack()).left(3000)])
 		return Runtime.fail(str(graph.error), str(traced.detail))
 	if not str(graph.error).is_empty(): return Runtime.fail(str(graph.error))
 	var snapshot: Dictionary = {"version": VERSION, "context": stamp, "root": encoded, "nodes": graph.nodes}
