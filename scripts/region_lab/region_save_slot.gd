@@ -63,9 +63,27 @@ static func _new_fire_clock(base_game_seconds: float) -> Dictionary:
 		"action_seconds": 0.0, "sequence": 0, "base_sequence": 0, "base_action_seconds": 0.0,
 		"base_game_seconds": base_game_seconds, "journal": [], "index": {}}
 
+## The start of a world born as a scenario's own person (選現成人物), from its creation record; {} for any other world.
+func _recorded_scenario_start(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path): return {}
+	var read := _read_document(path, 16384)
+	if not read.ok: return {}
+	var context: Variant = read.payload.get("author_context")
+	var start: Variant = context.get("start") if context is Dictionary else null
+	if not start is Dictionary or start.get("mode") != "scenario_person" or not RegionTerrainAdapter.author_start_valid(start): return {}
+	return {"mode": "scenario_person", "site": [int(start.site[0]), int(start.site[1])], "cell": [int(start.cell[0]), int(start.cell[1])], "name": str(start.name)}
+
 func open_map(map_data: RegionData, world_instance_id: String, slot_id: String, prepare_new: bool = false, initial_context: Dictionary = {}) -> Dictionary:
 	if not prepare_new and not initial_context.is_empty(): return fail("INVALID_INITIAL_SCENARIO")
 	if map_data == null or map_data.manifest.is_empty(): return fail("MISSING_BASE")
+	# 選現成人物 (found 2026-12-01): a world born as a scenario's own person is reopened with the start it was born with.
+	# That start is the menu's pick (RegionData.author_start_override), never in the package, and only the creating
+	# request carried it: every later opening compared the package's own start with the recorded one and refused the
+	# world (INITIAL_PIN_CONFLICT), so such a world could never be continued. The recorded start is taken only when the
+	# opener gave none; the package identity, the Site, the cell and the name are still compared with the record below.
+	if not prepare_new and map_data.author_start_override.is_empty() and _safe_part(world_instance_id) and _safe_part(slot_id):
+		var born_start := _recorded_scenario_start("user://region_lab/worlds/%s/slots/%s/manifest.pending.json" % [world_instance_id, slot_id])
+		if not born_start.is_empty(): map_data.author_start_override = born_start
 	var author_context: Dictionary = map_data.author_initial_context()
 	_opening_author_context = author_context
 	if not author_context.is_empty():

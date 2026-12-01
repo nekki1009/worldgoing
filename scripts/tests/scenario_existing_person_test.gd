@@ -7,7 +7,9 @@ extends SceneTree
 ## - a head (leader or head) captains his own one-person team of his faction and still holds his house and his post;
 ##   a chief or captain still captains his scenario team;
 ## - a leader or chief leads his faction in the registry, and the NPC diplomacy and the formula raids skip it;
-## - his family is named after his surname, world.json records the start, and the world saves and reads back.
+## - his family is named after his surname, world.json records the start, and the world saves and reads back;
+## - the world is continued from the menu's own request (found 2026-12-01: it was refused, INITIAL_PIN_CONFLICT,
+##   because only the creating request carried the picked person): it opens on his Site with him in control.
 ## Prints SCENARIO_EXISTING_PASS; quit(1) on any failure or the deadline.
 const SITE := "res://scenes/terrain_lab/TerrainLab.tscn"
 const RegionEntry = preload("res://scripts/region_lab/region_entry.gd")
@@ -126,6 +128,27 @@ func _run() -> void:
 	if not _ok(saved.get("ok", false), "the world saves", saved): return
 	var reread: Dictionary = slot._load_checked(slot.site_path(person.site), person.site)
 	if not _ok(reread.get("ok", false) and int(reread.data.site.get("controlled_person_id", -1)) == player, "his Site reads back with him in control", reread.get("code", "")): return
+	# Continued from the menu: the same request the 繼續 button makes.
+	RegionEntry.menu_message = ""
+	if not _ok(RegionEntry.request_resume() and str(RegionEntry.pending.get("world_id", "")) == world_id and not bool(RegionEntry.pending.get("create_new", true)), "the menu asks to continue his world", RegionEntry.pending): return
+	TerrainArmy.release_contact_source()
+	change_scene_to_file(SITE)
+	await process_frame
+	var again: TerrainLab = null
+	var reopen_deadline := Time.get_ticks_msec() + 300000
+	while Time.get_ticks_msec() < reopen_deadline:
+		await process_frame
+		if _finished: return
+		var reopened := current_scene as TerrainLab
+		if reopened != null and reopened != lab and reopened.site_controller != null and reopened.site_controller.region_slot != null and reopened.site_controller._boot_request.is_empty() and reopened.crowd_site != null and reopened.crowd_site.active:
+			again = reopened
+			break
+		if not str(RegionEntry.menu_message).is_empty() or current_scene != null and current_scene.scene_file_path == RegionEntry.MAIN_MENU:
+			_fail("the continued world went back to the menu", RegionEntry.menu_message)
+			return
+	if not _ok(again != null, "his world is continued", RegionEntry.menu_message): return
+	if not _ok(str(again.site_controller.region_slot.control.active_site_id).ends_with("%d:%d" % [person.site.x, person.site.y]), "it opens on his Site", again.site_controller.region_slot.control.active_site_id): return
+	if not _ok(int(again.terrain.site.get("controlled_person_id", -1)) == player and str(again.site_controller.person_actions._person(player).get("body", {}).get("name", "")) == new_name, "he is still the controlled person, under his name"): return
 	_finished = true
 	TerrainArmy.release_contact_source()
 	await process_frame
