@@ -584,6 +584,35 @@ std::vector<uint8_t> World::occupancy_mask(const std::vector<int64_t> &ignored) 
 	return result;
 }
 
+// The cells a body could not stand in, cell centre to cell centre, as a controlled step walks: a living person's own cell
+// (what order_controlled_step refuses), every cell whose centre is nearer than two body radii to him or to where he will
+// be next tick, a controlled step's goal, and siege claims. occupancy_mask keeps a wall margin's box around everyone
+// instead: 3x3 cells for a person standing at a cell's centre, which walls off a door a team stands beside.
+std::vector<uint8_t> World::standing_mask(const std::vector<int64_t> &ignored) const {
+	std::vector<uint8_t> result(size_t(terrain.w) * terrain.h, 0);
+	const float reach = 2.f * cfg.radius, reach2 = reach * reach;
+	for (int i = 0; i < soldier_count(); ++i) {
+		if (!alive(i) || is_aboard(i) || std::find(ignored.begin(), ignored.end(), person_id[i]) != ignored.end()) continue;
+		const float xs[2] = {px[i], px[i] + vx[i] / 30.f}, ys[2] = {py[i], py[i] + vy[i] / 30.f};
+		for (int k = 0; k < 2; ++k) {
+			const int fx = int(std::floor(xs[k])), fy = int(std::floor(ys[k]));
+			if (terrain.contains(fx, fy)) result[terrain.idx(fx, fy)] = 1;
+			for (int y = std::max(0, int(std::floor(ys[k] - reach))); y <= std::min(terrain.h - 1, int(std::floor(ys[k] + reach))); ++y)
+				for (int x = std::max(0, int(std::floor(xs[k] - reach))); x <= std::min(terrain.w - 1, int(std::floor(xs[k] + reach))); ++x) {
+					const float dx = float(x) + .5f - xs[k], dy = float(y) + .5f - ys[k];
+					if (dx * dx + dy * dy < reach2) result[terrain.idx(x, y)] = 1;
+				}
+		}
+		if (escort_mode[i] && escort_goal[i] >= 0) result[escort_goal[i]] = 1;
+	}
+	for (const auto &g:siege_compounds) {
+		bool ignored_group=true;
+		for (const auto &m:g.members) if (std::find(ignored.begin(),ignored.end(),m.person)==ignored.end()) { ignored_group=false; break; }
+		if (!ignored_group) for (int c:g.claims) result[c]=1;
+	}
+	return result;
+}
+
 int World::add_formation(int t, float cx, float cy, float facing, int cols, float spacing, Troop tr, double training) {
 	Formation f;
 	f.team = t; f.cx = f.goal_x = f.origin_x = cx; f.cy = f.goal_y = f.origin_y = cy;

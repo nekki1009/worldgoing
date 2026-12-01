@@ -573,6 +573,15 @@ public:
 	// A worker's arrived siege station hold (mode 5, no goal left) is standing, not walking or escorting: it does not keep
 	// its formation's shared fatigue pool from resting (2026-11-13, a held camp crafter's team never recovered).
 	bool siege_step_holding(int i) const { return escort_mode[i] == 5 && escort_goal[i] < 0; }
+	// What keeps a formation's shared fatigue from resting, a member at a time (Nekki 2026-12-01, 2B): walking does not.
+	// Fighting and aiming, a rescue or a capture under way, a blow's stagger or knock-down, an escorted captive's step and
+	// a siege step do; a walk home or to a cart (the housing step, modes 3 and 4) is walking. Running charges fatigue
+	// and getting up is added by the callers. Any member walking used to hold all of them: a town's 19 residents
+	// never rested while one of them was out, and stood at fatigue 80 for good.
+	bool fatigue_busy(int i) const {
+		return rescue_of[i] >= 0 || capture_of[i] >= 0 || (escort_mode[i] != 0 && escort_mode[i] != 3 && escort_mode[i] != 4 && !siege_step_holding(i)) ||
+			stagger[i] > 0.0 || knock_t[i] > 0.0 || state[i] == S_FIGHT || state[i] == S_ENGAGE || state[i] == S_ENCIRCLE || state[i] == S_RANGED;
+	}
 	void cancel_housing_step(int person) { cancel_controlled_step(person, ControlledStepKind::Housing); }
 	void cancel_siege_step(int person) { cancel_controlled_step(person, ControlledStepKind::Siege); }
 	bool controlled_step_pending(int person) const { return person >= 0 && person < soldier_count() && escort_mode[person] >= 3 && escort_mode[person] <= 6 && escort_goal[person] >= 0; }
@@ -876,6 +885,7 @@ public:
 	bool update_terrain(Terrain ground);
 	std::vector<uint8_t> terrain_state() const;
 	std::vector<uint8_t> occupancy_mask(const std::vector<int64_t> &ignored) const;
+	std::vector<uint8_t> standing_mask(const std::vector<int64_t> &ignored) const;
 	void measure();
 	int soldier_count() const { return (int)px.size(); }
 

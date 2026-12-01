@@ -172,6 +172,23 @@ func reserves_cell(cell: Vector2i, ignored_ids: Array = [], memo: Variant = null
 	return index < mask.size() and mask[index] != 0
 
 
+## The cells nobody can step into, without reserves_cell's margin: a living person's own cell, the cells whose centre a
+## body would touch him at, a controlled step's goal and siege claims (ArmyCrowd.get_standing_mask), which is what the
+## native controlled step itself allows. `memo` as reserves_cell. An older DLL falls back to the careful mask.
+func stands_in_cell(cell: Vector2i, ignored_ids: Array = [], memo: Variant = null) -> bool:
+	if not active or crowd == null or not lab.terrain.contains(cell): return false
+	if not crowd.has_method("get_standing_mask"): return reserves_cell(cell, ignored_ids, memo)
+	var mask: PackedByteArray
+	if memo is Dictionary and memo.has("standing") and memo.standing_ignored == ignored_ids: mask = memo.standing
+	else:
+		mask = crowd.get_standing_mask(PackedInt64Array(ignored_ids))
+		if memo is Dictionary:
+			memo["standing"] = mask
+			memo["standing_ignored"] = ignored_ids.duplicate()
+	var index: int = lab.terrain.index(cell)
+	return index < mask.size() and mask[index] != 0
+
+
 static func requested() -> bool:
 	return not OS.get_cmdline_user_args().has("--grid")
 

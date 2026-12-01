@@ -199,8 +199,8 @@ func prison_contacts(prison_id: String, participant_ids: Array = []) -> Array[Di
 
 ## One route search's blocked test for TerrainData.path_between: prison_blocked(cell, ignored_ids, contacts) for every cell,
 ## sharing one memo between the cells of that search (see prison_blocked's `route`). Make a new one for each search.
-func prison_route_blocker(ignored_ids: Array, contacts: Array[Dictionary] = []) -> Callable:
-	var route := {}
+func prison_route_blocker(ignored_ids: Array, contacts: Array[Dictionary] = [], tight: bool = false) -> Callable:
+	var route := {"tight": tight}
 	return func(cell: Vector2i) -> bool: return prison_blocked(cell, ignored_ids, contacts, route)
 
 ## `route` (optional): a memo that the cells of one route search share. Nothing moves during a search and every read here
@@ -223,7 +223,8 @@ func prison_blocked(cell: Vector2i, ignored_ids: Array = [], contacts: Array[Dic
 		if cell == person.cell and not ignored_ids.has(int(person.person_id)): return true
 		native_ignored.append(int(person.person_id))
 	var crowd_active: bool = crowd != null and bool(crowd.active)
-	if crowd_active and crowd.reserves_cell(cell, native_ignored, route): return true
+	# `route.tight` (walk_route's second try): only the cells somebody stands in, not the margin around each body.
+	if crowd_active and (crowd.stands_in_cell(cell, native_ignored, route) if route is Dictionary and bool(route.get("tight", false)) else crowd.reserves_cell(cell, native_ignored, route)): return true
 	var teams: Array = lab.combat_armies
 	if route is Dictionary:
 		if not route.has("teams"): route["teams"] = lab.combat_armies.filter(func(team: TerrainArmy) -> bool: return not (crowd_active and crowd.owns_original_team(team)))
@@ -2318,7 +2319,7 @@ func begin_housing_return(person_id: int, requester_id: int, flee: bool = false)
 	if checked.person.owner is CrowdOwner and not checked.person.owner.crowd_site.crowd.has_method("order_housing_step"): return Runtime.fail("CROWD_BUILD_MISMATCH")
 	if Housing._attends(lab, person_id): return Runtime.ok("原人物已在家")
 	var destination: Vector2i = lab.terrain.cell_from_index(int(registered.cell))
-	var route: Array[Vector2i] = lab.terrain.path_between(checked.person.cell, destination, prison_route_blocker([person_id]))
+	var route: Array[Vector2i] = walk_route(checked.person, destination)
 	if checked.person.cell != destination and route.is_empty(): return Runtime.fail("UNREACHABLE")
 	var job := _new_job(checked.person, "housing_return", 0)
 	job.merge({"house_id": str(registered.house_id), "cell": int(registered.cell), "requester_id": requester_id, "duration": 0.0, "flee": flee,
@@ -2326,6 +2327,18 @@ func begin_housing_return(person_id: int, requester_id: int, flee: bool = false)
 	_jobs[str(person_id)] = job
 	if person_id == int(lab.controlled_person_id()): lab._clear_movement_input()
 	return Runtime.ok("原人物逐格返家；在途作業完成或取消收束後才可保存")
+
+## A walker's way home or to his cart. The careful route first: it keeps a body's margin clear of everyone. When there
+## is none, a crowd person takes the route through the cells nobody stands in, as the native step itself allows
+## (CrowdSite.stands_in_cell). The margin alone held the 3x3 cells around each standing person: a team parked beside a
+## door, or two residents in one cell, refused a return for good, and whoever stayed out kept the residents' shared
+## fatigue pool from resting (2026-12-01).
+func walk_route(person: Dictionary, destination: Vector2i) -> Array[Vector2i]:
+	var identity := int(person.person_id)
+	var route: Array[Vector2i] = lab.terrain.path_between(person.cell, destination, prison_route_blocker([identity]))
+	if route.is_empty() and person.cell != destination and person.owner is CrowdOwner:
+		route = lab.terrain.path_between(person.cell, destination, prison_route_blocker([identity], [], true))
+	return route
 
 func _housing_job_context(job: Dictionary) -> Dictionary:
 	if not is_same(job.terrain, lab.terrain) or not is_same(job.site_state, lab.terrain.site): return Runtime.fail("STALE_SITE")
@@ -2369,7 +2382,7 @@ func advance_housing_jobs(action_seconds: float) -> void:
 		job["route_elapsed"] = float(job.route_elapsed) + action_seconds
 		if float(job.route_elapsed) < 0.5: continue
 		job["route_elapsed"] = 0.0
-		var route: Array[Vector2i] = lab.terrain.path_between(person.cell, lab.terrain.cell_from_index(int(job.cell)), prison_route_blocker([int(job.executor_id)]))
+		var route: Array[Vector2i] = walk_route(person, lab.terrain.cell_from_index(int(job.cell)))
 		if route.is_empty(): job["paused"] = "WAIT_OCCUPANCY"; continue
 		var committed := false
 		if person.owner is CrowdOwner:
@@ -2389,7 +2402,7 @@ func begin_cart_walk(person_id: int, cell: Vector2i, requester_id: int) -> Dicti
 	if person.owner is CrowdOwner and not person.owner.crowd_site.crowd.has_method("order_housing_step"): return Runtime.fail("CROWD_BUILD_MISMATCH")
 	if not lab.terrain.contains(cell) or not lab.terrain.is_walkable(cell): return Runtime.fail("UNREACHABLE")
 	if person.cell == cell: return Runtime.ok("原人物已在車旁")
-	var route: Array[Vector2i] = lab.terrain.path_between(person.cell, cell, prison_route_blocker([person_id]))
+	var route: Array[Vector2i] = walk_route(person, cell)
 	if route.is_empty(): return Runtime.fail("UNREACHABLE")
 	var job := _new_job(person, "cart_walk", 0)
 	job.merge({"cell": int(lab.terrain.index(cell)), "requester_id": requester_id, "duration": 0.0, "terrain": lab.terrain, "site_state": lab.terrain.site,

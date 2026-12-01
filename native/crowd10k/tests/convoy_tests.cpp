@@ -1240,6 +1240,22 @@ static void absent_refusals() {
 	REQUIRE(v.validate());
 }
 
+static void walking_does_not_block_fatigue_rest() {
+	test_case = "fatigue rest: a member walking back to his place does not keep his formation from resting (2B)";
+	World w(1); setup(w);
+	for (int k = 0; k < 60; ++k) step(w); // everyone on his place
+	auto &f = w.formations[0];
+	f.fatigue = 20; f.fatigue_rest = 0; w.combat_left = 0;
+	place(w, 2, 30.5f, 18.5f); // far from his place: he walks back all through the forty game seconds below
+	bool walked = true;
+	for (int k = 0; k < 4; ++k) {
+		REQUIRE(w.step_clock(DT, 10, 0));
+		walked = walked && w.vx[2] * w.vx[2] + w.vy[2] * w.vy[2] > 0.09f;
+	}
+	REQUIRE(walked);
+	REQUIRE(f.fatigue_rest == 30 && f.fatigue < 20);
+}
+
 static void absent_soldier_is_inert() {
 	test_case = "an absent soldier does not move, is not targeted or blocked; roster and fatigue keep its place";
 	World w(1); setup(w);
@@ -1256,6 +1272,21 @@ static void absent_soldier_is_inert() {
 		REQUIRE(m.site_person_absent(2, 5));
 		REQUIRE(m.occupancy_mask({})[at] == 0);
 		REQUIRE(m.site_person_return(2, m.form[2], m.px[2], m.py[2]) && m.occupancy_mask({})[at] == 1);
+	}
+	{ // The standing mask: his own cell and no neighbour's while he stands at the centre; off the centre, the
+	  // neighbour whose centre is within two radii; an absent person none. The careful mask boxes all nine cells.
+		World s(1); setup(s);
+		place(s, 2, 10.5f, 10.5f);
+		auto tight = s.standing_mask({}), careful = s.occupancy_mask({});
+		REQUIRE(tight[s.terrain.idx(10, 10)] == 1 && tight[s.terrain.idx(11, 10)] == 0 && tight[s.terrain.idx(10, 9)] == 0 && tight[s.terrain.idx(11, 11)] == 0);
+		REQUIRE(careful[s.terrain.idx(11, 10)] == 1 && careful[s.terrain.idx(10, 9)] == 1 && careful[s.terrain.idx(11, 11)] == 1);
+		REQUIRE(s.standing_mask({1003})[s.terrain.idx(10, 10)] == 0);
+		place(s, 2, 10.9f, 10.5f); // 0.6 from the east neighbour's centre: a body there would touch him
+		tight = s.standing_mask({});
+		REQUIRE(tight[s.terrain.idx(10, 10)] == 1 && tight[s.terrain.idx(11, 10)] == 1 && tight[s.terrain.idx(9, 10)] == 0 && tight[s.terrain.idx(10, 9)] == 0);
+		REQUIRE(s.site_person_absent(2, 5));
+		tight = s.standing_mask({});
+		REQUIRE(tight[s.terrain.idx(10, 10)] == 0 && tight[s.terrain.idx(11, 10)] == 0);
 	}
 	REQUIRE(w.formations[0].roster == 3 && w.formations[0].fatigue_count == 3 && w.formations[0].slot_count == 2);
 	REQUIRE((int)w.formations[0].members.size() == 2);
@@ -1693,6 +1724,7 @@ int main(int argc, char **argv) {
 	aboard_hash_matches_across_thread_counts();
 	absent_refusals();
 	absent_soldier_is_inert();
+	walking_does_not_block_fatigue_rest();
 	return_refusals_and_return();
 	absent_cell_does_not_block_landing();
 	move_commander_out_reselects();

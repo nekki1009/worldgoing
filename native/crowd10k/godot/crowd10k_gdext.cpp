@@ -154,6 +154,17 @@ void m_occupancy_mask(CALL_ARGS) {
 	packed_resize(resize_bytes, buf, (int64_t)data.size());
 	if (!data.empty()) std::memcpy(bytes_write(buf, 0), data.data(), data.size());
 }
+void m_standing_mask(CALL_ARGS) {
+	SELF; NEED(1); WORLD;
+	void *p = arg_packed(a[0], LONGS);
+	if (!p) return bad_args(e, 0);
+	std::vector<int64_t> ignored;
+	for (int64_t k = 0; k < packed_size(size_longs, p); ++k) ignored.push_back(*longs_read(p, k));
+	auto data = w.standing_mask(ignored);
+	reset(r, BYTES); void *buf = internal[BYTES](r);
+	packed_resize(resize_bytes, buf, (int64_t)data.size());
+	if (!data.empty()) std::memcpy(bytes_write(buf, 0), data.data(), data.size());
+}
 void m_charge_custody_work(CALL_ARGS) {
 	SELF; NEED(2); WORLD; int64_t i; double seconds;
 	if (!arg_int(a[0], i) || !arg_num(a[1], seconds)) return bad_args(e, 0);
@@ -1532,6 +1543,7 @@ void initialize(void *, GDExtensionInitializationLevel level) {
 	add_method("set_natural_heights", m_set_natural_heights, {{BYTES, "heights"}}, BOOL);
 	add_method("terrain_state", m_terrain_state, {}, BYTES);
 	add_method("get_occupancy_mask", m_occupancy_mask, {{LONGS, "ignored_person_ids"}}, BYTES);
+	add_method("get_standing_mask", m_standing_mask, {{LONGS, "ignored_person_ids"}}, BYTES);
 	add_method("charge_custody_work", m_charge_custody_work, {{INT, "soldier"}, {FLOAT, "game_seconds"}}, BOOL);
 	add_method("begin_structure_strike", m_begin_structure_strike, {{INT, "soldier"}, {INT, "target_cell"}}, BOOL);
 	add_method("add_soldiers", m_add_soldiers, {{INT, "formation"}, {LONGS, "person_ids"}, {INTS, "equip"}, {BYTES, "roles"}, {INTS, "ammo"}}, INT);

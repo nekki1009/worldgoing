@@ -89,9 +89,21 @@ func _run() -> void:
 		if int(other) != second: everyone_else.append(int(other))
 	var own_cell := Vector2i(floori(float(before.px)), floori(float(before.py)))
 	if not _check(lab.crowd_site.reserves_cell(own_cell, everyone_else), "on the field he holds his own cell", own_cell): return
+	# The standing mask (a walker's second try, SitePersonActions.walk_route): his own cell, and a neighbour only where a
+	# body at its centre would touch him (two radii, 0.7); the careful mask boxes the neighbours in as well.
+	var standing_right: bool = lab.crowd_site.stands_in_cell(own_cell, everyone_else)
+	var freed := 0
+	for step: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+		var beside: Vector2i = own_cell + step
+		if not lab.terrain.contains(beside): continue
+		var touches := Vector2(float(beside.x) + 0.5, float(beside.y) + 0.5).distance_to(Vector2(float(before.px), float(before.py))) < 0.7
+		standing_right = standing_right and lab.crowd_site.stands_in_cell(beside, everyone_else) == touches
+		if lab.crowd_site.reserves_cell(beside, everyone_else) and not touches: freed += 1
+	if not _check(standing_right and freed >= 2, "the standing mask holds his cell and only the neighbours a body would touch him in", [before.px, before.py, freed]): return
 	if not _check(lab.crowd_site.home_enter(second) and lab.crowd_site.is_at_home(second), "the resident goes inside his house"): return
 	if not _check(Array(crowd.site_person_absent_state(index)) == [1.0, 5.0], "natively absent at home (kind 5), not on the field", Array(crowd.site_person_absent_state(index))): return
 	if not _check(not lab.crowd_site.reserves_cell(own_cell, everyone_else), "inside his house he holds no cell of a route search", own_cell): return
+	if not _check(not lab.crowd_site.stands_in_cell(own_cell, everyone_else), "nor of the standing mask"): return
 	var owner: Variant = lab.crowd_site._owner_by_id[second]
 	var presence: Dictionary = owner.presence_state(index)
 	if not _check(bool(presence.member) and not bool(presence.present) and not bool(presence.site_exited), "the roster keeps him as a member who is not present", presence): return
