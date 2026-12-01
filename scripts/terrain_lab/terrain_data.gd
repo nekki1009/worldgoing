@@ -279,13 +279,24 @@ static var _plain_script: Script = null
 ## `blocked` refuses and edges `step_blocked` refuses; empty when none. Breadth-first in DIRECTIONS order: the first
 ## route found wins. On the plain TerrainData the search reads the step rules from the arrays directly
 ## (_path_between_plain, the same answer: terrain_path_fast_parity_test); a subclass keeps the generic search.
-func path_between(start: Vector2i, goal: Vector2i, blocked: Callable = Callable(), step_blocked: Callable = Callable()) -> Array[Vector2i]:
+## `exhausted` (optional, a Dictionary): a search that finds no route has visited every cell that can be reached from
+## `start`; it leaves that set there ({start, reached}) for flood_reached, so a caller asking about other goals from the
+## same start under the same rules need not search again.
+func path_between(start: Vector2i, goal: Vector2i, blocked: Callable = Callable(), step_blocked: Callable = Callable(), exhausted: Variant = null) -> Array[Vector2i]:
 	if _plain_script == null: _plain_script = (load("res://scripts/terrain_lab/terrain_data.gd") as Script)
-	if get_script() == _plain_script: return _path_between_plain(start, goal, blocked, step_blocked)
-	return _path_between_generic(start, goal, blocked, step_blocked)
+	if get_script() == _plain_script: return _path_between_plain(start, goal, blocked, step_blocked, exhausted)
+	return _path_between_generic(start, goal, blocked, step_blocked, exhausted)
+
+## Whether path_between from the start of a failed search (its `exhausted`) to `goal`, under the same `blocked` and
+## `step_blocked`, finds a route: `goal` is one of the cells that search reached (and passes path_between's own guards).
+func flood_reached(exhausted: Dictionary, goal: Vector2i) -> bool:
+	if not is_walkable(goal) or goal == exhausted.get("start"): return false
+	var reached: Variant = exhausted.get("reached")
+	if reached is PackedInt32Array: return contains(goal) and reached[index(goal)] >= 0
+	return reached is Dictionary and reached.has(goal)
 
 ## path_between through can_step itself (every subclass, and the reference the plain search is tested against).
-func _path_between_generic(start: Vector2i, goal: Vector2i, blocked: Callable = Callable(), step_blocked: Callable = Callable()) -> Array[Vector2i]:
+func _path_between_generic(start: Vector2i, goal: Vector2i, blocked: Callable = Callable(), step_blocked: Callable = Callable(), exhausted: Variant = null) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	if not is_walkable(start) or not is_walkable(goal) or start == goal:
 		return result
@@ -308,6 +319,9 @@ func _path_between_generic(start: Vector2i, goal: Vector2i, blocked: Callable = 
 			previous[next] = current
 			pending.append(next)
 	if not previous.has(goal):
+		if exhausted is Dictionary:
+			exhausted["start"] = start
+			exhausted["reached"] = previous
 		return result
 	var cursor := goal
 	while cursor != start:
@@ -320,7 +334,7 @@ func _path_between_generic(start: Vector2i, goal: Vector2i, blocked: Callable = 
 ## and static_blocked) and is_walkable read from the arrays once per search, and the visited cells kept by index. The same
 ## cells are visited in the same order, and `blocked` / `step_blocked` are called for the same cells in the same order.
 ## A town's route searches spent ~3 us a searched cell in the can_step calls and the Vector2i dictionary (2026-11-29).
-func _path_between_plain(start: Vector2i, goal: Vector2i, blocked: Callable, step_blocked: Callable) -> Array[Vector2i]:
+func _path_between_plain(start: Vector2i, goal: Vector2i, blocked: Callable, step_blocked: Callable, exhausted: Variant = null) -> Array[Vector2i]:
 	var result: Array[Vector2i] = []
 	if not is_walkable(start) or not is_walkable(goal) or start == goal:
 		return result
@@ -376,6 +390,9 @@ func _path_between_plain(start: Vector2i, goal: Vector2i, blocked: Callable, ste
 			previous[b] = a
 			pending.append(next)
 	if previous[goal_index] < 0:
+		if exhausted is Dictionary:
+			exhausted["start"] = start
+			exhausted["reached"] = previous
 		return result
 	var cursor := goal_index
 	while cursor != start_index:

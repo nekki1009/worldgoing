@@ -20,6 +20,8 @@ var _routes := 0
 var _found := 0
 var _workers := 0
 var _choices := 0
+var _plain_usec := 0
+var _memo_usec := 0
 var _failed := false
 
 func _arg(name: String, fallback: String) -> String:
@@ -103,6 +105,21 @@ func _compare_workers(lab: TerrainLab, when: String) -> void:
 		if JSON.stringify(first) != JSON.stringify(second):
 			_fail("%s worker %d chooses %s, with the search %s" % [when, identity, JSON.stringify(first), JSON.stringify(second)])
 			return
+		# The reach memo of one choice (SiteRuntime.choose_task, TerrainData.flood_reached) changes no choice: with every
+		# claimed place excluded or not, and from a walled-in cell's point of view (an empty task far from every place).
+		for excluded: Dictionary in [claims, {}]:
+			SiteRuntime.reach_flood_test_enabled = false
+			var t0 := Time.get_ticks_usec()
+			var plain: Dictionary = SiteRuntime.choose_task(terrain, worker.cell, occupied, task.duplicate(true), worker.row.cargo, excluded, int(team.faction_id))
+			var t1 := Time.get_ticks_usec()
+			SiteRuntime.reach_flood_test_enabled = true
+			var memoed: Dictionary = SiteRuntime.choose_task(terrain, worker.cell, occupied, task.duplicate(true), worker.row.cargo, excluded, int(team.faction_id))
+			_plain_usec += t1 - t0
+			_memo_usec += Time.get_ticks_usec() - t1
+			_choices += 1
+			if JSON.stringify(plain) != JSON.stringify(memoed):
+				_fail("%s worker %d chooses %s, with the reach memo %s" % [when, identity, JSON.stringify(plain), JSON.stringify(memoed)])
+				return
 
 func _run() -> void:
 	var role := _arg("role", "captain")
@@ -160,5 +177,5 @@ func _run() -> void:
 	if _failed:
 		quit(1)
 		return
-	print("ROUTE_BLOCKER_PARITY_PASS %d resident checks, %d worker checks, %d cells, %d routes (%d found), %d work choices" % [_checks, _workers, _cells, _routes, _found, _choices])
+	print("ROUTE_BLOCKER_PARITY_PASS %d resident checks, %d worker checks, %d cells, %d routes (%d found), %d work choices (reach memo off %.1f ms, on %.1f ms)" % [_checks, _workers, _cells, _routes, _found, _choices, _plain_usec / 1000.0, _memo_usec / 1000.0])
 	quit(0)

@@ -4004,7 +4004,15 @@ static func feature_production_info(data: TerrainData, key: String) -> Dictionar
 		output["work_seconds"] = float(feature.production) * 60.0
 	return output
 
+## Private toggle: only the equivalence test (scenario_route_blocker_parity_test) turns the reach memo off.
+static var reach_flood_test_enabled := true
+
 static func choose_task(data: TerrainData, from: Vector2i, occupied: Callable = Callable(), worker_override: Variant = null, cargo_override: Variant = null, excluded_targets: Dictionary = {}, worker_faction: int = -1) -> Dictionary:
+	# One choice asks about many work places from the same cell, with nothing moving in between. The first place that
+	# cannot be reached has made its search visit every cell that can be; the later places are looked up in that set
+	# (_reachable_work, TerrainData.flood_reached) instead of searched for again: the same answers. A worker whose places
+	# were all out of reach flooded the Site once per place on every retry (2026-12-01).
+	var flood: Variant = {} if reach_flood_test_enabled else null
 	var worker: Dictionary = data.site.worker if worker_override == null else worker_override
 	var cargo: Dictionary = worker.cargo if cargo_override == null else cargo_override
 	if inventory_size(cargo) > 0:
@@ -4014,7 +4022,7 @@ static func choose_task(data: TerrainData, from: Vector2i, occupied: Callable = 
 		var candidates: Array[Vector2i] = [depot]
 		for direction: Vector2i in TerrainData.DIRECTIONS:
 			candidates.append(depot + direction)
-		var destination := _reachable_work(data, from, candidates, occupied)
+		var destination := _reachable_work(data, from, candidates, occupied, flood)
 		if destination.x < 0:
 			return fail("UNREACHABLE", "回營地路線受阻")
 		return ok("運回營地", {"target": "depot", "action": "deposit", "cell": data.index(destination)})
@@ -4048,7 +4056,7 @@ static func choose_task(data: TerrainData, from: Vector2i, occupied: Callable = 
 					clearing_pending = true
 					if excluded_targets.has(source_key):
 						continue
-					var clear_cell := _reachable_work(data, from, Env.work_cells(data, source_key), occupied)
+					var clear_cell := _reachable_work(data, from, Env.work_cells(data, source_key), occupied, flood)
 					if clear_cell.x >= 0:
 						return ok("施工前清理", {"target": source_key, "action": "clear", "cell": data.index(clear_cell), "zone": zone_index})
 					return fail("UNREACHABLE", "施工前清理")
@@ -4080,7 +4088,7 @@ static func choose_task(data: TerrainData, from: Vector2i, occupied: Callable = 
 				var claim := {"target": "feature:" + key, "action": str(zone.action), "work_slot": int(slot.slot)}
 				if excluded_targets.has(work_claim_key(claim)):
 					continue
-				var destination := _reachable_work(data, from, [data.cell_from_index(int(slot.cell))], occupied)
+				var destination := _reachable_work(data, from, [data.cell_from_index(int(slot.cell))], occupied, flood)
 				if destination.x >= 0:
 					return ok("前往" + str(FEATURES[str(feature.kind)].name), {"target": "feature:" + key,
 						"action": str(zone.action), "cell": data.index(destination), "zone": zone_index, "work_slot": int(slot.slot)})
@@ -4110,19 +4118,25 @@ static func choose_task(data: TerrainData, from: Vector2i, occupied: Callable = 
 				continue
 			if data.feature_at[int(r.cell)] != 0 and not (Env.ecology_active(data) and int(r.kind) in Env.POPULATION_KINDS):
 				continue
-			var destination := _reachable_work(data, from, Env.work_cells(data, key), occupied)
+			var destination := _reachable_work(data, from, Env.work_cells(data, key), occupied, flood)
 			if destination.x >= 0:
 				return ok("前往" + str(Env.NAMES[int(r.kind)]), {"target": key, "action": "survey" if not bool(r.discovered) else str(zone.action),
 					"cell": data.index(destination), "zone": zone_index})
 	return fail("NO_TARGET", "無可用工作／等待資源恢復")
 
-static func _reachable_work(data: TerrainData, from: Vector2i, candidates: Array[Vector2i], occupied: Callable) -> Vector2i:
+## `flood` (optional, a Dictionary one caller shares between its calls from the same `from` with the same `occupied`):
+## the cells a failed search reached, so that a later candidate is looked up instead of searched for (choose_task).
+static func _reachable_work(data: TerrainData, from: Vector2i, candidates: Array[Vector2i], occupied: Callable, flood: Variant = null) -> Vector2i:
 	var sorted := candidates.duplicate()
 	sorted.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.distance_squared_to(from) < b.distance_squared_to(from))
 	for candidate: Vector2i in sorted:
 		if not data.is_walkable(candidate) or (occupied.is_valid() and bool(occupied.call(candidate))):
 			continue
-		if candidate == from or not data.path_between(from, candidate, occupied).is_empty():
+		if candidate == from: return candidate
+		if flood is Dictionary and flood.has("reached") and flood.get("start") == from:
+			if data.flood_reached(flood, candidate): return candidate
+			continue
+		if not data.path_between(from, candidate, occupied, Callable(), flood).is_empty():
 			return candidate
 	return Vector2i(-1, -1)
 
