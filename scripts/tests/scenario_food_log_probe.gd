@@ -65,6 +65,132 @@ func _feeding(site: Dictionary, identity: int) -> Dictionary:
 		return {"where": "alone", "hunger": float(cohort.hunger), "coverage": float(cohort.coverage), "people": 1, "food": {}, "rations": 0.0}
 	return {"where": "no supply ledger", "hunger": -1.0, "coverage": -1.0, "people": 0, "food": {}, "rations": 0.0}
 
+func _hex(text: String) -> String:
+	return "'" + text.to_utf8_buffer().hex_encode() + "'"
+
+## What every assigned worker's task says now (mode, action, target kind, status), the blocked reasons of the step's
+## prepared work, and what a fresh choice would answer for the first worker without a target.
+func _work_dump(lab: TerrainLab, day: int, minute_of_day: int) -> void:
+	var wt: RefCounted = lab.site_controller.work_team
+	var tasks := {}
+	var asked := false
+	for identity: int in wt.active_ids():
+		var person: Dictionary = wt._person(identity)
+		if person.is_empty(): continue
+		var task: Dictionary = person.row.get("work_task", {})
+		var target := str(task.get("target", ""))
+		var key := "%s|%s|%s|%s" % [str(task.get("mode", "")), str(task.get("action", "")), target.get_slice(":", 0) if not target.is_empty() else "-", _hex(str(task.get("status", "")))]
+		tasks[key] = int(tasks.get(key, 0)) + 1
+		if target.is_empty() and not asked:
+			asked = true
+			var team: Variant = person.owner
+			var index := int(person.unit)
+			var threats := {}
+			var occupied := func(cell: Vector2i) -> bool: return wt._occupied(cell, team, index) or bool(lab._fatigue_threat(cell, team.faction_id, team, index, threats))
+			var excluded: Dictionary = wt.reserved_targets(identity)
+			var household: Dictionary = (load("res://scripts/terrain_lab/site_resident_work.gd") as Script).call("excluded_for", lab.terrain.site, identity)
+			var choice: Dictionary = SiteRuntime.choose_task(lab.terrain, person.cell, occupied, task.duplicate(true), person.row.cargo, excluded.merged(household), int(team.faction_id))
+			print("FOODLOG work day %d %02d:%02d fresh choice for %d: %s %s %s; claims %d, household exclusions %d, job %s, retry %.1f" % [day, minute_of_day / 60, minute_of_day % 60, identity, str(choice.get("code", "ok" if choice.get("ok", false) else "?")), _hex(str(choice.get("message", ""))), str(choice.get("target", "")),
+				excluded.size(), household.size(), JSON.stringify((load("res://scripts/terrain_lab/site_resident_work.gd") as Script).call("job_of", lab.terrain.site, identity)).left(120), float(wt._retry_left.get(identity, 0.0))])
+	var blocked := {}
+	for entry: Dictionary in wt._prepared_work:
+		var why := _hex(str(entry.get("blocked", "")))
+		blocked[why] = int(blocked.get(why, 0)) + 1
+	var zones: Array = []
+	for zone: Dictionary in lab.terrain.site.get("zones", []):
+		if str(zone.get("action", "")) == "operate": zones.append("%s:%s" % [str(zone.get("feature", "")), "on" if bool(zone.get("active", false)) else "off"])
+	# Every crowd team's shared fatigue pool: fatigue, rest counter, people bound to it, order; members at home (absent).
+	var pools: Array = []
+	for owner_ref: Variant in lab.team_owners():
+		if not is_instance_valid(owner_ref) or not owner_ref.has_army() or not "formation_index" in owner_ref: continue
+		var state: Dictionary = lab.crowd_site.formation_state(int(owner_ref.formation_index))
+		var absent := 0
+		var resting := 0
+		for index: Variant in owner_ref.combat_units:
+			if int(lab.crowd_site._absent_kind(int(index))) != 0: absent += 1
+			if bool(owner_ref.combat_hot_get(int(index), &"work_resting", false)): resting += 1
+		pools.append("team %d: fatigue %.1f rest %.1f bound %d order %d, %d of %d at home, %d work-resting" % [int(owner_ref.team_id), float(state.get("fatigue", -1.0)), float(state.get("fatigue_rest", -1.0)), int(state.get("fatigue_count", -1)), int(state.get("order", -1)), absent, owner_ref.combat_units.size(), resting])
+	# In the evening and at night: every housed resident who is not inside his house, and what holds him.
+	if minute_of_day >= 1140 or minute_of_day < 420:
+		var Housing: Script = load("res://scripts/terrain_lab/site_housing.gd")
+		var Schedule: Script = load("res://scripts/terrain_lab/site_resident_schedule.gd")
+		var out: Array = []
+		for key: String in lab.terrain.site.get("housing", {}):
+			var identity := int(key)
+			if lab.crowd_site.is_at_home(identity): continue
+			var body: Dictionary = lab.site_controller.person_actions._person(identity, false)
+			if body.is_empty() or float(body.hp) <= 0.0: continue
+			var home: Dictionary = lab.terrain.site.housing[key]
+			var job: Dictionary = lab.site_controller.person_actions._jobs.get(key, {})
+			var speed := Vector2(float(lab.crowd_site.soldier_state(int(body.unit)).get("vx", 0.0)), float(lab.crowd_site.soldier_state(int(body.unit)).get("vy", 0.0))).length()
+			out.append("%d at %s home %s house %s%s%s job %s%s speed %.2f lodges %s attends %s sched %s place %s" % [identity, str(body.cell), str(lab.terrain.cell_from_index(int(home.cell))), str(home.house_id),
+				" MOVING" if bool(body.moving) else "", " assigned" if wt.is_assigned(identity) else "", str(job.get("kind", "-")), (" paused " + str(job.get("paused", ""))) if not job.is_empty() else "", speed,
+				str(Schedule.call("house_lodges", lab, identity, body)), str(Housing.call("_attends", lab, identity)), str(Housing.call("schedule_authority", lab, body)),
+				str(Schedule.call("place_at", Schedule.call("minute_of_day", float(lab.terrain.site.get("minute", 0))), Schedule.call("diligence_of", body)))])
+		print("FOODLOG night day %d %02d:%02d: %d housed residents outside: %s | last schedule %s" % [day, minute_of_day / 60, minute_of_day % 60, out.size(), "; ".join(out).left(2600), str(lab.site_controller.last_resident_schedule)])
+		if not out.is_empty() and out.size() <= 10: _stuck_dump(lab, day, minute_of_day)
+	print("FOODLOG work day %d %02d:%02d: assigned %d, tasks %s, prepared %d blocked %s | pools: %s" % [day, minute_of_day / 60, minute_of_day % 60, wt.active_ids().size(), str(tasks).left(700), wt._prepared_work.size(), str(blocked).left(300), "; ".join(pools).left(600)])
+
+## Why each housed resident still outside at deep night cannot go home: the housing context, his route with and without
+## the people in the way, who stands on the first blocked cell, and a map of the cells around them (### not walkable,
+## a number = the person standing there, + before it = more than one, h = somebody's home cell).
+func _stuck_dump(lab: TerrainLab, day: int, minute_of_day: int) -> void:
+	var Housing: Script = load("res://scripts/terrain_lab/site_housing.gd")
+	var actions: RefCounted = lab.site_controller.person_actions
+	var requester := int(Housing.get_script_constant_map().get("SCHEDULE_REQUESTER", -1))
+	var standing := {}
+	for id_key: Variant in lab.crowd_site._index_by_id:
+		var index := int(lab.crowd_site._index_by_id[id_key])
+		if int(lab.crowd_site._absent_kind(index)) != 0: continue
+		var state: Dictionary = lab.crowd_site.soldier_state(index)
+		if state.is_empty() or float(state.get("hp", 1.0)) <= 0.0: continue
+		var at := Vector2i(floori(float(state.px)), floori(float(state.py)))
+		if not standing.has(at): standing[at] = []
+		standing[at].append(int(id_key))
+	var homes := {}
+	for key: String in lab.terrain.site.get("housing", {}): homes[lab.terrain.cell_from_index(int(lab.terrain.site.housing[key].cell))] = int(key)
+	var low := Vector2i(1 << 20, 1 << 20)
+	var high := Vector2i(-1, -1)
+	for key: String in lab.terrain.site.get("housing", {}):
+		var identity := int(key)
+		if lab.crowd_site.is_at_home(identity): continue
+		var body: Dictionary = actions._person(identity, false)
+		if body.is_empty() or float(body.hp) <= 0.0: continue
+		var home: Dictionary = lab.terrain.site.housing[key]
+		var destination: Vector2i = lab.terrain.cell_from_index(int(home.cell))
+		var checked: Dictionary = Housing.call("context", lab, identity, str(home.house_id), requester, false, false)
+		var blocker: Callable = actions.prison_route_blocker([identity])
+		var free: Array[Vector2i] = lab.terrain.path_between(body.cell, destination)
+		var real: Array[Vector2i] = lab.terrain.path_between(body.cell, destination, blocker)
+		var first := "-"
+		if real.is_empty():
+			for cell: Vector2i in free:
+				if bool(blocker.call(cell)):
+					first = "%s held by %s" % [str(cell), str(standing.get(cell, []))]
+					break
+		print("FOODLOG stuck day %d %02d:%02d: %d at %s (walkable %s, in cell %s) home %s: context %s %s, busy %s, drifting %s, route free %d real %d, first blocked %s" % [day, minute_of_day / 60, minute_of_day % 60, identity, str(body.cell),
+			str(lab.terrain.is_walkable(body.cell)), str(standing.get(body.cell, [])), str(destination), str(checked.get("code", "ok" if checked.get("ok", false) else "?")), _hex(str(checked.get("message", ""))),
+			str(actions.is_busy(identity)), str(Housing.call("drifting", body)), free.size(), real.size(), first])
+		for cell: Vector2i in [body.cell, destination]:
+			low = Vector2i(mini(low.x, cell.x), mini(low.y, cell.y))
+			high = Vector2i(maxi(high.x, cell.x), maxi(high.y, cell.y))
+	if high.x < 0: return
+	low = Vector2i(maxi(0, low.x - 3), maxi(0, low.y - 3))
+	high = Vector2i(mini(lab.terrain.size.x - 1, high.x + 3), mini(lab.terrain.size.y - 1, high.y + 3))
+	var header := ""
+	for x: int in range(low.x, high.x + 1): header += "%3d" % (x % 100)
+	print("FOODLOG map	 %s" % header)
+	for y: int in range(low.y, high.y + 1):
+		var line := ""
+		for x: int in range(low.x, high.x + 1):
+			var cell := Vector2i(x, y)
+			var people: Array = standing.get(cell, [])
+			if not lab.terrain.is_walkable(cell): line += "###"
+			elif not people.is_empty(): line += ("+" if people.size() > 1 else " ") + ("%2d" % (int(people[0]) % 100))
+			elif homes.has(cell): line += "  h"
+			else: line += "  ."
+		print("FOODLOG map %3d %s" % [y, line])
+
 func _log(lab: TerrainLab, day: int) -> void:
 	var site: Dictionary = lab.terrain.site
 	var identity := int(lab.controlled_person_id())
@@ -96,8 +222,25 @@ func _log(lab: TerrainLab, day: int) -> void:
 		by_team.append("%d:f%d %d+%d" % [int(owner_ref.team_id), int(owner_ref.faction_id), alive, fallen])
 	for entry: Dictionary in site.get("team_supply", {}).values():
 		for cohort: Dictionary in entry.get("sustain", {}).get("cohorts", []):
-			if float(cohort.hunger) >= 48.0: starving += cohort.ids.size()
-			elif float(cohort.coverage) < 1.0: hungry += cohort.ids.size()
+			var alive_here := 0 # the dead stay listed in their cohort; only the living count as starving
+			for member: Variant in cohort.ids:
+				if float(lab.site_controller.person_actions._person(int(member), false).get("hp", 0.0)) > 0.0: alive_here += 1
+			if float(cohort.hunger) >= 48.0: starving += alive_here
+			elif float(cohort.coverage) < 1.0: hungry += alive_here
+	# The owner's farms: [recipe, batch paid, production minutes, status] each, and what they need to start a batch.
+	var farms: Array = []
+	for key: Variant in site.get("features", {}):
+		var farm: Variant = site.features[key]
+		if not farm is Dictionary or str(farm.get("kind", "")) != "farm" or int(farm.get("owner_faction", -1)) != owner: continue
+		farms.append("%s:%s%s %.0f '%s'" % [str(key), str(farm.get("recipe_id", "plain")), " paid" if bool(farm.get("batch_paid", false)) else "", float(farm.get("production", 0.0)), str(farm.get("status", "")).to_utf8_buffer().hex_encode().left(60)])
+	var workers := 0
+	var working := 0
+	if lab.site_controller.work_team != null:
+		workers = lab.site_controller.work_team.active_ids().size()
+		for worker: int in lab.site_controller.work_team.active_ids():
+			var row: Dictionary = lab.site_controller.work_team._person(worker).get("row", {})
+			if str(row.get("work_task", {}).get("mode", "")) == "work": working += 1
+	print("FOODLOG farms day %d: seeds %d tools %d, workers %d (%d at work now), %s" % [day, int(site.get("inventory", {}).get("seeds", 0)), int(site.get("inventory", {}).get("tools", 0)), workers, working, ", ".join(farms).left(900)])
 	print("FOODLOG day %d minute %s: player hp %.1f hunger %.1f h coverage %.2f fed by %s holding %s (%.1f rations) | public: camp %s warehouses %s (%d), meals %s, owner faction %d | people living %d dead %d starving %d short %d | teams %s" % [
 		day, str(site.get("minute")), float(person.get("hp", -1.0)), float(fed.hunger), float(fed.coverage), str(fed.where), str(fed.food), float(fed.rations),
 		str(camp), str(warehouses), _total(camp) + _total(warehouses), str(int(settlement.get("meals", 0)) if settlement is Dictionary and not settlement.is_empty() else "no settlement"), owner,
@@ -135,8 +278,24 @@ func _run() -> void:
 	var last_day := first_day
 	var last_clock := float(slot.control.logical_game_seconds)
 	var still := 0
+	var work_dump := "--work-dump" in OS.get_cmdline_user_args()
+	var dumped := -1
 	print("FOODLOG %s index %s at %s" % [role, _arg("index", "0"), str(person.site)])
 	_log(lab, 0)
+	# `--grant=F02`: every housed resident knows this family technology from the start (an experiment: what a settlement's
+	# fields do when its farmers know seed keeping; the rules themselves are not changed).
+	var grant := _arg("grant", "")
+	if not grant.is_empty():
+		var Technology: Script = load("res://scripts/terrain_lab/site_technology.gd")
+		var granted := 0
+		for key: String in lab.terrain.site.get("housing", {}):
+			var resident: Dictionary = controller.person_actions._person(int(key), false)
+			if resident.is_empty() or not resident.body is Dictionary: continue
+			var packet: Dictionary = Technology.call("learned_candidate", resident.body.get("technology", {}), grant)
+			if packet.is_empty(): continue
+			resident.body["technology"] = packet
+			granted += 1
+		print("FOODLOG granted %s to %d housed residents" % [grant, granted])
 	for frame: int in range(4000000):
 		await process_frame
 		if _finished: return
@@ -156,6 +315,18 @@ func _run() -> void:
 					_log(lab, last_day - first_day)
 					return _end("FOODLOG_END %s died on day %d (Site minute %s): %s" % [role, last_day - first_day, str(lab.terrain.site.get("minute")), str(_feeding(lab.terrain.site, int(death.person_id)))], 0)
 			if still >= 3000: return _end("FOODLOG_FAIL the world stands still on day %d (message %s)" % [last_day - first_day, str(controller.message.text).to_utf8_buffer().hex_encode() if controller.message != null else ""], 1)
+		# `--work-dump`: at 10:00 and 15:00 of every day, what the settlement's workers are doing and why not.
+		if work_dump:
+			var minute_of_day := int(lab.terrain.site.get("minute", 0)) % 1440
+			# 03:00, 07:00, 10:00, 13:00, 15:00, 19:00, 23:00
+			var hours := [180, 420, 600, 780, 900, 1140, 1380]
+			var passed := 0
+			for mark: int in hours:
+				if minute_of_day >= mark: passed += 1
+			var slot_now := (last_day - first_day) * 10 + passed
+			if passed > 0 and slot_now > dumped:
+				dumped = slot_now
+				_work_dump(lab, last_day - first_day, minute_of_day)
 		var day := int(clock / Bandit.DAY)
 		if day == last_day: continue
 		last_day = day

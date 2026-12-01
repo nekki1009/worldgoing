@@ -1246,6 +1246,17 @@ static void absent_soldier_is_inert() {
 	place(w, 2, 30.5f, 27.5f); // straight ahead of the formation's march north
 	REQUIRE(w.site_person_absent(2, 1));
 	REQUIRE(w.is_absent(2) && !w.alive(2) && w.hp[2] == 100.0 && w.slot[2] == -1);
+	{ // An absent soldier holds no cell of the host's route mask: residents inside their houses walled off their
+	  // neighbours' doors, each with the 3x3 cells around his own door (2026-12-01).
+		World m(1); setup(m);
+		const int at = m.terrain.idx(10, 10);
+		REQUIRE(m.occupancy_mask({})[at] == 0);
+		place(m, 2, 10.5f, 10.5f);
+		REQUIRE(m.occupancy_mask({})[at] == 1 && m.occupancy_mask({1003})[at] == 0);
+		REQUIRE(m.site_person_absent(2, 5));
+		REQUIRE(m.occupancy_mask({})[at] == 0);
+		REQUIRE(m.site_person_return(2, m.form[2], m.px[2], m.py[2]) && m.occupancy_mask({})[at] == 1);
+	}
 	REQUIRE(w.formations[0].roster == 3 && w.formations[0].fatigue_count == 3 && w.formations[0].slot_count == 2);
 	REQUIRE((int)w.formations[0].members.size() == 2);
 	const float bx = w.px[2], by = w.py[2];

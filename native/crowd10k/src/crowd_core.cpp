@@ -570,7 +570,7 @@ std::vector<uint8_t> World::occupancy_mask(const std::vector<int64_t> &ignored) 
 	std::vector<uint8_t> result(size_t(terrain.w) * terrain.h, 0);
 	const float radius = cfg.radius + cfg.wall_margin;
 	for (int i = 0; i < soldier_count(); ++i) {
-		if (is_aboard(i) || released[i] || std::find(ignored.begin(), ignored.end(), person_id[i]) != ignored.end()) continue; // aboard: on a deck, not on the ground; released: left the Site
+		if (is_aboard(i) || released[i] || absent[i] || std::find(ignored.begin(), ignored.end(), person_id[i]) != ignored.end()) continue; // aboard: on a deck, not on the ground; released: left the Site; absent: off the field (inside a house, in barracks, detached, off the map)
 		const float end_x = px[i] + vx[i] / 30.f, end_y = py[i] + vy[i] / 30.f;
 		for (int y = std::max(0, int(std::floor(std::min(py[i], end_y) - radius))); y <= std::min(terrain.h - 1, int(std::floor(std::max(py[i], end_y) + radius))); ++y)
 			for (int x = std::max(0, int(std::floor(std::min(px[i], end_x) - radius))); x <= std::min(terrain.w - 1, int(std::floor(std::max(px[i], end_x) + radius))); ++x) result[terrain.idx(x, y)] = 1;
