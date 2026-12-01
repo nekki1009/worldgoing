@@ -1643,6 +1643,22 @@ static func feature_recipe(feature: Dictionary) -> Dictionary:
 		definition["name"] = str(FEATURES[kind].name)
 	return definition
 
+## 聚落的田留種 (Nekki 2026-12-01, decision 1B): where a settlement feeds its people, a grain field of its owner keeps one
+## of a plain batch's grain as seed (8 grain -> 7 grain and 1 seed). No technology is asked. A batch of another recipe and
+## a batch of the technology tree (a trial, a protocol, an order) keep their own output. Seeds were only made by 適地留種
+## (F02), which nobody born in a scenario settlement can operate: a town's seven fields spent its 30 seeds in four days
+## and could never be sown again, while the same town unopened kept seed by formula.
+static func settlement_field_output(state: Dictionary, feature: Dictionary, output: Dictionary) -> Dictionary:
+	var settlement: Variant = state.get("settlement", {})
+	if not settlement is Dictionary or int(settlement.get("meals", 0)) != 1 or int(feature.get("owner_faction", -1)) != int(settlement.get("owner_faction", -2)): return output
+	if str(feature.get("kind", "")) != "farm" or not str(feature.get("recipe_id", "")).is_empty() or int(output.get("grain", 0)) < 2 or output.has("seeds"): return output
+	for field: String in ["tech_trial", "farm_trial_protocol", "technology_order", "technology_settlement_order"]:
+		if feature.has(field): return output
+	var kept: Dictionary = output.duplicate(true)
+	kept["grain"] = int(kept.grain) - 1
+	kept["seeds"] = 1
+	return kept
+
 static func _feature_operation_active(data: TerrainData, key: String) -> bool:
 	for zone: Dictionary in data.site.zones:
 		if str(zone.get("feature", "")) == key and str(zone.get("action", "")) == "operate" and bool(zone.get("active", false)): return true
@@ -7655,7 +7671,7 @@ static func prepare_feature_output(data: TerrainData, feature: Dictionary, worke
 	if key.is_empty() or not bool(feature.get("batch_paid", false)): return fail("STALE_SOURCE")
 	var definition := feature_recipe(feature)
 	if definition.is_empty() or not definition.has("cycle") or float(feature.get("production", 0.0)) + 0.00000001 < float(definition.cycle): return fail("WAITING")
-	var output: Dictionary = definition.get("output", {})
+	var output: Dictionary = settlement_field_output(data.site, feature, definition.get("output", {}))
 	var products := _technology_output_products(definition)
 	if products.size() != definition.get("output_items", []).size(): return fail("INVALID", "原製品定義非法；已付批次保留")
 	var ledger: Dictionary = feature.get("tech_batch", {})

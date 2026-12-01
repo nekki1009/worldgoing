@@ -3365,7 +3365,7 @@ func update_ui(refresh_combat_window: bool = true) -> void:
 			details.text += "\n%s · 共用來源上限 %d／分\n沿可行路線服務 14 格" % ["地下水" if str(feature.kind) == "well" else "淡水水體", 2 if str(feature.kind) == "well" else 6]
 		var definition := Runtime.feature_recipe(feature)
 		if str(feature.stage) == "complete" and definition.has("cycle"):
-			details.text += "\n%s → %s\n批次 %.1f / %.0f 分" % [Runtime.items_text(definition.input), Runtime.items_text(definition.output), feature.production, definition.cycle]
+			details.text += "\n%s → %s\n批次 %.1f / %.0f 分" % [Runtime.items_text(definition.input), Runtime.items_text(Runtime.settlement_field_output(lab.terrain.site, feature, definition.output)), feature.production, definition.cycle]
 			if int(feature.get("layout_version", 0)) == 1 and str(feature.kind) in Runtime.FARM_KINDS + Runtime.PASTURE_KINDS:
 				var production := Runtime.feature_production_info(data, feature_key)
 				details.text += "\n工作人數 %d · 作業覆蓋 %d／%d 格" % [int(production.workers), int(production.served_cells), int(production.land_cells)]
@@ -7828,7 +7828,7 @@ func _sync_building_economy(feature: Dictionary) -> void:
 			if recipe.is_empty(): projection.erase("recipe_id")
 			else: projection["recipe_id"] = recipe
 			var definition := Runtime.feature_recipe(projection)
-			building_recipe.add_item("原配方 · " + Runtime.items_text(definition.output) if recipe.is_empty() else str(definition.recipe_name))
+			building_recipe.add_item("原配方 · " + Runtime.items_text(Runtime.settlement_field_output(lab.terrain.site, projection, definition.output)) if recipe.is_empty() else str(definition.recipe_name))
 			building_recipe.set_item_metadata(building_recipe.item_count - 1, recipe)
 			if recipe == selected_recipe: building_recipe.select(building_recipe.item_count - 1)
 	else:

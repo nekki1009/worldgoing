@@ -123,7 +123,6 @@ static func ration_day(controller: Variant) -> Dictionary:
 	if lab.terrain.has_meta(&"region_party_owner"): return result
 	var state: Dictionary = lab.terrain.site
 	var owner := int(state.settlement.owner_faction)
-	_choose_recipes(state, owner)
 	for team: Variant in lab.team_owners():
 		if team == null or not team.combat_enabled or int(team.faction_id) != owner: continue
 		var living: Array[int] = []
@@ -291,20 +290,6 @@ static func normalize_shares(state: Dictionary) -> void:
 			if not entry.get(part) is Dictionary: continue
 			for item: Variant in entry[part]:
 				if entry[part][item] is float: entry[part][item] = int(entry[part][item])
-
-## The settlement's fields keep seed while little is left (the 留種 recipe, 1 seed -> 6 grain and 2 seeds) and grow plain
-## grain (1 -> 8) when there is plenty; a batch already begun is finished first.
-const SEEDS_LOW := 20
-const SEEDS_PLENTY := 60
-static func _choose_recipes(state: Dictionary, owner: int) -> void:
-	var seeds := int(state.get("inventory", {}).get("seeds", 0))
-	if seeds >= SEEDS_LOW and seeds < SEEDS_PLENTY: return
-	for key: Variant in state.get("features", {}):
-		var farm: Dictionary = state.features[key]
-		if str(farm.get("kind", "")) != "farm" or str(farm.get("stage", "")) != "complete" or int(farm.get("owner_faction", -1)) != owner: continue
-		if int(farm.get("layout_version", 0)) != Runtime.BUILDING_LAYOUT_VERSION or bool(farm.get("batch_paid", false)) or float(farm.get("production", 0.0)) > 0.0 or farm.has("pending_build"): continue
-		if seeds < SEEDS_LOW: farm["recipe_id"] = "retain_seed"
-		else: farm.erase("recipe_id")
 
 ## Moves food from the settlement's stock into `pantry` until it holds `want` rations (an opened one counts).
 static func _fill(state: Dictionary, owner: int, pantry: Dictionary, open_rations: float, want: int, result: Dictionary) -> void:

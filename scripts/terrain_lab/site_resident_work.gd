@@ -168,12 +168,14 @@ static func daily_production(state: Dictionary, minutes: Dictionary, data: Terra
 			if not Runtime.can_pay(stock, {"tools": 1}) or not Runtime.can_pay(stock, recipe.get("input", {})): break
 			var room := int(state.get("capacity", 0)) - Runtime.inventory_size(stock)
 			var size := 0
-			for item: String in recipe.output: size += int(recipe.output[item])
+			# 聚落的田留種 (1B): the day's batches by formula give the same as a batch worked on the open Site.
+			var output: Dictionary = Runtime.settlement_field_output(state, feature, recipe.output)
+			for item: String in output: size += int(output[item])
 			if room < size: break
 			for item: String in recipe.get("input", {}): stock[item] = int(stock.get(item, 0)) - int(recipe.input[item])
 			# 軍餉與稅收 P5: the batch pays the settlement's production tax as a published batch would.
 			# 產出三成歸戶: the household keeps its share of the food first (SiteResidentLife.share_house); the rest is taxed.
-			var kept: Dictionary = ResidentLife.share_house(state, house_id, recipe.output) if meals else recipe.output
+			var kept: Dictionary = ResidentLife.share_house(state, house_id, output) if meals else output
 			if data != null and state.has("finance"): kept = (load("res://scripts/terrain_lab/site_produce_tax.gd") as Script).call("levy", data, feature_key, feature, kept)
 			for item: String in kept: stock[item] = int(stock.get(item, 0)) + int(kept[item])
 			minutes[house_id] = float(minutes[house_id]) - float(recipe.cycle)

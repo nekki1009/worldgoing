@@ -115,7 +115,6 @@ static func stock_now(slot: Variant, read: Dictionary) -> Dictionary:
 		run.day = int(run.day) + 1
 		run.state["minute"] = Calendar.day_start_minute(int(run.day))
 		ResidentWork.daily_production(run.state, run.minutes)
-		ResidentLife._choose_recipes(run.state, int(read.owner))
 		var keys: Array = run.pantries.keys()
 		keys.sort()
 		run.pantry = 0.0
