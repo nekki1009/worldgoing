@@ -16,7 +16,7 @@ const KINDS := ["player", "npc", "rebel", "bandit"]
 ## The `bandit` sub-table (only on kind bandit). Missing keys read as BANDIT_DEFAULTS (bandit spec §3.3).
 ## B4b adds two optional keys: `hoard` {item: n} (goods kept at the lair) and `protection` {site_id: {asked, until}} (the
 ## day a settlement was last asked for protection money and the day its protection lasts to, -1 when it refused).
-const BANDIT_FIELDS := ["origin", "lair", "raid_ai", "heat", "converted_from", "hoard", "protection", "passes", "attacked_day", "pursued", "raided", "fallen"]
+const BANDIT_FIELDS := ["origin", "lair", "raid_ai", "heat", "converted_from", "hoard", "protection", "passes", "attacked_day", "pursued", "raided", "fallen", "hunger", "fed_day"]
 const BANDIT_ORIGINS := ["scenario", "rout", "desertion", "escaped_captive", "refugee", "fallen_rebel"]
 const BANDIT_DEFAULTS := {"origin": "scenario", "lair": null, "raid_ai": true, "heat": 0, "converted_from": null}
 const BANDIT_HEAT_MAX := 100
@@ -124,6 +124,9 @@ static func _bandit_valid(entry: Dictionary, now: float) -> Dictionary:
 					or not row.home is String or str(row.home).is_empty(): return fail("CORRUPT_SAVE", "bandit pursued")
 	# The band's people lost in formula raids who still stand in its lair's saved file (region_bandit_formula.gd).
 	if table.has("fallen") and not whole(table.fallen, 1, 100000): return fail("CORRUPT_SAVE", "bandit fallen")
+	# 山賊吃飯 (Nekki 2026-12-01, 3A): the band's hunger in hours and the game day its food is settled through (SiteBanditFood).
+	if table.has("hunger") and not whole(table.hunger, 1, 100000): return fail("CORRUPT_SAVE", "bandit hunger")
+	if table.has("fed_day") and not whole(table.fed_day, 0, 2147483646): return fail("CORRUPT_SAVE", "bandit fed day")
 	# 公式遠征 (Nekki 2026-11-25 B): {site id: {day of its latest raid there, taken {item: n} that is still in the Site's
 	# saved file, source (that file)}} (region_bandit_formula.gd). A really fought raid keeps only the day.
 	if table.has("raided"):
@@ -185,6 +188,8 @@ static func canonical_bandit(value: Dictionary) -> Dictionary:
 	if table.get("passes") is Dictionary:
 		for token: Variant in table.passes: table.passes[token] = int(table.passes[token])
 	if table.get("fallen") is float: table["fallen"] = int(table["fallen"])
+	for field: String in ["hunger", "fed_day"]:
+		if table.get(field) is float and float(table[field]) == floorf(float(table[field])): table[field] = int(table[field])
 	if table.get("raided") is Dictionary:
 		for row: Variant in table.raided.values():
 			if not row is Dictionary: continue

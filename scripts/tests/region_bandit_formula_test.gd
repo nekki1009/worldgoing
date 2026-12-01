@@ -8,7 +8,10 @@ extends SceneTree
 ##   the hoard and is owed by the Site, never more than its file holds; the day runs once; the registry is valid;
 ## - the same roll on the same day; the owed loot leaves an opened body exactly, with a notice;
 ## - a settlement that is open musters the lair instead: it is bound at the next hour and its band really leaves for it;
-## - a raided settlement really opened (bound) carries the notice; once it is published nothing is owed any more.
+## - a raided settlement really opened (bound) carries the notice; once it is published nothing is owed any more;
+## - 山賊吃飯 (Nekki 2026-12-01, 3A): the first day settles every band's food through that day with no meal owed; a
+##   day behind, every band eats a ration a head out of its hoard, and a band without food turns hungry, which
+##   writes the day's meals of all of them at once.
 ## Output: REGION_BANDIT_FORMULA_PASS on success; quit(1) on any failure or the deadline.
 const SITE := "res://scenes/terrain_lab/TerrainLab.tscn"
 const RegionEntry = preload("res://scripts/region_lab/region_entry.gd")
@@ -16,6 +19,7 @@ const Generator = preload("res://scripts/scenarios/demo_a_generator.gd")
 const Bandit = preload("res://scripts/region_lab/region_bandit.gd")
 const Formula = preload("res://scripts/region_lab/region_bandit_formula.gd")
 const Aftermath = preload("res://scripts/terrain_lab/site_bandit_aftermath.gd")
+const BanditFood = preload("res://scripts/terrain_lab/site_bandit_food.gd")
 const Settlement = preload("res://scripts/terrain_lab/site_settlement.gd")
 
 var checks := 0
@@ -211,6 +215,10 @@ func _run() -> void:
 	var again: Dictionary = Formula.day(controller)
 	if not _ok(again.get("raids", []).is_empty() and slot.control.faction_registry == registry, "a reload the same day raids nobody twice (the bands rest)", again): return
 	if not _ok(result.mustered.any(func(row: Dictionary) -> bool: return int(row.band) == mustering and str(row.target) == open_target), "band %d musters for the open settlement" % mustering, result): return
+	# 山賊吃飯 (3A): day 1 settled every band's food through day 1, with no meal owed yet.
+	for band: int in lairs:
+		var settled_table: Dictionary = RegionFactionQuery.bandit_of(slot.control.faction_registry, band)
+		if not _ok(int(settled_table.get("fed_day", -1)) == 1 and not settled_table.has("hunger"), "band %d's food is settled through day 1" % band, settled_table): return
 
 	# The owed loot leaves an opened body exactly (a loot written for the third band: the day's rolls may all have lost).
 	var third := 103
@@ -291,6 +299,48 @@ func _run() -> void:
 		print("REGION_BANDIT_FORMULA OPENED stock %s, file stock %s, owed %s" % [JSON.stringify(Aftermath.stock_of(site_now, owner)), JSON.stringify(stock_before), JSON.stringify(debts)])
 		var saved: Dictionary = controller._commit_diplomacy({"ok": true, "registry": slot.control.faction_registry}, "")
 		if not _ok(saved.ok and Formula.debts(slot, str(raid.target)).rows.is_empty(), "once it is published nothing is owed any more", [saved, Formula.debts(slot, str(raid.target))]): return
+	# 山賊吃飯 (3A): a day behind, every band eats a ration a head out of its hoard. The first band has no food left: it
+	# turns hungry, and that writes the day's meals of all of them at once.
+	var meal_now := float(slot.control.logical_game_seconds)
+	var meal_day := int(meal_now / Bandit.DAY)
+	var hungry_band := int(lairs.keys()[0])
+	var owing: Dictionary = slot.control.faction_registry
+	for band: int in lairs:
+		if str(owing.entries[str(band)].get("status", "")) != "active": continue
+		var back: Dictionary = Bandit._with_table(owing, band, func(table: Dictionary) -> void:
+			table["fed_day"] = meal_day - 1
+			table.erase("hunger")
+			if band == hungry_band and table.get("hoard") is Dictionary:
+				for item: String in ["grain", "wild_food", "fish", "meat"]: table.hoard.erase(item)
+				if table.hoard.is_empty(): table.erase("hoard"), meal_now)
+		if not _ok(back.ok, "band %d's meals are a day behind" % band, back): return
+		owing = back.registry
+	if not _ok(meal_day >= 1 and controller._commit_diplomacy({"ok": true, "registry": owing}, "").ok, "the registry with the meals owed is saved"): return
+	var food_before := {}
+	var eaters := {}
+	for band: int in lairs:
+		var owing_table: Dictionary = RegionFactionQuery.bandit_of(slot.control.faction_registry, band)
+		if owing_table.is_empty() or not owing_table.lair is Dictionary: continue
+		food_before[band] = BanditFood.food(owing_table.get("hoard", {}))
+		eaters[band] = Formula.eaters_at(slot, band, owing_table)
+	slot.remove_meta(&"bandit_formula_day")
+	var fed_result: Dictionary = Formula.day(controller)
+	var fed_bands := 0
+	for meal: Dictionary in fed_result.get("meals", []):
+		var band := int(meal.band)
+		if not food_before.has(band) or int(eaters[band]) < 0: continue
+		fed_bands += 1
+		var eaten := mini(int(food_before[band]), int(eaters[band]))
+		var hungry: bool = int(eaters[band]) > 0 and eaten < int(eaters[band])
+		if not _ok(BanditFood.food(meal.hoard) == int(food_before[band]) - eaten and (int(meal.hunger) > 0) == hungry and int(meal.lost) == 0 and int(meal.day) == meal_day,
+			"band %d: %d people eat %d of %d rations" % [band, int(eaters[band]), eaten, int(food_before[band])], meal): return
+	if not _ok(fed_bands >= 2, "the bands had their meal", fed_result): return
+	if int(eaters.get(hungry_band, 0)) > 0:
+		var starving_table: Dictionary = RegionFactionQuery.bandit_of(slot.control.faction_registry, hungry_band)
+		if not _ok(int(starving_table.get("hunger", 0)) == 24 and int(starving_table.get("fed_day", -1)) == meal_day and Bandit.raid_rested(starving_table, meal_day), "the band without food is 24 hours hungry and does not rest", starving_table): return
+		for meal: Dictionary in fed_result.meals:
+			if not _ok(int(RegionFactionQuery.bandit_of(slot.control.faction_registry, int(meal.band)).get("fed_day", -1)) == meal_day, "band %d's meal is written with it" % int(meal.band)): return
+	if not _ok(RegionFactionQuery.validate(slot.control.faction_registry, float(slot.control.logical_game_seconds)).ok, "the registry with the meals is valid"): return
 	TerrainArmy.release_contact_source()
 	await process_frame
 	_finished = true

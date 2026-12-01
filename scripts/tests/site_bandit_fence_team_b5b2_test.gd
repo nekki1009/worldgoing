@@ -80,6 +80,7 @@ func _move_off(lab: TerrainLab, team_id: int, centre: Vector2i) -> bool:
 ## `buyer` can trade (no fight on them). {ok, closest}.
 func _calm(lab: TerrainLab, actions: SitePersonActions, band: int, others: Array, seller: int, buyer: int) -> Dictionary:
 	var closest := 0.0
+	var who := {}
 	for _frame: int in range(1800):
 		await process_frame
 		if _finished: return {"ok": false}
@@ -88,10 +89,13 @@ func _calm(lab: TerrainLab, actions: SitePersonActions, band: int, others: Array
 			if bool(team.get("departed", false)) or int(team.faction) != band: continue
 			for own: Variant in team.person_ids:
 				for other: Variant in others:
-					closest = minf(closest, Vector2(actions._person(int(own), false).cell).distance_to(Vector2(actions._person(int(other), false).cell)))
+					var apart := Vector2(actions._person(int(own), false).cell).distance_to(Vector2(actions._person(int(other), false).cell))
+					if apart < closest:
+						closest = apart
+						who = {"own": int(own), "team": int(team.team_id), "cell": actions._person(int(own), false).cell, "other": int(other), "other_cell": actions._person(int(other), false).cell, "moving": actions._person(int(own), false).get("moving"), "formation": lab.crowd_site.formation_state(int(team.formation))}
 		if closest >= 1.5 and Runtime.trade_endpoint(lab.terrain, "person:%d" % seller).get("ok", false) and Runtime.trade_endpoint(lab.terrain, "person:%d" % buyer).get("ok", false):
 			return {"ok": true, "closest": closest}
-	return {"ok": false, "closest": closest, "seller": Runtime.trade_endpoint(lab.terrain, "person:%d" % seller), "buyer": Runtime.trade_endpoint(lab.terrain, "person:%d" % buyer)}
+	return {"ok": false, "closest": closest, "who": who, "seller": Runtime.trade_endpoint(lab.terrain, "person:%d" % seller), "buyer": Runtime.trade_endpoint(lab.terrain, "person:%d" % buyer)}
 
 ## The player walks (held key, as the keyboard does) until he stands at least `gap` cells from each of `others`; the gap reached.
 func _walk_apart(lab: TerrainLab, actions: SitePersonActions, player: int, others: Array, gap: float) -> float:

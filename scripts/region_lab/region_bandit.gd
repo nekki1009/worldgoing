@@ -371,9 +371,33 @@ const RAID_REST_DAYS := 10
 const RAID_AGAIN_DAYS := 30
 
 static func raid_rested(table: Dictionary, day: int) -> bool:
+	# 山賊吃飯 (Nekki 2026-12-01, 3A): a hungry band needs the next raid at once.
+	if int(table.get("hunger", 0)) > 0: return true
 	for row: Variant in table.get("raided", {}).values():
 		if day - int(row.day) < RAID_REST_DAYS: return false
 	return true
+
+## 山賊吃飯 (Nekki 2026-12-01, 3A; SiteBanditFood): several bands' food in one candidate. A row: {band, hoard (what is
+## left after the meals), hunger (hours), day (the game day its food is settled through), lost (people starved in a lair
+## nobody has opened: dead there when it is opened, as the people lost in a formula raid)}. Bands that are unknown or
+## ended are passed over. {ok, registry}; the given registry itself when there are no rows.
+static func fed_all(registry: Dictionary, rows: Array, now: float) -> Dictionary:
+	if rows.is_empty(): return {"ok": true, "registry": registry}
+	var candidate := _candidate(registry)
+	if candidate.is_empty(): return fail("FACTION_REVISION_EXHAUSTED")
+	for row: Dictionary in rows:
+		var entry: Variant = candidate.entries.get(str(int(row.band)))
+		if not entry is Dictionary or entry.get("kind") != "bandit" or str(entry.get("status", "")) != "active": continue
+		var table: Dictionary = RegionFactionQuery.canonical_bandit(entry.get("bandit", {}))
+		var hoard: Dictionary = row.hoard
+		if hoard.is_empty(): table.erase("hoard")
+		else: table["hoard"] = hoard.duplicate()
+		if int(row.hunger) > 0: table["hunger"] = mini(100000, int(row.hunger))
+		else: table.erase("hunger")
+		table["fed_day"] = int(row.day)
+		if int(row.lost) > 0: table["fallen"] = mini(100000, int(table.get("fallen", 0)) + int(row.lost))
+		entry.bandit = table
+	return _finish(candidate, now)
 
 static func raided_lately(table: Dictionary, site_id: String, day: int) -> bool:
 	var row: Variant = table.get("raided", {}).get(site_id)

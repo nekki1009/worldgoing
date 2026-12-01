@@ -26,6 +26,7 @@ const ResidentLife = preload("res://scripts/terrain_lab/site_resident_life.gd")
 const Households = preload("res://scripts/terrain_lab/site_households.gd")
 const ResidentWork = preload("res://scripts/terrain_lab/site_resident_work.gd")
 const Calendar = preload("res://scripts/terrain_lab/site_calendar.gd")
+const BanditFood = preload("res://scripts/terrain_lab/site_bandit_food.gd") # 山賊吃飯 (Nekki 2026-12-01, 3A)
 
 const CIVIL_WEIGHT := 0.5
 const ODDS := 8.0
@@ -197,6 +198,40 @@ static func defence(people: Dictionary, band: int) -> float:
 ## What the chief reckons with.
 static func estimate(people: Dictionary, band: int) -> float:
 	return maxf(0.5, defence(people, band))
+
+## The band's able people in its lair's file, armed or not.
+static func band_people(people: Dictionary, band: int) -> int:
+	var row: Dictionary = people.get(str(band), {})
+	return int(row.get("armed", 0)) + int(row.get("civil", 0))
+
+## The Lab of an open Site with a live crowd (the active one or a bound cold owner), or null.
+static func open_lab(slot: Variant, id: String) -> Variant:
+	var lab: Variant = slot._region_original_labs.get(id)
+	if id == str(slot.control.active_site_id) and slot.region_contact_active_data.is_valid():
+		var active: Variant = slot.region_contact_active_data.call()
+		lab = slot._region_bound_original_lab(active.data) if active is Dictionary and active.get("ok", false) else null
+	if lab == null or not is_instance_valid(lab) or lab.terrain == null or lab.crowd_site == null or not lab.crowd_site.active: return null
+	return lab
+
+## 山賊吃飯 (3A): who eats at the band's lair today. An open lair: its living people standing there; a lair nobody has
+## opened: the able people of its saved file. Both less the people already lost and not yet settled there (`fallen`).
+## -1 when they cannot be counted now (the file cannot be read, or an open Site without a live crowd).
+static func eaters_at(slot: Variant, band: int, table: Dictionary) -> int:
+	var lair := str(table.lair.site_id)
+	var lost := int(table.get("fallen", 0))
+	if is_open(slot, lair):
+		var lab: Variant = open_lab(slot, lair)
+		if lab == null: return -1
+		var living := 0
+		for team: Dictionary in lab.crowd_site.teams:
+			if bool(team.get("departed", false)) or int(team.get("faction", -1)) != band: continue
+			for person: Variant in team.get("person_ids", []):
+				var body: Dictionary = lab.crowd_site.combat_target(int(person))
+				if not body.is_empty() and float(body.get("hp", 0.0)) > 0.0: living += 1
+		return maxi(0, living - lost)
+	var home := summary(slot, site_key(lair))
+	if not home.ok: return -1
+	return maxi(0, band_people(home.summary.people, band) - lost)
 
 static func attack(people: Dictionary, band: int) -> int:
 	return int(people.get(str(band), {}).get("armed", 0))
@@ -444,12 +479,41 @@ static func day(controller: Variant) -> Dictionary:
 	var moves: Array = []
 	var keys: Array = registry.get("entries", {}).keys()
 	keys.sort_custom(func(a: Variant, b: Variant) -> bool: return int(a) < int(b))
+	# 山賊吃飯 (Nekki 2026-12-01, 3A): every band eats the day's rations out of its hoard first, the player's band too and
+	# whether or not its lair is open (SiteBanditFood.eat, a ration a head for every day since its food was last settled).
+	# The meals decide who is hungry enough to raid without rest. They are written with the day's raids, and by
+	# themselves the first time, when a band turns hungry or fed, when it loses people, every day for an open lair
+	# (somebody may be looking at its hoard) and every COMMIT_DAYS days for the others (a write is a save).
+	var meals: Array = []
+	var meals_due := false
+	var here := str(controller.lab.terrain.site.get("id", ""))
 	for key: Variant in keys:
 		var entry: Dictionary = registry.entries[key]
 		var band := int(entry.faction_id)
 		if str(entry.get("status", "")) != "active" or not RegionFactionQuery.is_bandit(registry, band): continue
-		if not player_ref.is_empty() and RegionPeerage.same_ref(entry.get("leader_ref"), player_ref): continue
 		var table: Dictionary = RegionFactionQuery.bandit_of(registry, band)
+		if not table.lair is Dictionary: continue
+		var eaters := eaters_at(slot, band, table)
+		if eaters < 0: continue
+		var due := today - int(table.get("fed_day", today))
+		var before := int(table.get("hunger", 0))
+		var meal: Dictionary = BanditFood.eat(table.get("hoard", {}), before, eaters, due)
+		meals.append({"band": band, "hoard": meal.hoard, "hunger": int(meal.hunger), "day": today, "lost": int(meal.lost)})
+		var open := is_open(slot, str(table.lair.site_id))
+		if not table.has("fed_day") or due >= BanditFood.COMMIT_DAYS or int(meal.lost) > 0 or (int(meal.hunger) > 0) != (before > 0) or open and due > 0 and (int(meal.eaten) > 0 or int(meal.hunger) != before): meals_due = true
+		if str(table.lair.site_id) == here and controller.lab.terrain.site.get("notices") is Array and due > 0:
+			if int(meal.lost) > 0: controller.lab.terrain.site.notices.append("%s 斷糧，有 %d 人撐不下去" % [str(RegionFactionQuery.display(registry, band).name), int(meal.lost)])
+			elif int(meal.hunger) > before: controller.lab.terrain.site.notices.append("%s 的囤糧不夠吃，已經餓了 %d 小時" % [str(RegionFactionQuery.display(registry, band).name), int(meal.hunger)])
+	var fed := registry
+	if not meals.is_empty():
+		var written: Dictionary = Bandit.fed_all(registry, meals, now)
+		if written.ok: fed = written.registry
+	for key: Variant in keys:
+		var entry: Dictionary = fed.entries[key]
+		var band := int(entry.faction_id)
+		if str(entry.get("status", "")) != "active" or not RegionFactionQuery.is_bandit(fed, band): continue
+		if not player_ref.is_empty() and RegionPeerage.same_ref(entry.get("leader_ref"), player_ref): continue
+		var table: Dictionary = RegionFactionQuery.bandit_of(fed, band)
 		if not table.lair is Dictionary or not bool(table.raid_ai) or int(table.heat) >= Bandit.HEAT_MOVE or not Bandit.raid_rested(table, today): continue
 		var lair := str(table.lair.site_id)
 		if is_open(slot, lair): continue
@@ -458,8 +522,8 @@ static func day(controller: Variant) -> Dictionary:
 		var attackers := attack(home.summary.people, band) - int(table.get("fallen", 0))
 		if attackers < 2: continue
 		moves.append({"band": band, "lair": lair, "attackers": attackers, "targets": known_settlements(slot, band, lair)})
-	var candidate := registry
-	var result := {"day": today, "raids": [], "mustered": []}
+	var candidate := fed
+	var result := {"day": today, "raids": [], "mustered": [], "meals": meals}
 	for move: Dictionary in moves:
 		var targets: Array = []
 		for target: Dictionary in move.targets:
@@ -477,7 +541,7 @@ static func day(controller: Variant) -> Dictionary:
 			continue
 		candidate = settled.registry
 		result.raids.append({"band": int(move.band), "target": str(chosen.site_id), "ok": true, "attackers": int(move.attackers), "strength": float(chosen.strength), "defence": float(chosen.defence), "won": bool(settled.won), "standing": int(settled.standing), "taken": settled.taken, "lost": int(settled.lost)})
-	if not is_same(candidate, registry):
+	if not is_same(candidate, fed) or meals_due and not is_same(fed, registry):
 		var committed: Dictionary = controller._commit_diplomacy({"ok": true, "registry": candidate}, "")
 		if not committed.get("ok", false):
 			slot.set_meta(&"bandit_formula_after", now + 3600.0) # tried again in an hour

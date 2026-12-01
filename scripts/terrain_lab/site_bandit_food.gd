@@ -1,0 +1,57 @@
+extends RefCounted
+## 山賊吃飯 (Nekki 2026-12-01, decision 3A): a band eats its lair's hoard, a ration a head a day. Until now a band was
+## never hungry (found by an unattended run as a chief: fifteen days without a meal).
+## One settlement for every lair, opened or not: once a game day RegionBanditFormula.day takes the day's rations of the
+## people at the lair out of the hoard (`eat` below) and keeps the band's hunger in its table, in hours as SiteSustain
+## counts them: +24 a day without food, less for a part ration, -12 a fed day. A hungry band does not rest between raids
+## (RegionBandit.raid_rested). At STARVE_HOURS (48 hours of hunger and the 100 hours a starving body lasts) a third of
+## the people at the lair, at least one, is lost each day there is still not enough; they are dead in the lair as the
+## people lost in a formula raid are (`fallen`, RegionBanditFormula.settle_fallen: soldiers first, the chief last).
+## The band's table keeps `hunger` (hours, whole) and `fed_day` (the game day its food is settled through).
+## A band's people have no supply ledger of their own: the hoard is their one store, at the lair and away.
+## No class_name on purpose: callers preload it.
+const ResidentLife = preload("res://scripts/terrain_lab/site_resident_life.gd")
+
+const STARVE_HOURS := 148
+## The meals of a lair nobody has opened are written to the registry at the latest every so many days (a write is a save).
+const COMMIT_DAYS := 5
+
+static func food(hoard: Dictionary) -> int:
+	var total := 0
+	for item: String in ResidentLife.FOOD_ORDER: total += maxi(0, int(hoard.get(item, 0)))
+	return total
+
+## Takes up to `count` rations out of `hoard` (changed in place), grain first. Returns {item: n} taken.
+static func take(hoard: Dictionary, count: int) -> Dictionary:
+	var taken := {}
+	var need := count
+	for item: String in ResidentLife.FOOD_ORDER:
+		if need <= 0: break
+		var n := mini(need, int(hoard.get(item, 0)))
+		if n <= 0: continue
+		hoard[item] = int(hoard[item]) - n
+		if int(hoard[item]) <= 0: hoard.erase(item)
+		taken[item] = n
+		need -= n
+	return taken
+
+## `days` days of `eaters` people on `hoard`. Pure: {hoard (a copy after the meals), hunger (hours, at most
+## STARVE_HOURS), eaten, lost (people starved; those left go on eating)}.
+static func eat(hoard: Dictionary, hunger: int, eaters: int, days: int) -> Dictionary:
+	var left: Dictionary = hoard.duplicate()
+	var result := {"hoard": left, "hunger": clampi(hunger, 0, STARVE_HOURS), "eaten": 0, "lost": 0}
+	var mouths := eaters
+	for _day: int in range(maxi(0, days)):
+		if mouths <= 0: break
+		var eaten := 0
+		for n: Variant in take(left, mouths).values(): eaten += int(n)
+		result.eaten = int(result.eaten) + eaten
+		if eaten >= mouths:
+			result.hunger = maxi(0, int(result.hunger) - 12)
+			continue
+		result.hunger = mini(STARVE_HOURS, int(result.hunger) + roundi(24.0 * float(mouths - eaten) / float(mouths)))
+		if int(result.hunger) >= STARVE_HOURS:
+			var gone := mini(mouths, maxi(1, ceili(float(mouths) / 3.0)))
+			result.lost = int(result.lost) + gone
+			mouths -= gone
+	return result

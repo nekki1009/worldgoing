@@ -245,6 +245,12 @@ func _log(lab: TerrainLab, day: int) -> void:
 		day, str(site.get("minute")), float(person.get("hp", -1.0)), float(fed.hunger), float(fed.coverage), str(fed.where), str(fed.food), float(fed.rations),
 		str(camp), str(warehouses), _total(camp) + _total(warehouses), str(int(settlement.get("meals", 0)) if settlement is Dictionary and not settlement.is_empty() else "no settlement"), owner,
 		living, dead, starving, hungry, ", ".join(by_team).left(260)])
+	# 山賊吃飯 (3A): the hoard, hunger and fed day of every band whose lair this Site is, (SiteBanditFood).
+	var registry: Dictionary = lab.site_controller.region_slot.control.get("faction_registry", {}) if lab.site_controller.region_slot != null else {}
+	for key: Variant in registry.get("entries", {}):
+		var band: Variant = registry.entries[key].get("bandit")
+		if not band is Dictionary or not band.get("lair") is Dictionary or str(band.lair.get("site_id", "")) != str(site.get("id", "")): continue
+		print("FOODLOG band %s day %d: hoard %s hunger %s fed_day %s fallen %s" % [str(key), day, JSON.stringify(band.get("hoard", {})), str(band.get("hunger", 0)), str(band.get("fed_day", "-")), str(band.get("fallen", 0))])
 
 func _run() -> void:
 	var role := _arg("role", "head")
