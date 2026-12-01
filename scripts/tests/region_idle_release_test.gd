@@ -7,7 +7,12 @@ extends SceneTree
 ## - it is not released before IDLE_RELEASE_SECONDS of no use, and released after, one a step; the published file is the
 ##   one of the released body (people, camp and warehouse stock);
 ## - its hourly evaluations are gone with it (nothing binds it again), its frames no longer cost anything;
-## - bound again it is the same people and stock, and the world goes on with no step fault.
+## - bound again it is the same people and stock, and the world goes on with no step fault;
+## - the released village's hours away are a long absence when it is bound again, and its having been bound before does
+##   not refuse their settlement by the hour (found 2026-12-02: such a Site's record refused it, every step was
+##   replayed, and after a band's seventeen days away the replay failed and began again for good), in the same session
+##   and, released a second time, after the world is saved and loaded (a loaded slot keeps the records of its bound
+##   Sites as history only). A village with a fire burning is still replayed, for that reason.
 ## Output: REGION_IDLE_RELEASE_PASS on success; quit(1) on any failure or the deadline.
 const SITE := "res://scenes/terrain_lab/TerrainLab.tscn"
 const RegionEntry = preload("res://scripts/region_lab/region_entry.gd")
@@ -67,6 +72,16 @@ func _frame() -> bool:
 	return true
 
 func _run() -> void:
+	# `-- --patch=<res script>|<file>`: this run uses the source of <file> for that script (to show the test failing on
+	# the code as it was); nothing is written.
+	for argument: String in OS.get_cmdline_user_args():
+		if not argument.begins_with("--patch="): continue
+		var pair := argument.trim_prefix("--patch=").split("|")
+		var patched := load(pair[0]) as GDScript if pair.size() == 2 else null
+		var candidate := FileAccess.get_file_as_string(pair[1]) if pair.size() == 2 else ""
+		if not _ok(patched != null and not candidate.is_empty(), "the patch is read: %s" % argument): return
+		patched.source_code = candidate
+		if not _ok(patched.reload(true) == OK, "the patched script compiles"): return
 	var folder := "user://idle_release_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	if not _ok(DirAccess.make_dir_recursive_absolute(folder.path_join("demo_a")) == OK, "scratch folder"): return
 	var natural := RegionData.new()
@@ -171,17 +186,24 @@ func _run() -> void:
 	var quiet_from := float(slot.control.logical_game_seconds)
 	var quiet_ms := Time.get_ticks_msec()
 	var quiet_frames := 0
-	while float(slot.control.logical_game_seconds) - quiet_from < 3.0 * 3600.0:
+	while float(slot.control.logical_game_seconds) - quiet_from < 5.0 * 3600.0:
 		if not await _frame(): return
 		quiet_frames += 1
-		if quiet_frames > 4000: break
+		if quiet_frames > 6000: break
 	print("REGION_IDLE_RELEASE QUIET %.1f ms a frame over %d frames" % [float(Time.get_ticks_msec() - quiet_ms) / float(maxi(1, quiet_frames)), quiet_frames])
-	if not _ok(slot._region_original_labs.is_empty(), "nothing bound them again in three hours", slot._region_original_labs.keys()): return
+	if not _ok(slot._region_original_labs.is_empty(), "nothing bound them again in five hours", slot._region_original_labs.keys()): return
 
 	# Bound again: the same people, the stock of the published body or less (they ate), and the world goes on.
 	for id: String in [village, lair_site]:
 		var again: Dictionary = await _bind(id)
 		if not _ok(again.get("ok", false), "%s is bound again" % id, again): return
+		# The village feeds its people: three hours away are a long absence for it, settled by the hour up to the exact
+		# tail unless something in it asks for every step (a fire burning: COLD_INPUT_EVENT). Its having been bound before
+		# must not be what refuses it. (The lair's long absence is a day: its five hours are replayed.)
+		if id == village:
+			var caught: Dictionary = TerrainLab.last_cold_replay
+			print("REGION_IDLE_RELEASE CATCH-UP %s" % JSON.stringify(caught).left(400))
+			if not _ok(str(caught.get("site_id", "")) == village and str(caught.get("fallback", "?")) != "COLD_FORMAL_MODE_REQUIRED", "the released village's record did not refuse the settlement by the hour", caught): return
 		var now_held := _held(slot._region_original_labs[id])
 		if not _ok(now_held.people == held[id].people, "%s has the same people" % id, [now_held.people.size(), held[id].people.size()]): return
 		print("REGION_IDLE_RELEASE STOCK %s %s -> %s" % [id, JSON.stringify(held[id].stock), JSON.stringify(now_held.stock)])
@@ -192,6 +214,59 @@ func _run() -> void:
 		if not await _frame(): return
 		if float(slot.control.logical_game_seconds) - on_from > 3600.0: break
 	if not _ok(float(slot.control.logical_game_seconds) - on_from > 3600.0 and slot._region_original_labs.size() == 2, "an hour goes on with both bound again"): return
+
+	# Released a second time, then the world is saved and loaded: the village's record is history only, and its hours
+	# away are settled by the hour all the same when it is bound.
+	var again_from := float(slot.control.logical_game_seconds)
+	for frame: int in range(12000):
+		if not await _frame(): return
+		if not slot._region_original_labs.has(village) or float(slot.control.logical_game_seconds) - again_from > 9.0 * 3600.0: break
+	if not _ok(not slot._region_original_labs.has(village), "the village is released a second time", slot.idle_release_block(village)): return
+	var away_from := float(slot.control.logical_game_seconds)
+	for frame: int in range(8000):
+		if not await _frame(): return
+		if float(slot.control.logical_game_seconds) - away_from >= 4.0 * 3600.0: break
+	if not _ok(float(slot.control.logical_game_seconds) - away_from >= 4.0 * 3600.0 and not slot._region_original_labs.has(village), "four hours pass with the village released"): return
+	var captured: Dictionary = lab.site_controller.capture_region_checkpoint("region_checkpoint", true)
+	if not _ok(captured.get("ok", false), "the world captures", captured): return
+	var saved: Dictionary = slot.checkpoint_region_site(lab.terrain, captured.context, captured.owners, slot.control.faction_registry, false, captured)
+	if not _ok(saved.get("ok", false), "the world saves", saved): return
+	var saved_clock := float(slot.control.logical_game_seconds)
+	RegionEntry.menu_message = ""
+	if not _ok(RegionEntry.request_resume(), "the saved world is asked for again"): return
+	var before: TerrainLab = lab
+	TerrainArmy.release_contact_source()
+	change_scene_to_file(SITE)
+	await process_frame
+	lab = null
+	var reopen_deadline := Time.get_ticks_msec() + 600000
+	while Time.get_ticks_msec() < reopen_deadline:
+		await process_frame
+		if _finished: return
+		var reopened := current_scene as TerrainLab
+		if reopened != null and reopened != before and reopened.site_controller != null and reopened.site_controller.region_slot != null and reopened.site_controller._boot_request.is_empty() and reopened.crowd_site != null and reopened.crowd_site.active:
+			lab = reopened
+			break
+		if not str(RegionEntry.menu_message).is_empty(): break
+	if not _ok(lab != null, "the world is loaded", RegionEntry.menu_message): return
+	for _warm: int in range(5): await process_frame
+	slot = lab.site_controller.region_slot
+	var record: Dictionary = slot.region_registry().modes.get(village, {})
+	if not _ok(float(slot.control.logical_game_seconds) >= saved_clock - 0.001 and float(slot.control.logical_game_seconds) - saved_clock < 900.0 and slot._region_original_labs.is_empty() and str(record.get("mode", "")) == "cold_exact" and record.get("activation", {"x": 1}).is_empty(),
+		"loaded from the saved time (the opening frames already step): nothing is bound, and the village's record is history only", [slot.control.logical_game_seconds, saved_clock, slot._region_original_labs.keys(), record]): return
+	TerrainLab.last_cold_replay = {}
+	var loaded_bind: Dictionary = await _bind(village)
+	if not _ok(loaded_bind.get("ok", false), "the village is bound in the loaded world", loaded_bind): return
+	var loaded_caught: Dictionary = TerrainLab.last_cold_replay
+	print("REGION_IDLE_RELEASE CATCH-UP loaded %s" % JSON.stringify(loaded_caught).left(400))
+	if not _ok(str(loaded_caught.get("site_id", "")) == village and str(loaded_caught.get("fallback", "?")) != "COLD_FORMAL_MODE_REQUIRED", "its record, history only, did not refuse the settlement by the hour either", loaded_caught): return
+	if not _ok(_held(slot._region_original_labs[village]).people == held[village].people, "it has the same people"): return
+	var loaded_from := float(slot.control.logical_game_seconds)
+	lab.simulation_speed = 16.0
+	for frame: int in range(1200):
+		if not await _frame(): return
+		if float(slot.control.logical_game_seconds) - loaded_from > 1800.0: break
+	if not _ok(float(slot.control.logical_game_seconds) - loaded_from > 1800.0, "half an hour goes on in the loaded world"): return
 	TerrainArmy.release_contact_source()
 	await process_frame
 	_finished = true

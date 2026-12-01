@@ -6372,7 +6372,9 @@ func _region_advance_original_cold_site(data: TerrainData, target_seconds: float
 		return {"ok": false, "code": "PENDING", "message": "原地點補算續作中；旅程尚未提交",
 			"pending": advanced.pending, "target": target_seconds, "site_id": identity, "source_sha256": signature, "cold_replay": cold_receipt}
 	if not advanced.ok: _replay_trace("failed %s %s" % [identity, JSON.stringify(advanced).left(700)])
-	elif str(advanced.status) != "PENDING": _replay_trace("done %s %s" % [identity, JSON.stringify(cold_receipt).left(250)])
+	elif str(advanced.status) != "PENDING":
+		_replay_trace("done %s %s" % [identity, JSON.stringify(cold_receipt).left(250)])
+		last_cold_replay = {"site_id": identity, "receipt": cold_receipt.duplicate(), "fallback": str(_cold_replay_lab._region_cold_isolated.get("fallback", ""))}
 	if not advanced.ok:
 		if str(advanced.get("code", "")) != "PENDING":
 			_cold_replay_lab.free()
@@ -6410,6 +6412,9 @@ func _region_advance_original_cold_site(data: TerrainData, target_seconds: float
 ## `--replay-trace` (a test's user argument) prints every catch-up of an unopened Site: its begin, its end, its refusal. A
 ## bind that fails is tried again in silence, frame after frame; this shows it.
 static var _replay_traced := -1
+## The last catch-up of an unopened Site that ended in this process: {site_id, receipt {method, prefix_steps, exact_steps,
+## ...}, fallback (why its absence was replayed step by step, or empty)} (for tests).
+static var last_cold_replay := {}
 static func _replay_trace(text: String) -> void:
 	if _replay_traced < 0: _replay_traced = int("--replay-trace" in OS.get_cmdline_user_args())
 	if _replay_traced == 1: print("REPLAY_TRACE %d ms %s" % [Time.get_ticks_msec(), text])
@@ -13689,9 +13694,9 @@ func _region_cold_formal_admission() -> Dictionary:
 	# A Site nobody ever opened has no mode yet: its long absence is settled all the same (2026-11-25).
 	var never_opened: bool = mode.is_empty() and bool(_region_cold_isolated.get("coarse", false))
 	# So is a Site that no owner holds in this process and whose record is a cold owner's: one opened in an earlier session
-	# of the game (a loaded slot keeps the records as history and empties every activation) or released when it stood
-	# idle. Its catch-up runs before its bind, as a never opened Site's does, so no activation of this generation can be
-	# there. (Found 2026-12-02: a band going home after seventeen days in a loaded world. Its lair's record refused the
+	# of the game (a loaded slot keeps the records as history and empties every activation; a Site released in this
+	# session keeps its activation and was admitted already). Its catch-up runs before its bind, as a never opened
+	# Site's does, so no activation of this process can be there. (Found 2026-12-02: a band going home after seventeen days in a loaded world. Its lair's record refused the
 	# settlement, every step of the seventeen days was replayed exactly, one of them was refused
 	# REGION_OWNER_UNCLIPPED_ENDPOINT, and the catch-up began again, for good.) A Site an owner holds is asked as before.
 	var unheld: bool = not mode.is_empty() and bool(_region_cold_isolated.get("coarse", false)) and not slot._region_original_labs.has(site_id) \

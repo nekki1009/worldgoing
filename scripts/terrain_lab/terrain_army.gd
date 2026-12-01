@@ -806,6 +806,10 @@ func get_active_members_occupancy() -> Dictionary:
 	if native_roster.has("value"):
 		return native_roster.value
 	var occ: Dictionary = {}
+	# A roster that holds no grid bodies (a crowd Site's team: its people stand in the native world) occupies no cell.
+	# The coordinator still asks it when a restored Site rebuilds its occupancy, and `cells[i]` was read out of bounds
+	# (found 2026-12-02: the settlement by the hour of a village that had been bound before, in a loaded world).
+	if cells.size() != combat_units.size(): return occ
 	for i in range(combat_units.size()):
 		# The original cell-owner map is the physical authority. An independent
 		# former member still blocks; KO/death release only after a safe endpoint.
