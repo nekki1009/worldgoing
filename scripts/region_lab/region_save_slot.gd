@@ -4462,7 +4462,9 @@ func prepare_npc_region_arrival(event: Dictionary) -> Dictionary:
 	# (TerrainLab._region_original_cold_pending retries it), not a failed bind. Found 2026-11-24: a 官方剿匪 expedition
 	# entering a lair Site unopened since the birth latched COMMITTED_UNBOUND as a step fault.
 	if not original.get("ok", false) and str(original.get("code", "")) == "PENDING" and original.get("cold_replay") is Dictionary: return original
-	if not original.get("ok", false) or not original.get("lab") is TerrainLab: return fail("COMMITTED_UNBOUND", "目的地原 owner 尚未完整 bind")
+	# The owner's own refusal goes with it (the bare code named nothing; found 2026-12-02: a band going home stood at its
+	# lair's gate for good).
+	if not original.get("ok", false) or not original.get("lab") is TerrainLab: return fail("COMMITTED_UNBOUND", "目的地原 owner 尚未完整 bind（%s：%s）" % [str(original.get("code", "")), str(original.get("message", "")).left(400)])
 	var lab: TerrainLab = original.lab
 	if str(lab.terrain.site.id) != identity: return fail("WRONG_SITE", "到站原 owner 不同")
 	var window := validate_settlement(lab.terrain.site, control.logical_game_seconds)

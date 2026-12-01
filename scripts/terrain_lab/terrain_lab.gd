@@ -13688,7 +13688,15 @@ func _region_cold_formal_admission() -> Dictionary:
 	var activation: Dictionary = mode.get("activation", {})
 	# A Site nobody ever opened has no mode yet: its long absence is settled all the same (2026-11-25).
 	var never_opened: bool = mode.is_empty() and bool(_region_cold_isolated.get("coarse", false))
-	if not never_opened and (str(mode.get("mode", "")) != "cold_exact" or str(mode.get("backend", "")) != region_backend_expected() \
+	# So is a Site that no owner holds in this process and whose record is a cold owner's: one opened in an earlier session
+	# of the game (a loaded slot keeps the records as history and empties every activation) or released when it stood
+	# idle. Its catch-up runs before its bind, as a never opened Site's does, so no activation of this generation can be
+	# there. (Found 2026-12-02: a band going home after seventeen days in a loaded world. Its lair's record refused the
+	# settlement, every step of the seventeen days was replayed exactly, one of them was refused
+	# REGION_OWNER_UNCLIPPED_ENDPOINT, and the catch-up began again, for good.) A Site an owner holds is asked as before.
+	var unheld: bool = not mode.is_empty() and bool(_region_cold_isolated.get("coarse", false)) and not slot._region_original_labs.has(site_id) \
+		and str(mode.get("mode", "")) == "cold_exact" and str(mode.get("consumer", "")) == "original_replay"
+	if not never_opened and not unheld and (str(mode.get("mode", "")) != "cold_exact" or str(mode.get("backend", "")) != region_backend_expected() \
 		or str(mode.get("consumer", "")) != "original_replay" or int(mode.get("generation", -1)) != int(_region_cold_formal.generation) \
 		or activation.get("complete") != true or activation.get("owners_restored") != true \
 		or str(activation.get("owner", "")) != site_id or int(activation.get("generation", -1)) != int(_region_cold_formal.generation)):

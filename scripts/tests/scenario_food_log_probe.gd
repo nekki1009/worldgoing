@@ -402,6 +402,16 @@ func _run() -> void:
 			resident.body["technology"] = packet
 			granted += 1
 		print("FOODLOG granted %s to %d housed residents" % [grant, granted])
+	# `--band-home`: for every band with people on this Site, what its going home meets (the real step is taken).
+	if "--band-home" in OS.get_cmdline_user_args():
+		var Attacked: Script = load("res://scripts/terrain_lab/site_bandit_attacked.gd")
+		var home_bands := {}
+		for home_team: Dictionary in lab.crowd_site.teams:
+			var home_band := int(home_team.get("faction", -1))
+			if bool(home_team.get("departed", false)) or home_bands.has(home_band) or not RegionFactionQuery.is_bandit(slot.control.faction_registry, home_band): continue
+			home_bands[home_band] = true
+			print("FOODLOG band home %d: combat_left %.1f raid_open %s away teams %s order %s battle open %s; go_home -> %s" % [home_band, float(lab.terrain.site.get("combat_left", 0.0)), str(Attacked.call("raid_open", controller, home_band)), str(Aftermath.away_teams(controller, home_band)), str(lab.crowd_site.formation_state(int(home_team.formation)).get("order")), str(lab.crowd_site.battle.open), JSON.stringify(Aftermath.go_home(controller, home_band)).left(1200)])
+		if days <= 0: return _end("FOODLOG_END band home", 0)
 	# `--snapshot-bench`: what a checkpoint capture of this Site costs (the reference index alone, then the whole capture).
 	if "--snapshot-bench" in OS.get_cmdline_user_args():
 		for bench: int in range(3):
@@ -435,6 +445,8 @@ func _run() -> void:
 		else:
 			still += 1
 			if beat and still % 100 == 0: print("FOODLOG still %d frames at %.3f game seconds (day %d), %d ms; message %s" % [still, clock, last_day - first_day, Time.get_ticks_msec(), str(controller.message.text).to_utf8_buffer().hex_encode() if controller.message != null else ""])
+			if beat and still % 100 == 0 and not str(lab._cold_replay_id).is_empty():
+				print("FOODLOG catching up %s to %.3f; slot generation %d; its mode %s" % [str(lab._cold_replay_id), float(lab._cold_replay_target), int(slot._marker.get("generation", -1)), JSON.stringify(slot.region_registry().modes.get(str(lab._cold_replay_id), {})).left(900)])
 			if still == 300 and paused:
 				var death: Dictionary = controller.family_continuity.death_tick()
 				if death.get("ok", false) and str(death.get("status", "")) == "DEAD":
