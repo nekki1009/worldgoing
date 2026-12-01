@@ -492,7 +492,9 @@ func _run() -> void:
 	# serialized); the KW21 layout is unchanged.
 	# 11/27 (快轉走路): World gained motion_passes / MAX_MOTION_PASSES and accumulate_slot_lag (step code only, nothing
 	# serialized); the KW21 layout is unchanged.
-	if not _require(FileAccess.get_sha256("res://native/crowd10k/src/crowd_core.hpp") == "680f73cf4408e85a2f36666ba95cf1f89e974252e6077afb2b0ab0deede9aad4", "fixed KW21 serializer crowd_core.hpp for typed byte comparison"): return
+	# 12/01 (疲勞 2B、走路路線): World gained fatigue_busy (what keeps a formation from resting) and standing_mask (a host query);
+	# step and query code only, nothing serialized; the KW21 layout is unchanged.
+	if not _require(FileAccess.get_sha256("res://native/crowd10k/src/crowd_core.hpp") == "33d61c693cfc12a68c3f1c27804f7300b11239380604610cca83b82278a2be24", "fixed KW21 serializer crowd_core.hpp for typed byte comparison"): return
 	root.gui_embed_subwindows = true
 	var initial := _initial()
 	if failed: return
