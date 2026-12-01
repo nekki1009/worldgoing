@@ -1,6 +1,6 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-01 17:55（台北）
+更新：2026-12-01 20:30（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
 ## 2026-12-01 10:00 – 13:50（台北）城鎮餓死的三層原因；Nekki「1B 2B 3A」（a8e2791、80eb684、aaa27a6、e5a6f17、2af9f29，12/01 14:10 推送）
@@ -15,6 +15,9 @@ CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/
 - Nekki 13:56「也留，可push」：聚落的纖維田每批 5→4＋1 種子、飼料田 10→9＋1 種子（2af9f29，SiteRuntime.FIELD_SEED_FROM；種子相關測試 10/10）。a11f918..2af9f29 推送到 PR #3（claude/project-thread-r6d8n4）。先前起跑的 FULL_FH 停掉，改在最終版重跑。
 - FULL_FI（307 項，14:07–16:41）：平行 303 過，單獨重跑再過 2（路線等價是負載偶發；存檔格式守門測試更新 crowd_core.hpp 雜湊鎖定後通過），剩 2 項是測試要跟著 2B 更新，705a4bd 處理：CA-01 換新對照 output/ca01_reference_20261201（用不含 render_set_activity 綁定的對照版 DLL 重做，evidence/CA01_BASELINE_1201；之後的全套清單 --ca01-reference 要指到新對照）；P4 冷站研究的弩砲工時檢查補乘工藝熟練度（進度乘熟練度、研究帳不乘；2B 讓建造跨過每日技能結算，10799.92 秒 × 1.00001）。705a4bd 未推送。
 - b395ee09 走不到的工作點只搜尋一次：path_between 的 exhausted 紀錄＋TerrainData.flood_reached，choose_task 的各次 _reachable_work 共用。等價測試兩支通過；600×600 地圖 30 個走不到的工作點 9,041 → 306 毫秒；相關測試 16/16。未推送。
+- FULL_FJ（307 項，17:51–20:09，HEAD 5245d00）：平行 307 過、0 失敗（--ca01-reference 已指到 output/ca01_reference_20261201）。
+- 00d13535 山賊斷糧通知：玩家當頭目時不在山寨也收得到；通知改在當日結算完成後才寫（寫入被拒、一小時後重試時不重複）。山賊相關測試 31/31。未推送。
+- 未推送清單（PR #3 目前到 9f803ea）：705a4bd、b395ee0、5245d00、00d13535 與本筆看板；等 Nekki 說推送。
 - 待辦：劇本駐軍出生位置避開門口（溪前鎮 12 人隊伍站在 9 號屋門口；走路修正後已不致命）；被山賊盯上的村子 15 天死 5 人（劫掠強度，未動）。
 ## 2026-11-29 19:15 – 12-01 05:35（台北）長跑驗證：四個世界停住／步驟錯誤（本機 b68c9c8、bf81b98，未推送）
 - 推送後換 Site 長跑：第 8 位隊長 10 天、第 4 位首長 10 天通過；第 6 位村長（1173:13253）15 天幾乎每次都在第 3–9 天失敗。把腳本換回 a2ea60e 對照，3 次都在第 4 天同樣失敗 → 原本就有，不是 11/29 加速造成（全套回歸只跑這個村 3 天）。11/29 21:55 用量上限中斷 28 小時，當時工作目錄停在 a2ea60e 腳本，12/01 02:05 已原樣還原。
