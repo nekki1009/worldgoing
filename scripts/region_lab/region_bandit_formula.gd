@@ -486,6 +486,7 @@ static func day(controller: Variant) -> Dictionary:
 	# (somebody may be looking at its hoard) and every COMMIT_DAYS days for the others (a write is a save).
 	var meals: Array = []
 	var meals_due := false
+	var news: Array[String] = []
 	var here := str(controller.lab.terrain.site.get("id", ""))
 	for key: Variant in keys:
 		var entry: Dictionary = registry.entries[key]
@@ -501,9 +502,11 @@ static func day(controller: Variant) -> Dictionary:
 		meals.append({"band": band, "hoard": meal.hoard, "hunger": int(meal.hunger), "day": today, "lost": int(meal.lost)})
 		var open := is_open(slot, str(table.lair.site_id))
 		if not table.has("fed_day") or due >= BanditFood.COMMIT_DAYS or int(meal.lost) > 0 or (int(meal.hunger) > 0) != (before > 0) or open and due > 0 and (int(meal.eaten) > 0 or int(meal.hunger) != before): meals_due = true
-		if str(table.lair.site_id) == here and controller.lab.terrain.site.get("notices") is Array and due > 0:
-			if int(meal.lost) > 0: controller.lab.terrain.site.notices.append("%s 斷糧，有 %d 人撐不下去" % [str(RegionFactionQuery.display(registry, band).name), int(meal.lost)])
-			elif int(meal.hunger) > before: controller.lab.terrain.site.notices.append("%s 的囤糧不夠吃，已經餓了 %d 小時" % [str(RegionFactionQuery.display(registry, band).name), int(meal.hunger)])
+		# Told on the lair's own Site, and to the controlled person wherever he is when he is the band's chief; written
+		# once the day is settled (a refused write is tried again in an hour and must not repeat them).
+		if due > 0 and (str(table.lair.site_id) == here or not player_ref.is_empty() and RegionPeerage.same_ref(entry.get("leader_ref"), player_ref)):
+			if int(meal.lost) > 0: news.append("%s 斷糧，有 %d 人撐不下去" % [str(RegionFactionQuery.display(registry, band).name), int(meal.lost)])
+			elif int(meal.hunger) > before: news.append("%s 的囤糧不夠吃，已經餓了 %d 小時" % [str(RegionFactionQuery.display(registry, band).name), int(meal.hunger)])
 	var fed := registry
 	if not meals.is_empty():
 		var written: Dictionary = Bandit.fed_all(registry, meals, now)
@@ -553,6 +556,8 @@ static func day(controller: Variant) -> Dictionary:
 		var open: Dictionary = slot.get_meta(&"bandit_musters", {})
 		open[str(muster.lair)] = today
 		slot.set_meta(&"bandit_musters", open)
+	if controller.lab.terrain.site.get("notices") is Array:
+		for text: String in news: controller.lab.terrain.site.notices.append(text)
 	slot.set_meta(&"bandit_formula_day", today)
 	slot.set_meta(&"bandit_formula_last", result)
 	return result
