@@ -1,8 +1,19 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-01 07:50（台北）
+更新：2026-12-01 14:10（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
+## 2026-12-01 10:00 – 13:50（台北）城鎮餓死的三層原因；Nekki「1B 2B 3A」（a8e2791、80eb684、aaa27a6、e5a6f17、2af9f29，12/01 14:10 推送）
+- 起因：Nekki「村長可吃公糧，也幫我想一下其他身份的情況」。四種身份掛機 15 天：村長沒事；領主、隊長所在的城鎮（溪前鎮 37 人）公糧第 8–10 天歸零、第 12 天起全鎮挨餓；山寨頭目完全不會餓。整理成文件 https://claude.ai/artifact/6m8rghkAexRjdZyuXskTtR ，Nekki 11:31 回「1B 2B 3A」。
+- a8e2791 進屋的人不再佔格：原生 occupancy_mask 沒跳過 absent，而且每個人佔半徑 0.65 的方框（置中時 3×3 格）。居民進屋後仍封住自家門口周圍，先回家的把鄰居的門封死，每晚 4–7 人回不了家。DLL a0299fd0（舊 12e807f1 留存 evidence/HOMEMASK_native）。
+- 80eb684（1B）聚落的田留種：供養居民的聚落，自己的糧食田走一般耕作時每批 7 糧＋1 種子（SiteRuntime.settlement_field_output），不需要技術；公式補算（daily_production）與面板同一套。11/26 的 _choose_recipes 拿掉：它把田改成留種後，沒學過 F02 的居民不會做，整天站在田裡。
+- aaa27a6（2B）走路不擋疲勞恢復：原生 fatigue_busy（打鬥、瞄準、救人、俘虜、被擊退或擊倒、押送俘虜、攻城步進才擋；回家和走去車旁算走路）。同一筆含「從站著的人旁邊走過去」：原生 standing_mask、CrowdSite.stands_in_cell、SitePersonActions.walk_route（先找保守路線，找不到再走沒人站的格子）。DLL 741eb44a（舊 a0299fd0 留存 evidence/WALKREST_native）。
+- e5a6f17（3A）山賊吃山寨囤糧：RegionBanditFormula.day 每天替每個山寨（開啟與否都一樣）從囤糧扣每人一份（SiteBanditFood.eat），表內記 hunger（小時）與 fed_day；餓著的山賊不受十天休息限制；148 小時起每天折損三分之一（fallen）。第一版替山賊隊伍開糧食帳，世界第一幀就存檔並打亂兩支銷贓測試的站位，當天改掉。
+- 量測：同一城鎮掛機 12 天，隊長身份公糧 90→301、領主 90→227，種子穩定 23，每晚 17–19／19 人回家，疲勞白天 24 以下、夜裡歸零，無人挨餓。頭目身份 8 天：10 人 51 糧，第 7 天吃完，第 8 天餓 46 小時。
+- 測試：原生 57,348／27,302／157,389 項 0 失敗；門口 14/14、種子 10/10、山賊 32/32；新測試 site_settlement_field_seed_test、region_bandit_food_test；全套回歸 FULL_FH 307 項 13:41 起跑。
+- 工具：驗證器單次上限 3600 秒，城鎮長跑改 12 天；scenario_food_log_probe 增加 --work-dump（工作、疲勞池、夜裡誰在外面與被誰擋、周圍地圖）、--grant=<技術>、山寨囤糧與飢餓。
+- Nekki 13:56「也留，可push」：聚落的纖維田每批 5→4＋1 種子、飼料田 10→9＋1 種子（2af9f29，SiteRuntime.FIELD_SEED_FROM；種子相關測試 10/10）。a11f918..2af9f29 推送到 PR #3（claude/project-thread-r6d8n4）。先前起跑的 FULL_FH 停掉，改在最終版重跑。
+- 待辦：劇本駐軍出生位置避開門口（溪前鎮 12 人隊伍站在 9 號屋門口；走路修正後已不致命）；被山賊盯上的村子 15 天死 5 人（劫掠強度，未動）；走不到的工作點只搜尋一次（reach_flood，補丁已寫好未套用）。
 ## 2026-11-29 19:15 – 12-01 05:35（台北）長跑驗證：四個世界停住／步驟錯誤（本機 b68c9c8、bf81b98，未推送）
 - 推送後換 Site 長跑：第 8 位隊長 10 天、第 4 位首長 10 天通過；第 6 位村長（1173:13253）15 天幾乎每次都在第 3–9 天失敗。把腳本換回 a2ea60e 對照，3 次都在第 4 天同樣失敗 → 原本就有，不是 11/29 加速造成（全套回歸只跑這個村 3 天）。11/29 21:55 用量上限中斷 28 小時，當時工作目錄停在 a2ea60e 腳本，12/01 02:05 已原樣還原。
 - 修正 1：供養預算（_native_sustain_point_projection）遇到比帳本時鐘刻度還小的一段（2.6e-11 秒）當作不動，不再 INVALID_TIME。
