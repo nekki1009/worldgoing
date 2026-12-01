@@ -299,11 +299,21 @@ func _run() -> void:
 		print("REGION_BANDIT_FORMULA OPENED stock %s, file stock %s, owed %s" % [JSON.stringify(Aftermath.stock_of(site_now, owner)), JSON.stringify(stock_before), JSON.stringify(debts)])
 		var saved: Dictionary = controller._commit_diplomacy({"ok": true, "registry": slot.control.faction_registry}, "")
 		if not _ok(saved.ok and Formula.debts(slot, str(raid.target)).rows.is_empty(), "once it is published nothing is owed any more", [saved, Formula.debts(slot, str(raid.target))]): return
-	# 山賊吃飯 (3A): a day behind, every band eats a ration a head out of its hoard. The first band has no food left: it
-	# turns hungry, and that writes the day's meals of all of them at once.
+	# 山賊吃飯 (3A, and B: the land feeds six): a day behind, the people of every band beyond six eat a ration a head out
+	# of its hoard. The largest band has no food left: it turns hungry, and that writes the day's meals of all of them
+	# at once.
 	var meal_now := float(slot.control.logical_game_seconds)
 	var meal_day := int(meal_now / Bandit.DAY)
-	var hungry_band := int(lairs.keys()[0])
+	var hungry_band := -1
+	var most := 0
+	for band: int in lairs:
+		var sized: Dictionary = RegionFactionQuery.bandit_of(slot.control.faction_registry, band)
+		if sized.is_empty() or not sized.lair is Dictionary or str(slot.control.faction_registry.entries[str(band)].get("status", "")) != "active": continue
+		var size: int = Formula.eaters_at(slot, band, sized)
+		if size > most:
+			most = size
+			hungry_band = band
+	if not _ok(most > BanditFood.FORAGE_PEOPLE, "a band is larger than the land feeds (%d people in band %d)" % [most, hungry_band]): return
 	var owing: Dictionary = slot.control.faction_registry
 	for band: int in lairs:
 		if str(owing.entries[str(band)].get("status", "")) != "active": continue
@@ -330,16 +340,17 @@ func _run() -> void:
 		var band := int(meal.band)
 		if not food_before.has(band) or int(eaters[band]) < 0: continue
 		fed_bands += 1
-		var eaten := mini(int(food_before[band]), int(eaters[band]))
-		var hungry: bool = int(eaters[band]) > 0 and eaten < int(eaters[band])
+		var beyond := maxi(0, int(eaters[band]) - BanditFood.FORAGE_PEOPLE)
+		var eaten := mini(int(food_before[band]), beyond)
+		var hungry: bool = eaten < beyond
 		if not _ok(BanditFood.food(meal.hoard) == int(food_before[band]) - eaten and (int(meal.hunger) > 0) == hungry and int(meal.lost) == 0 and int(meal.day) == meal_day,
-			"band %d: %d people eat %d of %d rations" % [band, int(eaters[band]), eaten, int(food_before[band])], meal): return
+			"band %d: of %d people %d eat %d of %d rations" % [band, int(eaters[band]), beyond, eaten, int(food_before[band])], meal): return
 	if not _ok(fed_bands >= 2, "the bands had their meal", fed_result): return
-	if int(eaters.get(hungry_band, 0)) > 0:
-		var starving_table: Dictionary = RegionFactionQuery.bandit_of(slot.control.faction_registry, hungry_band)
-		if not _ok(int(starving_table.get("hunger", 0)) == 24 and int(starving_table.get("fed_day", -1)) == meal_day and Bandit.raid_rested(starving_table, meal_day), "the band without food is 24 hours hungry and does not rest", starving_table): return
-		for meal: Dictionary in fed_result.meals:
-			if not _ok(int(RegionFactionQuery.bandit_of(slot.control.faction_registry, int(meal.band)).get("fed_day", -1)) == meal_day, "band %d's meal is written with it" % int(meal.band)): return
+	var starving_table: Dictionary = RegionFactionQuery.bandit_of(slot.control.faction_registry, hungry_band)
+	var unfed_hours := roundi(24.0 * float(most - BanditFood.FORAGE_PEOPLE) / float(most))
+	if not _ok(int(starving_table.get("hunger", 0)) == unfed_hours and int(starving_table.get("fed_day", -1)) == meal_day and Bandit.raid_rested(starving_table, meal_day), "the band of %d without food is %d hours hungry and does not rest" % [most, unfed_hours], starving_table): return
+	for meal: Dictionary in fed_result.meals:
+		if not _ok(int(RegionFactionQuery.bandit_of(slot.control.faction_registry, int(meal.band)).get("fed_day", -1)) == meal_day, "band %d's meal is written with it" % int(meal.band)): return
 	if not _ok(RegionFactionQuery.validate(slot.control.faction_registry, float(slot.control.logical_game_seconds)).ok, "the registry with the meals is valid"): return
 	TerrainArmy.release_contact_source()
 	await process_frame

@@ -9,10 +9,16 @@ extends RefCounted
 ## people lost in a formula raid are (`fallen`, RegionBanditFormula.settle_fallen: soldiers first, the chief last).
 ## The band's table keeps `hunger` (hours, whole) and `fed_day` (the game day its food is settled through).
 ## A band's people have no supply ledger of their own: the hoard is their one store, at the lair and away.
+## 靠山吃山 (Nekki 2026-12-01 「AB都做」, B): the land around a lair feeds FORAGE_PEOPLE of its people every day (hunting
+## and gathering); only the people beyond them eat the hoard. A band no larger never goes hungry; a larger one that runs
+## out of food is hungry by the share of its people nothing feeds, and when it starves down to what the land feeds it
+## recovers. (Asked because eight of a scenario's fifteen bands, six to eight people, could never beat a village by the
+## 1.2 of a raid: with 3A alone they ate their hoard in a week and were all dead around day 15.)
 ## No class_name on purpose: callers preload it.
 const ResidentLife = preload("res://scripts/terrain_lab/site_resident_life.gd")
 
 const STARVE_HOURS := 148
+const FORAGE_PEOPLE := 6
 ## The meals of a lair nobody has opened are written to the registry at the latest every so many days (a write is a save).
 const COMMIT_DAYS := 5
 
@@ -36,20 +42,23 @@ static func take(hoard: Dictionary, count: int) -> Dictionary:
 	return taken
 
 ## `days` days of `eaters` people on `hoard`. Pure: {hoard (a copy after the meals), hunger (hours, at most
-## STARVE_HOURS), eaten, lost (people starved; those left go on eating)}.
+## STARVE_HOURS), eaten (rations out of the hoard), foraged (rations the land gave), lost (people starved; those left
+## go on eating)}.
 static func eat(hoard: Dictionary, hunger: int, eaters: int, days: int) -> Dictionary:
 	var left: Dictionary = hoard.duplicate()
-	var result := {"hoard": left, "hunger": clampi(hunger, 0, STARVE_HOURS), "eaten": 0, "lost": 0}
+	var result := {"hoard": left, "hunger": clampi(hunger, 0, STARVE_HOURS), "eaten": 0, "foraged": 0, "lost": 0}
 	var mouths := eaters
 	for _day: int in range(maxi(0, days)):
 		if mouths <= 0: break
+		var foraged := mini(mouths, FORAGE_PEOPLE)
+		result.foraged = int(result.foraged) + foraged
 		var eaten := 0
-		for n: Variant in take(left, mouths).values(): eaten += int(n)
+		for n: Variant in take(left, mouths - foraged).values(): eaten += int(n)
 		result.eaten = int(result.eaten) + eaten
-		if eaten >= mouths:
+		if foraged + eaten >= mouths:
 			result.hunger = maxi(0, int(result.hunger) - 12)
 			continue
-		result.hunger = mini(STARVE_HOURS, int(result.hunger) + roundi(24.0 * float(mouths - eaten) / float(mouths)))
+		result.hunger = mini(STARVE_HOURS, int(result.hunger) + roundi(24.0 * float(mouths - foraged - eaten) / float(mouths)))
 		if int(result.hunger) >= STARVE_HOURS:
 			var gone := mini(mouths, maxi(1, ceili(float(mouths) / 3.0)))
 			result.lost = int(result.lost) + gone

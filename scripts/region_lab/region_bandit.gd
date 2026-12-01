@@ -439,25 +439,31 @@ static func bandit_heat(registry: Dictionary, band: int) -> int:
 
 ## May the band raid this target: within REACH_SITES of the lair, at least 1.2 times as strong, not protected by a paid
 ## fee (a settlement) or a paid pass (a party), rested since its last raid and not at the same settlement again at once.
+## 餓了就硬搶 (Nekki 2026-12-01 「AB都做」, A): a hungry band goes for a settlement whatever its strength (a party on the
+## road still needs the 1.2); `pick_raid` gives it the weakest first.
 static func may_raid(registry: Dictionary, band: int, target: Dictionary, band_strength: float, day: int) -> bool:
 	var table: Dictionary = RegionFactionQuery.bandit_of(registry, band)
 	if table.is_empty() or not table.lair is Dictionary or not bool(table.raid_ai): return false
 	if site_distance(str(table.lair.site_id), str(target.get("site_id", ""))) > REACH_SITES: return false
-	if float(target.get("strength", 0.0)) <= 0.0 or band_strength < float(target.strength) * RAID_STRENGTH: return false
+	var desperate: bool = int(table.get("hunger", 0)) > 0 and str(target.get("kind", "")) == "settlement"
+	if float(target.get("strength", 0.0)) <= 0.0 or not desperate and band_strength < float(target.strength) * RAID_STRENGTH: return false
 	if str(target.get("kind", "")) == "settlement" and protected(registry, band, str(target.site_id), day): return false
 	if not raid_rested(table, day) or str(target.get("kind", "")) == "settlement" and raided_lately(table, str(target.site_id), day): return false
 	if str(target.get("kind", "")) == "party" and int(table.get("passes", {}).get(str(target.get("token", "")), -1)) >= day: return false
 	return true
 
-## The best raid target: the nearest, then the weakest against the band, then the lower id. {} when none qualifies.
+## The best raid target: the nearest, then the weakest against the band, then the lower id; for a hungry band (A) the
+## weakest, then the nearest, then the lower id. {} when none qualifies.
 ## A target: {kind "party"|"settlement", id, site_id, strength, token (party)}.
 static func pick_raid(registry: Dictionary, band: int, targets: Array, band_strength: float, day: int) -> Dictionary:
 	var lair: Variant = RegionFactionQuery.bandit_of(registry, band).get("lair")
+	var hungry: bool = int(RegionFactionQuery.bandit_of(registry, band).get("hunger", 0)) > 0
 	var best := {}
 	var best_key: Array = []
 	for target: Variant in targets:
 		if not target is Dictionary or not may_raid(registry, band, target, band_strength, day): continue
 		var key := [site_distance(str(lair.site_id), str(target.site_id)), float(target.strength) / band_strength, str(target.get("id", ""))]
+		if hungry: key = [float(target.strength) / band_strength, site_distance(str(lair.site_id), str(target.site_id)), str(target.get("id", ""))]
 		if best.is_empty() or key < best_key:
 			best = target
 			best_key = key

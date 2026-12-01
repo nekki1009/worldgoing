@@ -1,9 +1,12 @@
 extends SceneTree
-## 山賊吃飯 (Nekki 2026-12-01, decision 3A), rules only: a band eats its lair's hoard, a ration a head a day.
+## 山賊吃飯 (Nekki 2026-12-01, decision 3A; 「AB都做」 the same day), rules only: the land around a lair feeds six of
+## a band's people a day (B), the people beyond them eat its hoard, a ration a head a day.
 ## - SiteBanditFood.food / take: only food counts, grain first; what is not there is not taken;
-## - SiteBanditFood.eat (the day's meals of a lair, opened or not): full days leave no hunger, a part ration adds its
-##   share of 24 hours, a fed day takes 12 off; at 148 hours a third of the people, at least one, is lost each day there
-##   is still not enough, and those left go on eating; the given hoard is not changed;
+## - SiteBanditFood.eat (the day's meals of a lair, opened or not): a band of six or fewer never touches its hoard and is
+##   never hungry; full days leave no hunger, a day without enough adds the unfed people's share of 24 hours, a fed day
+##   takes 12 off; at 148 hours a third of the people, at least one, is lost each day there is still not enough, and
+##   those left go on eating (a band starved down to six recovers); the given hoard is not changed;
+## - a hungry band (A) may raid a settlement whatever its strength, the weakest first; a party still needs the 1.2;
 ## - RegionBandit.fed_all writes several bands' hoard, hunger, fed day and starved people in one candidate that
 ##   validates; no hunger and an empty hoard drop their keys; unknown and ended bands are passed over;
 ## - a hungry band does not rest between raids (raid_rested, may_raid);
@@ -45,23 +48,30 @@ func _run() -> void:
 	if not _ok(taken == {"grain": 5, "fish": 1} and hoard == {"fish": 1, "cloth": 9}, "grain first, then the rest; an emptied food leaves no key", [taken, hoard]): return
 	if not _ok(BanditFood.take(hoard, 5) == {"fish": 1} and hoard == {"cloth": 9} and BanditFood.take(hoard, 5).is_empty(), "what is not there is not taken", hoard): return
 
-	# A lair nobody has opened, by formula.
+	# A lair nobody has opened, by formula. The land feeds six; the two others of eight eat the hoard.
+	if not _ok(BanditFood.FORAGE_PEOPLE == 6, "the land feeds six people a day"): return
 	var given := {"grain": 20, "iron": 1}
 	var two: Dictionary = BanditFood.eat(given, 0, 8, 2)
-	if not _ok(two.hoard == {"grain": 4, "iron": 1} and int(two.hunger) == 0 and int(two.eaten) == 16 and int(two.lost) == 0 and given == {"grain": 20, "iron": 1}, "two full days of eight: 16 eaten, no hunger; the given hoard is not changed", two): return
-	var three: Dictionary = BanditFood.eat(given, 0, 8, 3)
-	if not _ok(three.hoard == {"iron": 1} and int(three.hunger) == 12 and int(three.eaten) == 20, "a half ration on the third day: 12 hours of hunger", three): return
-	var five: Dictionary = BanditFood.eat(given, 0, 8, 5)
-	if not _ok(int(five.hunger) == 60 and int(five.lost) == 0, "two days more without food: 60 hours", five): return
+	if not _ok(two.hoard == {"grain": 16, "iron": 1} and int(two.hunger) == 0 and int(two.eaten) == 4 and int(two.foraged) == 12 and int(two.lost) == 0 and given == {"grain": 20, "iron": 1}, "two days of eight: 4 out of the hoard, 12 from the land, no hunger; the given hoard is not changed", two): return
+	var small: Dictionary = BanditFood.eat(given, 0, 6, 30)
+	if not _ok(small.hoard == given and int(small.hunger) == 0 and int(small.eaten) == 0 and int(small.foraged) == 180 and int(small.lost) == 0, "a band of six lives off the land: thirty days, the hoard untouched", small): return
+	var empty_small: Dictionary = BanditFood.eat({}, 40, 5, 3)
+	if not _ok(int(empty_small.hunger) == 4 and int(empty_small.lost) == 0, "five people without a hoard are fed: an old hunger goes, 12 hours a day", empty_small): return
+	var short: Dictionary = BanditFood.eat({"grain": 5}, 0, 8, 3)
+	if not _ok(short.hoard.is_empty() and int(short.eaten) == 5 and int(short.hunger) == 3, "the third day one of eight goes without: 3 hours of hunger", short): return
+	var five: Dictionary = BanditFood.eat({}, 0, 8, 5)
+	if not _ok(int(five.hunger) == 30 and int(five.lost) == 0 and int(five.eaten) == 0, "five days without a hoard: two of eight unfed, 6 hours a day", five): return
 	var better: Dictionary = BanditFood.eat({"grain": 100}, 30, 8, 2)
-	if not _ok(int(better.hunger) == 6 and better.hoard == {"grain": 84}, "a fed day takes 12 hours off", better): return
-	var seven: Dictionary = BanditFood.eat({}, 0, 8, 7)
-	if not _ok(BanditFood.STARVE_HOURS == 148 and int(seven.hunger) == 148 and int(seven.lost) == 3, "the seventh day without food: 148 hours, and three of eight are lost", seven): return
-	if not _ok(int(BanditFood.eat({}, 0, 8, 6).hunger) == 144 and int(BanditFood.eat({}, 0, 8, 6).lost) == 0, "six days (144 hours) are not yet starvation"): return
-	var ten: Dictionary = BanditFood.eat({}, 0, 8, 10)
-	if not _ok(int(ten.lost) == 7 and int(ten.hunger) == 148, "three days more: 2, 1 and 1 follow; one is left", ten): return
-	var thinned: Dictionary = BanditFood.eat({"grain": 9}, 140, 8, 2)
-	if not _ok(int(thinned.lost) == 3 and int(thinned.eaten) == 9 and int(thinned.hunger) == 148 and thinned.hoard.is_empty(), "a fed day takes 12 off first (128), then one ration for eight: 148 hours and three lost", thinned): return
+	if not _ok(int(better.hunger) == 6 and better.hoard == {"grain": 96}, "a fed day takes 12 hours off", better): return
+	if not _ok(BanditFood.STARVE_HOURS == 148 and int(BanditFood.eat({}, 0, 8, 24).hunger) == 144 and int(BanditFood.eat({}, 0, 8, 24).lost) == 0, "twenty-four such days (144 hours) are not yet starvation"): return
+	var starved: Dictionary = BanditFood.eat({}, 0, 8, 25)
+	if not _ok(int(starved.hunger) == 148 and int(starved.lost) == 3, "the twenty-fifth: 148 hours, and three of eight are lost", starved): return
+	var after_loss: Dictionary = BanditFood.eat({}, 0, 8, 27)
+	if not _ok(int(after_loss.lost) == 3 and int(after_loss.hunger) == 124, "the five left live off the land: nobody else is lost and the hunger goes", after_loss): return
+	var ten: Dictionary = BanditFood.eat({}, 0, 10, 15)
+	if not _ok(int(ten.hunger) == 148 and int(ten.lost) == 4, "ten without a hoard: 10 hours a day, four lost on the fifteenth day, six left", ten): return
+	var thinned: Dictionary = BanditFood.eat({"grain": 3}, 146, 8, 2)
+	if not _ok(int(thinned.lost) == 0 and int(thinned.eaten) == 3 and int(thinned.hunger) == 137 and thinned.hoard.is_empty(), "a fed day takes 12 off first (134), then one ration for two: 3 hours more", thinned): return
 	var nobody: Dictionary = BanditFood.eat(given, 7, 0, 5)
 	var no_days: Dictionary = BanditFood.eat(given, 7, 8, 0)
 	if not _ok(nobody.hoard == given and int(nobody.hunger) == 7 and no_days.hoard == given and int(no_days.hunger) == 7, "nobody to feed, or no day owed, changes nothing"): return
@@ -98,6 +108,18 @@ func _run() -> void:
 	if not _ok(not Bandit.may_raid(raided, 2, village, 12.0, 8), "fed and just back from a raid: no raid"): return
 	raided.entries["2"].bandit["hunger"] = 30
 	if not _ok(Bandit.may_raid(raided, 2, village, 12.0, 8) and not Bandit.may_raid(raided, 2, same, 12.0, 8), "hungry: another settlement at once, the same one still not"): return
+	# 餓了就硬搶 (A): a hungry band goes for a settlement whatever its strength, the weakest first; a fed one needs the 1.2.
+	var strong := {"kind": "settlement", "id": "strong", "site_id": "atlas:10:11", "strength": 30.0}
+	var weaker := {"kind": "settlement", "id": "weaker", "site_id": "atlas:10:12", "strength": 9.0}
+	var road := {"kind": "party", "id": "road", "site_id": "atlas:10:10", "strength": 9.0, "token": "p"}
+	var easy := {"kind": "settlement", "id": "easy", "site_id": "atlas:10:12", "strength": 2.0}
+	var near := {"kind": "settlement", "id": "near", "site_id": "atlas:10:11", "strength": 4.0}
+	if not _ok(Bandit.may_raid(raided, 2, strong, 6.0, 8) and Bandit.may_raid(raided, 2, weaker, 6.0, 8) and not Bandit.may_raid(raided, 2, road, 6.0, 8), "hungry: a settlement far stronger is a target, a party of the same strength is not", raided.entries["2"].bandit): return
+	if not _ok(str(Bandit.pick_raid(raided, 2, [strong, weaker, road], 6.0, 8).get("id", "")) == "weaker", "hungry: the weakest settlement, though the stronger one is nearer"): return
+	if not _ok(str(Bandit.pick_raid(raided, 2, [near, easy], 12.0, 8).get("id", "")) == "easy", "hungry and strong enough for both: still the weakest first"): return
+	var calm := _registry()
+	if not _ok(not Bandit.may_raid(calm, 2, strong, 6.0, 8) and not Bandit.may_raid(calm, 2, weaker, 6.0, 8) and Bandit.may_raid(calm, 2, near, 6.0, 8), "fed: only a settlement it is 1.2 times as strong as"): return
+	if not _ok(str(Bandit.pick_raid(calm, 2, [near, easy], 12.0, 8).get("id", "")) == "near", "fed: the nearest first, as before"): return
 
 	# The registry's own rules for the two fields.
 	for wrong: Array in [["hunger", 0], ["hunger", -3], ["hunger", 100001], ["hunger", "x"], ["hunger", 1.5], ["fed_day", -1], ["fed_day", "x"], ["fed_day", 0.5]]:

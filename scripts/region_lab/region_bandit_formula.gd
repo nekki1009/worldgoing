@@ -529,9 +529,12 @@ static func day(controller: Variant) -> Dictionary:
 	var result := {"day": today, "raids": [], "mustered": [], "meals": meals}
 	for move: Dictionary in moves:
 		var targets: Array = []
+		# A hungry band (A, 餓了就硬搶) goes where there is food; nothing else is worth its way.
+		var move_hungry: bool = int(RegionFactionQuery.bandit_of(candidate, int(move.band)).get("hunger", 0)) > 0
 		for target: Dictionary in move.targets:
 			var row := target.duplicate()
 			if not bool(row.open): row["stock"] = _left(candidate, str(row.site_id), row.stock, slot)
+			if move_hungry and not bool(row.open) and BanditFood.food(row.stock) <= 0: continue
 			if Aftermath.worth_taking(row.stock): targets.append(row) # nothing to carry off (seed and tools stay): not worth the way
 		var chosen := Bandit.pick_raid(candidate, int(move.band), targets, float(move.attackers), today)
 		if chosen.is_empty(): continue
