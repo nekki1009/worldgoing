@@ -301,7 +301,8 @@ func _run() -> void:
 		if not _ok(saved.ok and Formula.debts(slot, str(raid.target)).rows.is_empty(), "once it is published nothing is owed any more", [saved, Formula.debts(slot, str(raid.target))]): return
 	# 山賊吃飯 (3A, and B: the land feeds six): a day behind, the people of every band beyond six eat a ration a head out
 	# of its hoard. The largest band has no food left: it turns hungry, and that writes the day's meals of all of them
-	# at once.
+	# at once. The largest by the people of its lair's file: the people a band lost in the raids above are given back to
+	# it (they depend on the world's own rolls; in one run every band had lost a raid and the largest held five).
 	var meal_now := float(slot.control.logical_game_seconds)
 	var meal_day := int(meal_now / Bandit.DAY)
 	var hungry_band := -1
@@ -309,7 +310,9 @@ func _run() -> void:
 	for band: int in lairs:
 		var sized: Dictionary = RegionFactionQuery.bandit_of(slot.control.faction_registry, band)
 		if sized.is_empty() or not sized.lair is Dictionary or str(slot.control.faction_registry.entries[str(band)].get("status", "")) != "active": continue
-		var size: int = Formula.eaters_at(slot, band, sized)
+		var whole: Dictionary = sized.duplicate(true)
+		whole.erase("fallen")
+		var size: int = Formula.eaters_at(slot, band, whole)
 		if size > most:
 			most = size
 			hungry_band = band
@@ -320,6 +323,7 @@ func _run() -> void:
 		var back: Dictionary = Bandit._with_table(owing, band, func(table: Dictionary) -> void:
 			table["fed_day"] = meal_day - 1
 			table.erase("hunger")
+			if band == hungry_band: table.erase("fallen")
 			if band == hungry_band and table.get("hoard") is Dictionary:
 				for item: String in ["grain", "wild_food", "fish", "meat"]: table.hoard.erase(item)
 				if table.hoard.is_empty(): table.erase("hoard"), meal_now)
