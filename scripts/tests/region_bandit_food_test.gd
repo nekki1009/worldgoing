@@ -6,6 +6,8 @@ extends SceneTree
 ##   never hungry; full days leave no hunger, a day without enough adds the unfed people's share of 24 hours, a fed day
 ##   takes 12 off; at 148 hours a third of the people, at least one, is lost each day there is still not enough, and
 ##   those left go on eating (a band starved down to six recovers); the given hoard is not changed;
+## - (Y) the people away eat from the hoard too and are not fed by the land; a short hoard makes the band hungry by
+##   their share, being away alone never does, and nobody away starves to death;
 ## - a hungry band (A) may raid a settlement whatever its strength, the weakest first; a party still needs the 1.2;
 ## - RegionBandit.fed_all writes several bands' hoard, hunger, fed day and starved people in one candidate that
 ##   validates; no hunger and an empty hoard drop their keys; unknown and ended bands are passed over;
@@ -74,6 +76,16 @@ func _run() -> void:
 	if not _ok(int(ten.hunger) == 148 and int(ten.lost) == 4, "ten without a hoard: 10 hours a day, four lost on the fifteenth day, six left", ten): return
 	var thinned: Dictionary = BanditFood.eat({"grain": 3}, 146, 8, 2)
 	if not _ok(int(thinned.lost) == 0 and int(thinned.eaten) == 3 and int(thinned.hunger) == 137 and thinned.hoard.is_empty(), "a fed day takes 12 off first (134), then one ration for two: 3 hours more", thinned): return
+	# Y: the people away eat from the hoard, the land feeds only those at home.
+	var abroad: Dictionary = BanditFood.eat({"grain": 20}, 0, 4, 2, 3)
+	if not _ok(abroad.hoard == {"grain": 14} and int(abroad.eaten) == 6 and int(abroad.foraged) == 8 and int(abroad.hunger) == 0, "four at home live off the land, three away eat 6 of the hoard in two days", abroad): return
+	var none_home: Dictionary = BanditFood.eat({"grain": 2}, 0, 0, 1, 5)
+	if not _ok(none_home.hoard.is_empty() and int(none_home.foraged) == 0 and int(none_home.hunger) == 14, "five away and nobody home: 2 rations, three unfed, 14 hours", none_home): return
+	var short_away: Dictionary = BanditFood.eat({}, 0, 4, 1, 4)
+	if not _ok(int(short_away.hunger) == 12 and int(short_away.lost) == 0, "four home fed by the land, four away with no hoard: 12 hours", short_away): return
+	var all_away: Dictionary = BanditFood.eat({}, 0, 0, 20, 5)
+	if not _ok(int(all_away.hunger) == BanditFood.STARVE_HOURS and int(all_away.lost) == 0, "everyone away with no hoard: hungry to the limit, nobody dies away", all_away): return
+	if not _ok(BanditFood.eat({"grain": 50}, 0, 3, 5, 3).hunger == 0, "being away with a hoard that feeds them makes nobody hungry"): return
 	var nobody: Dictionary = BanditFood.eat(given, 7, 0, 5)
 	var no_days: Dictionary = BanditFood.eat(given, 7, 8, 0)
 	if not _ok(nobody.hoard == given and int(nobody.hunger) == 7 and no_days.hoard == given and int(no_days.hunger) == 7, "nobody to feed, or no day owed, changes nothing"): return

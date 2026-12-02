@@ -233,6 +233,46 @@ static func eaters_at(slot: Variant, band: int, table: Dictionary) -> int:
 	if not home.ok: return -1
 	return maxi(0, band_people(home.summary.people, band) - lost)
 
+## 山賊吃飯 Y (Nekki 2026-12-02 「依建議」): every band's able people away from its lair, {band: count}, counted once a day
+## for all bands: in the NPC parties on the road, in the crowds of the open Sites and in the saved files of the Sites
+## nobody has opened, each band's own lair excepted. They eat from the hoard as those at home do (SiteBanditFood.eat).
+static func away_by_band(slot: Variant, registry: Dictionary) -> Dictionary:
+	var lairs := {}
+	for key: Variant in registry.get("entries", {}):
+		var entry: Dictionary = registry.entries[key]
+		var table: Variant = entry.get("bandit")
+		if str(entry.get("kind", "")) == "bandit" and str(entry.get("status", "")) == "active" and table is Dictionary and table.get("lair") is Dictionary:
+			lairs[int(entry.faction_id)] = str(table.lair.site_id)
+	var away := {}
+	for band: int in lairs: away[band] = 0
+	if lairs.is_empty(): return away
+	# On the road (a party that entered a Site is counted there).
+	for token: Variant in slot.region_registry().get("parties", {}):
+		var read: Dictionary = slot._region_npc_party(str(token))
+		if not read.get("ok", false): continue
+		for army: Variant in read.party.get("content", {}).get("armies", []):
+			if not army is Dictionary or not lairs.has(int(army.get("faction_id", -1))): continue
+			for unit: Variant in army.get("units", []):
+				if unit is Dictionary and RegionTravelRules._able(unit): away[int(army.faction_id)] += 1
+	# On the Sites.
+	for key: Variant in slot._marker.get("sites", {}):
+		var id := site_id(slot, str(key))
+		if is_open(slot, id):
+			var lab: Variant = open_lab(slot, id)
+			if lab == null: continue
+			for team: Dictionary in lab.crowd_site.teams:
+				var band := int(team.get("faction", -1))
+				if bool(team.get("departed", false)) or not lairs.has(band) or str(lairs[band]) == id: continue
+				for person: Variant in team.get("person_ids", []):
+					var body: Dictionary = lab.crowd_site.combat_target(int(person))
+					if not body.is_empty() and float(body.get("hp", 0.0)) > 0.0: away[band] += 1
+			continue
+		var read := summary(slot, str(key))
+		if not read.ok: continue
+		for band: int in lairs:
+			if str(lairs[band]) != id: away[band] += band_people(read.summary.people, band)
+	return away
+
 static func attack(people: Dictionary, band: int) -> int:
 	return int(people.get(str(band), {}).get("armed", 0))
 
@@ -486,6 +526,7 @@ static func day(controller: Variant) -> Dictionary:
 	# (somebody may be looking at its hoard) and every COMMIT_DAYS days for the others (a write is a save).
 	var meals: Array = []
 	var meals_due := false
+	var away := away_by_band(slot, registry) # Y: the people away eat from the hoard too
 	var news: Array[String] = []
 	var here := str(controller.lab.terrain.site.get("id", ""))
 	for key: Variant in keys:
@@ -498,7 +539,7 @@ static func day(controller: Variant) -> Dictionary:
 		if eaters < 0: continue
 		var due := today - int(table.get("fed_day", today))
 		var before := int(table.get("hunger", 0))
-		var meal: Dictionary = BanditFood.eat(table.get("hoard", {}), before, eaters, due)
+		var meal: Dictionary = BanditFood.eat(table.get("hoard", {}), before, eaters, due, int(away.get(band, 0)))
 		meals.append({"band": band, "hoard": meal.hoard, "hunger": int(meal.hunger), "day": today, "lost": int(meal.lost)})
 		var open := is_open(slot, str(table.lair.site_id))
 		if not table.has("fed_day") or due >= BanditFood.COMMIT_DAYS or int(meal.lost) > 0 or (int(meal.hunger) > 0) != (before > 0) or open and due > 0 and (int(meal.eaten) > 0 or int(meal.hunger) != before): meals_due = true

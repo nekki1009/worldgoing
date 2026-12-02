@@ -15,6 +15,7 @@ const Bandit = preload("res://scripts/region_lab/region_bandit.gd")
 const Attacked = preload("res://scripts/terrain_lab/site_bandit_attacked.gd")
 const Settlement = preload("res://scripts/terrain_lab/site_settlement.gd")
 const Aftermath = preload("res://scripts/terrain_lab/site_bandit_aftermath.gd")
+const BanditFormula = preload("res://scripts/region_lab/region_bandit_formula.gd")
 
 var checks := 0
 var _finished := false
@@ -148,6 +149,15 @@ func _run() -> void:
 		for _frame: int in range(60): await process_frame
 	if not _ok(dispatched.get("ok", false), "the raid of five leaves for %s" % target, dispatched): return
 	Attacked.note_raid(controller, band, target, int(float(slot.control.logical_game_seconds) / Bandit.DAY))
+	# 山賊吃飯 Y: the band's people away from its lair, counted for its meals: the five on the road and the band's people
+	# still standing here.
+	var band_here := 0
+	for team: Dictionary in lab.crowd_site.teams:
+		if bool(team.get("departed", false)) or int(team.get("faction", -1)) != band: continue
+		for member: Variant in team.get("person_ids", []):
+			if float(lab.crowd_site.combat_target(int(member)).get("hp", 0.0)) > 0.0: band_here += 1
+	var away_now: Dictionary = BanditFormula.away_by_band(slot, slot.control.faction_registry)
+	if not _ok(int(away_now.get(band, -1)) == band_here + 5, "the band's people away are counted for its meals: %d here and 5 on the road" % band_here, away_now): return
 	var hoard_before := int(RegionFactionQuery.bandit_of(slot.control.faction_registry, band).get("hoard", {}).get("grain", 0))
 
 	lab.simulation_speed = 4.0

@@ -41,25 +41,31 @@ static func take(hoard: Dictionary, count: int) -> Dictionary:
 		need -= n
 	return taken
 
-## `days` days of `eaters` people on `hoard`. Pure: {hoard (a copy after the meals), hunger (hours, at most
-## STARVE_HOURS), eaten (rations out of the hoard), foraged (rations the land gave), lost (people starved; those left
-## go on eating)}.
-static func eat(hoard: Dictionary, hunger: int, eaters: int, days: int) -> Dictionary:
+## `days` days of `eaters` people at the lair and `away` people of the band away from it on `hoard`. Pure: {hoard (a
+## copy after the meals), hunger (hours, at most STARVE_HOURS), eaten (rations out of the hoard), foraged (rations the
+## land gave), lost (people starved at the lair; those left go on eating)}.
+## 山賊吃飯 Y (Nekki 2026-12-02 「依建議」): the people away carry no food; the meals they miss on the way they eat out of
+## the hoard when they are back. Accounted day by day, as if they ate at home (the account is the same): the land does
+## not feed them, a short hoard makes the band hungry by their share too, and being away alone never does. Only people
+## at the lair starve to death (they are the ones in the lair's file).
+static func eat(hoard: Dictionary, hunger: int, eaters: int, days: int, away: int = 0) -> Dictionary:
 	var left: Dictionary = hoard.duplicate()
 	var result := {"hoard": left, "hunger": clampi(hunger, 0, STARVE_HOURS), "eaten": 0, "foraged": 0, "lost": 0}
 	var mouths := eaters
+	var abroad := maxi(0, away)
 	for _day: int in range(maxi(0, days)):
-		if mouths <= 0: break
+		if mouths + abroad <= 0: break
 		var foraged := mini(mouths, FORAGE_PEOPLE)
 		result.foraged = int(result.foraged) + foraged
+		var need := mouths - foraged + abroad
 		var eaten := 0
-		for n: Variant in take(left, mouths - foraged).values(): eaten += int(n)
+		for n: Variant in take(left, need).values(): eaten += int(n)
 		result.eaten = int(result.eaten) + eaten
-		if foraged + eaten >= mouths:
+		if eaten >= need:
 			result.hunger = maxi(0, int(result.hunger) - 12)
 			continue
-		result.hunger = mini(STARVE_HOURS, int(result.hunger) + roundi(24.0 * float(mouths - foraged - eaten) / float(mouths)))
-		if int(result.hunger) >= STARVE_HOURS:
+		result.hunger = mini(STARVE_HOURS, int(result.hunger) + roundi(24.0 * float(need - eaten) / float(mouths + abroad)))
+		if int(result.hunger) >= STARVE_HOURS and mouths > 0:
 			var gone := mini(mouths, maxi(1, ceili(float(mouths) / 3.0)))
 			result.lost = int(result.lost) + gone
 			mouths -= gone

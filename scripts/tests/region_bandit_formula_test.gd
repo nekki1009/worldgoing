@@ -332,11 +332,14 @@ func _run() -> void:
 	if not _ok(meal_day >= 1 and controller._commit_diplomacy({"ok": true, "registry": owing}, "").ok, "the registry with the meals owed is saved"): return
 	var food_before := {}
 	var eaters := {}
+	var abroad := {}
+	var away_map: Dictionary = Formula.away_by_band(slot, slot.control.faction_registry) # Y
 	for band: int in lairs:
 		var owing_table: Dictionary = RegionFactionQuery.bandit_of(slot.control.faction_registry, band)
 		if owing_table.is_empty() or not owing_table.lair is Dictionary: continue
 		food_before[band] = BanditFood.food(owing_table.get("hoard", {}))
 		eaters[band] = Formula.eaters_at(slot, band, owing_table)
+		abroad[band] = int(away_map.get(band, 0))
 	slot.remove_meta(&"bandit_formula_day")
 	var fed_result: Dictionary = Formula.day(controller)
 	var fed_bands := 0
@@ -344,14 +347,14 @@ func _run() -> void:
 		var band := int(meal.band)
 		if not food_before.has(band) or int(eaters[band]) < 0: continue
 		fed_bands += 1
-		var beyond := maxi(0, int(eaters[band]) - BanditFood.FORAGE_PEOPLE)
+		var beyond := maxi(0, int(eaters[band]) - BanditFood.FORAGE_PEOPLE) + int(abroad[band])
 		var eaten := mini(int(food_before[band]), beyond)
 		var hungry: bool = eaten < beyond
 		if not _ok(BanditFood.food(meal.hoard) == int(food_before[band]) - eaten and (int(meal.hunger) > 0) == hungry and int(meal.lost) == 0 and int(meal.day) == meal_day,
 			"band %d: of %d people %d eat %d of %d rations" % [band, int(eaters[band]), beyond, eaten, int(food_before[band])], meal): return
 	if not _ok(fed_bands >= 2, "the bands had their meal", fed_result): return
 	var starving_table: Dictionary = RegionFactionQuery.bandit_of(slot.control.faction_registry, hungry_band)
-	var unfed_hours := roundi(24.0 * float(most - BanditFood.FORAGE_PEOPLE) / float(most))
+	var unfed_hours := roundi(24.0 * float(most - BanditFood.FORAGE_PEOPLE + int(abroad.get(hungry_band, 0))) / float(most + int(abroad.get(hungry_band, 0))))
 	if not _ok(int(starving_table.get("hunger", 0)) == unfed_hours and int(starving_table.get("fed_day", -1)) == meal_day and Bandit.raid_rested(starving_table, meal_day), "the band of %d without food is %d hours hungry and does not rest" % [most, unfed_hours], starving_table): return
 	for meal: Dictionary in fed_result.meals:
 		if not _ok(int(RegionFactionQuery.bandit_of(slot.control.faction_registry, int(meal.band)).get("fed_day", -1)) == meal_day, "band %d's meal is written with it" % int(meal.band)): return
