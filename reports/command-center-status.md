@@ -3,6 +3,13 @@
 更新：2026-12-02 12:55（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
+## 2026-12-03 02:25 – 03:00（台北）長跑世界的卡頓剖析（只量測，沒改遊戲碼）
+- 新工具：scenario_food_log_probe `--hang-trace-slow=<毫秒>`（tests/hang_trace.gd）：每個超過門檻的幀印出它自己最常出現的函式（HANGSLOW）；搭配 `--stack-of=` 看呼叫者。
+- 從第 30 天的存檔接著跑：卡頓的幀都是存檔。每個 NPC 隊伍出發或到達各存兩次（先存所在 Site 的檢查點，再存出發／到達），每次發布綁定候選都會重建群眾載入（prepare_load）。
+- 最大的一塊：每次群眾載入都重新認可外觀（admit_crowd_appearances），每次都把兩個角色包（男 264 MB、女 268 MB）各算一次 MD5（群眾指紋 0.4 秒），平民圖集指紋又算一次（0.8 秒），再檢查平民頁面像素，一次約 1.5 秒；無頭模式一個載入做兩次。實測腳本量到 1.48–1.77 秒／次。
+- 要省這段，乾淨的做法是在指紋程式裡依「路徑＋大小＋修改時間」快取 MD5，但那幾個檔本身就在士兵／平民圖集的指紋清單裡，一改就要全部重烘圖集；另一種是在 crowd_site 跳過重複的認可，但會削弱「每個載入邊界都重新核對來源」的設計。已在串裡問 Nekki。
+- 其他熱點（量到、沒動）：檢查點雜湊（_plain_hash、_hash_canonical）、勢力快取比對（_faction_cache_context）、讀寫存檔文件；無頭模式下換日時還在重建按鈕（site_controller._button／_options）。
+
 ## 2026-12-02 20:20 – 12-03 02:25（台北）全套回歸 312/312 兩次；山寨首次出手錯開（Nekki「A」，079c1c87；12/03 02:18 推送）
 - FULL_FQ 312 項（20:25–22:22，HEAD e30c538a，含新的 site_field_captain_test）：平行 312 項全過。
 - 21:51 Nekki「A」→ 079c1c87：沒有劫掠紀錄的山寨當作剛搶過，第一次出手在第 3＋（編號除以 10 的餘數）天，即第 3–12 天，固定不靠亂數；之後照舊每 10 天；餓的山寨不受限。RegionBandit.hold_first_raids（預設開）讓從第 1 天開始測劫掠機制的測試關掉；公式劫掠測試另外檢查首次出手日、餓的不受限、搶過之後只看 10 天。

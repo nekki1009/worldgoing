@@ -12,6 +12,9 @@ static var names := PackedStringArray([""])
 static var stack_of := {}
 static var _stop := false
 static var _thread: Thread
+## The probe's `--hang-trace-slow=<ms>` (0 = off): every frame longer than this prints its own most-seen functions
+## (HANGSLOW), as the ten-second report does for a standstill (2026-12-03: the day-turn frames of a long run).
+static var slow_ms := 0
 
 static func _collect(folder: String, found: Array[String]) -> void:
 	var dir := DirAccess.open(folder)
@@ -92,11 +95,31 @@ static func _watch() -> void:
 	var since := Time.get_ticks_msec()
 	var samples := 0
 	var told := 0
+	var frame_counts := {}
+	var frame_seen := frame
+	var frame_since := Time.get_ticks_msec()
+	var slow_told := 0
 	while not _stop:
 		OS.delay_usec(300)
 		var now_at := at
 		counts[now_at] = int(counts.get(now_at, 0)) + 1
 		samples += 1
+		if slow_ms > 0:
+			frame_counts[now_at] = int(frame_counts.get(now_at, 0)) + 1
+			if frame != frame_seen:
+				var took := Time.get_ticks_msec() - frame_since
+				if took >= slow_ms and slow_told < 200:
+					slow_told += 1
+					var slow_rows: Array = frame_counts.keys()
+					slow_rows.sort_custom(func(a: int, b: int) -> bool: return int(frame_counts[a]) > int(frame_counts[b]))
+					var slow_top: Array[String] = []
+					var total := 0
+					for id: int in slow_rows: total += int(frame_counts[id])
+					for id: int in slow_rows.slice(0, 25): slow_top.append("%s %d" % [names[id] if id < names.size() else str(id), int(frame_counts[id])])
+					print("HANGSLOW frame %d took %d ms, %d samples: %s" % [frame_seen, took, total, "; ".join(slow_top)])
+				frame_seen = frame
+				frame_since = Time.get_ticks_msec()
+				frame_counts.clear()
 		if now_at != last_at:
 			last_at = now_at
 			changes.append(now_at)
