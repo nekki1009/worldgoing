@@ -51,26 +51,33 @@ static func watch(controller: Variant, saver: Variant) -> Array:
 		var row := {"band": int(band), "orders": [], "plundered": {}}
 		var defenders: Array[Dictionary] = []
 		var raiders: Array[Dictionary] = []
+		# 躲起來就被搬 (Nekki 2026-12-02, A): a defender inside his house (native absent at home, on the alarm) counts as
+		# standing for the half-down rule, but cannot be fought: `in_open` are the ones who can.
+		var in_open := 0
 		for team: Dictionary in lab.crowd_site.teams:
 			if bool(team.get("departed", false)): continue
 			for person: Variant in team.get("person_ids", []):
 				if not _able(lab, int(person)): continue
 				var body: Dictionary = lab.crowd_site.combat_target(int(person))
 				if body.is_empty(): continue
-				if int(team.get("faction", -1)) == owner: defenders.append({"id": int(person), "cell": body.cell})
-				elif int(team.get("faction", -1)) == int(band): raiders.append({"team": int(team.team_id), "id": int(person), "cell": body.cell})
+				var indoors: bool = lab.crowd_site.is_at_home(int(person))
+				if int(team.get("faction", -1)) == owner:
+					defenders.append({"id": int(person), "cell": body.cell, "indoors": indoors})
+					if not indoors: in_open += 1
+				elif int(team.get("faction", -1)) == int(band) and not indoors: raiders.append({"team": int(team.team_id), "id": int(person), "cell": body.cell})
 		if not raid.has("raiders"):
 			if raiders.is_empty(): continue # not here yet
 			raid["raiders"] = raiders.size() # who came, whom they met, and where they came in (the way back)
 			raid["defenders"] = defenders.size()
 			raid["from"] = raiders[0].cell
-		if defenders.size() * 2 <= int(raid.defenders) and not raiders.is_empty():
+		# Half of the defenders down, or (A) nobody left in the open to fight: the band carries off the stock.
+		if (defenders.size() * 2 <= int(raid.defenders) or in_open == 0) and not raiders.is_empty():
 			var verdict: Dictionary = Aftermath.judge(controller, {int(band): raiders.size(), owner: 0})
 			if not verdict.is_empty():
 				var saved: Dictionary = Aftermath.apply(controller, verdict, saver)
 				if saved.get("ok", false): row.plundered = saved.taken
 				else: continue # tried again at the next look
-			row["outcome"] = {"won": true, "raiders": raiders.size(), "of": int(raid.raiders), "defenders": defenders.size(), "against": int(raid.defenders)}
+			row["outcome"] = {"won": true, "raiders": raiders.size(), "of": int(raid.raiders), "defenders": defenders.size(), "against": int(raid.defenders), "sheltered": in_open == 0}
 		elif raiders.size() * 2 < int(raid.raiders):
 			row["outcome"] = {"won": false, "raiders": raiders.size(), "of": int(raid.raiders), "defenders": defenders.size(), "against": int(raid.defenders)}
 		if row.has("outcome"):
@@ -87,9 +94,11 @@ static func watch(controller: Variant, saver: Variant) -> Array:
 			var captain := int(controller.team_captain_of_team(int(team.team_id)))
 			var from: Dictionary = lab.crowd_site.combat_target(captain if captain > 0 else int(team.person_ids[0]))
 			if from.is_empty(): continue
-			var best: Dictionary = defenders[0]
+			var best: Dictionary = {}
 			for defender: Dictionary in defenders:
-				if Vector2(defender.cell - from.cell).length_squared() < Vector2(best.cell - from.cell).length_squared(): best = defender
+				if bool(defender.indoors): continue
+				if best.is_empty() or Vector2(defender.cell - from.cell).length_squared() < Vector2(best.cell - from.cell).length_squared(): best = defender
+			if best.is_empty(): continue
 			var done: Dictionary = lab.crowd_site.issue_order(int(team.team_id), TerrainArmy.CombatOrder.ATTACK, best.cell, int(best.id), "bandit_raid")
 			if done.ok: row.orders.append({"team": int(team.team_id), "target": int(best.id)})
 		if not row.orders.is_empty():

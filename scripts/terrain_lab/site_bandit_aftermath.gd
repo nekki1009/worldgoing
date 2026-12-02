@@ -97,8 +97,17 @@ static func apply(controller: Variant, verdict: Dictionary, saver: Variant = nul
 	var slot: Variant = controller.region_slot
 	var band := int(verdict.band)
 	var taken: Dictionary = verdict.taken
-	if taken.is_empty(): return {"ok": true, "band": band, "taken": {}}
 	var site: Dictionary = lab.terrain.site
+	# 躲起來就被搬 (Nekki 2026-12-02, A): a settlement the band won is noted as raided even when there was nothing to
+	# carry off, so the band does not come back for RAID_AGAIN_DAYS (before, an empty win left no note and the band
+	# could muster against the same village the next day).
+	if taken.is_empty():
+		var noted := Bandit._with_table(slot.control.faction_registry, band, func(table: Dictionary) -> void:
+			Bandit.note_raided(table, str(site.get("id", "")), Attacked.today_of(controller), {}, ""), float(slot.control.logical_game_seconds))
+		if not noted.ok: return noted
+		var noted_saved: Dictionary = (saver if saver != null else controller)._commit_diplomacy(noted, "")
+		if not noted_saved.ok: return noted_saved
+		return {"ok": true, "band": band, "taken": {}}
 	var owner := int(verdict.get("owner", -1))
 	var available := stock_of(site, owner)
 	for item: String in taken:
