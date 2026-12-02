@@ -558,7 +558,7 @@ static func day(controller: Variant) -> Dictionary:
 		if str(entry.get("status", "")) != "active" or not RegionFactionQuery.is_bandit(fed, band): continue
 		if not player_ref.is_empty() and RegionPeerage.same_ref(entry.get("leader_ref"), player_ref): continue
 		var table: Dictionary = RegionFactionQuery.bandit_of(fed, band)
-		if not table.lair is Dictionary or not bool(table.raid_ai) or int(table.heat) >= Bandit.HEAT_MOVE or not Bandit.raid_rested(table, today): continue
+		if not table.lair is Dictionary or not bool(table.raid_ai) or int(table.heat) >= Bandit.HEAT_MOVE or not Bandit.raid_rested(table, today, band): continue
 		var lair := str(table.lair.site_id)
 		if is_open(slot, lair): continue
 		var home := summary(slot, site_key(lair))

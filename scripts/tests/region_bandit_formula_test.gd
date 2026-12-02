@@ -1,10 +1,11 @@
 extends SceneTree
 ## 公式遠征 (Nekki 2026-11-25 B and A; region_bandit_formula.gd). A small generated scenario world (6 settlements, 3 bands,
 ## 1 town) opens on its empty start Site. Checks:
-## - pure: the outcome of a raid (square law, at least one on their feet, a lost raid takes nothing), the rest days, the
+## - pure: the outcome of a raid (square law, at least one on their feet, a lost raid takes nothing), the first raid day
+##   of a band with no raid on record (3 to 12 by its id, Nekki 2026-12-02 「A」; not for a hungry band), the rest days, the
 ##   same settlement not again within 30 days, the table rows (merged while in the same file, dropped when void);
 ## - the saved files, read raw, tell the owner, the people and the stock that are in them;
-## - no raid before day 1; on day 1 every band whose lair is closed raids the settlement it picks: heat +10, the loot joins
+## - (with the first-raid hold off) no raid before day 1; on day 1 every band whose lair is closed raids the settlement it picks: heat +10, the loot joins
 ##   the hoard and is owed by the Site, never more than its file holds; the day runs once; the registry is valid;
 ## - the same roll on the same day; the owed loot leaves an opened body exactly, with a notice;
 ## - a settlement that is open musters the lair instead: it is bound at the next hour and its band really leaves for it;
@@ -78,8 +79,16 @@ func _pure() -> bool:
 	var lucky: Dictionary = Formula.outcome(3, 3.0, 0.4)
 	if not _ok(lucky.won and int(lucky.standing) == 2, "an even win of three leaves two on their feet", lucky): return false
 	if not _ok(not Formula.outcome(0, 1.0, 0.0).won, "nobody wins nothing"): return false
+	# Nekki 2026-12-02 「A」: a band with no raid on record waits for its first raid day, 3 to 12 by its id.
+	var days := {}
+	for band: int in [101, 102, 111, 255, 256]: days[band] = Bandit.first_raid_day(band)
+	if not _ok(days.values().all(func(day: int) -> bool: return day >= 3 and day <= 12) and days[101] != days[102] and days[101] == days[111], "first raid days are 3 to 12 by the band's id: %s" % str(days)): return false
+	var fresh := {}
+	if not _ok(not Bandit.raid_rested(fresh, days[101] - 1, 101) and Bandit.raid_rested(fresh, days[101], 101) and Bandit.raid_rested(fresh, 0), "a band with no raid waits for its first raid day (unknown band: no hold)"): return false
+	if not _ok(Bandit.raid_rested({"hunger": 5}, 0, 101), "a hungry band is not held"): return false
 	var table := {"raided": {}}
 	Bandit.note_raided(table, "a:1:1", 5, {"grain": 10}, "generations/f1.json")
+	if not _ok(not Bandit.raid_rested(table, 14, 101) and Bandit.raid_rested(table, 15, 101), "once it has raided only the ten days count"): return false
 	if not _ok(not Bandit.raid_rested(table, 14) and Bandit.raid_rested(table, 15), "the band rests ten days after a raid"): return false
 	if not _ok(Bandit.raided_lately(table, "a:1:1", 34) and not Bandit.raided_lately(table, "a:1:1", 35) and not Bandit.raided_lately(table, "a:1:2", 6), "and not the same settlement again within 30"): return false
 	Bandit.note_raided(table, "a:1:1", 40, {"grain": 5, "wood": 2}, "generations/f1.json")
@@ -153,7 +162,9 @@ func _run() -> void:
 		checked += 1
 	if not _ok(checked == slot._marker.sites.size(), "every saved Site was compared"): return
 
-	# The band whose pick is bound (open) first, and what the others pick.
+	# The band whose pick is bound (open) first, and what the others pick. The mechanics from here on start on day 1: the
+	# first-raid hold (Nekki 2026-12-02 「A」, checked on its own above) is off.
+	Bandit.hold_first_raids = false
 	var picks := {}
 	for band: int in lairs:
 		var known: Array = Formula.known_settlements(slot, band, lairs[band])

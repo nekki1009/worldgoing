@@ -395,9 +395,23 @@ const FORM_WAIT_DAYS := 7
 const RAID_REST_DAYS := 10
 const RAID_AGAIN_DAYS := 30
 
-static func raid_rested(table: Dictionary, day: int) -> bool:
+## Nekki 2026-12-02 「A」: a world's bands do not all ride out on its first day (in a 30-day run seven strong bands each
+## raided on day 1, and the villages they marked were raided by night on days 2 and 3). A band with no raid on record
+## counts as just back from one: its first raid comes on first_raid_day, between FIRST_RAID_DAY and
+## FIRST_RAID_DAY + RAID_REST_DAYS - 1 (days counted from the world's birth), fixed by its id, no randomness; then
+## every RAID_REST_DAYS as before. A hungry band is not held (3A). A band formed later in the world has long passed it.
+const FIRST_RAID_DAY := 3
+## Tests of the raid mechanics on a world's first days turn the hold off (the hold itself is checked on its own).
+static var hold_first_raids := true
+
+static func first_raid_day(band: int) -> int:
+	return FIRST_RAID_DAY + posmod(band, RAID_REST_DAYS)
+
+## `band` (when known, >= 0) holds a band with no raid on record until its first_raid_day.
+static func raid_rested(table: Dictionary, day: int, band: int = -1) -> bool:
 	# 山賊吃飯 (Nekki 2026-12-01, 3A): a hungry band needs the next raid at once.
 	if int(table.get("hunger", 0)) > 0: return true
+	if band >= 0 and hold_first_raids and (table.get("raided", {}) as Dictionary).is_empty() and day < first_raid_day(band): return false
 	for row: Variant in table.get("raided", {}).values():
 		if day - int(row.day) < RAID_REST_DAYS: return false
 	return true
@@ -473,7 +487,7 @@ static func may_raid(registry: Dictionary, band: int, target: Dictionary, band_s
 	var desperate: bool = int(table.get("hunger", 0)) > 0 and str(target.get("kind", "")) == "settlement"
 	if float(target.get("strength", 0.0)) <= 0.0 or not desperate and band_strength < float(target.strength) * RAID_STRENGTH: return false
 	if str(target.get("kind", "")) == "settlement" and protected(registry, band, str(target.site_id), day): return false
-	if not raid_rested(table, day) or str(target.get("kind", "")) == "settlement" and raided_lately(table, str(target.site_id), day): return false
+	if not raid_rested(table, day, band) or str(target.get("kind", "")) == "settlement" and raided_lately(table, str(target.site_id), day): return false
 	if str(target.get("kind", "")) == "party" and int(table.get("passes", {}).get(str(target.get("token", "")), -1)) >= day: return false
 	return true
 

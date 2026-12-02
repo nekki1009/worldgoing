@@ -320,7 +320,7 @@ func _log(lab: TerrainLab, day: int) -> void:
 				if Bandit.protected(registry, why_band, str(why_target.site_id), day): why_marks += " protected"
 				if Bandit.raided_lately(why_table, str(why_target.site_id), day): why_marks += " raided-lately"
 				why_seen.append("%s strength %.1f%s" % [BanditFormula.site_key(str(why_target.site_id)), float(why_target.strength), why_marks if not why_marks.is_empty() else " OK"])
-			print("FOODLOG why day %d: band %s lair %s open %s raid_ai %s heat %d armed %d of %d near %d rested %s | %s" % [day, str(why_key), BanditFormula.site_key(why_lair), str(BanditFormula.is_open(why_slot, why_lair)), str(why_table.get("raid_ai", false)), int(why_table.get("heat", 0)), why_armed, why_size, BanditFormula.near_keys(why_slot, why_lair).size(), str(Bandit.raid_rested(why_table, day)), "; ".join(why_seen)])
+			print("FOODLOG why day %d: band %s lair %s open %s raid_ai %s heat %d armed %d of %d near %d rested %s | %s" % [day, str(why_key), BanditFormula.site_key(why_lair), str(BanditFormula.is_open(why_slot, why_lair)), str(why_table.get("raid_ai", false)), int(why_table.get("heat", 0)), why_armed, why_size, BanditFormula.near_keys(why_slot, why_lair).size(), str(Bandit.raid_rested(why_table, day, int(why_key))), "; ".join(why_seen)])
 
 func _run() -> void:
 	# `--patch=<res script>|<file>`: this process runs that script with the source of <file> (a candidate of a change;
