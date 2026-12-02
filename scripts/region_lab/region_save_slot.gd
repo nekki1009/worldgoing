@@ -975,7 +975,52 @@ func _publish(sites: Dictionary, clock: Dictionary, transfer_token: String = "",
 			manifested.committed = true
 			manifested.generation = 1
 			return manifested
+	_prune_commits(generation)
 	return {"ok": true, "generation": generation}
+
+## Nekki 2026-12-02 「A」: a slot keeps its newest KEPT_COMMITS commit files. Every commit was kept (about 3.6 MB each, a
+## few a game day: 659 MB after thirty days, about 8 GB a year), while a load reads only the newest. Also kept:
+## - generation 1 (the birth's own marker: a folder without its manifests is recovered from it);
+## - every generation that published the body a Site has now (`_marker.sites`, the generation prefix of its file): a
+##   Site's cold catch-up reads the region_gameplay of the commit that published its body (TerrainLab.
+##   _region_formal_duty_setup, region_commit_control). In a thirty-day world that is 3 generations (most Sites still
+##   have the birth's).
+## The transfer tokens of the commits deleted (a ship journey's, a ground crossing's) are written first to
+## pruned_tokens/<generation>.json, so the replay guards (_commit_tokens) still find them; when that write is refused
+## nothing is deleted. Best effort: a commit stands whether or not its pruning went through.
+const KEPT_COMMITS := 10
+
+func _prune_commits(generation: int) -> void:
+	if generation <= KEPT_COMMITS + 1: return
+	var commits_path := folder.path_join("commits")
+	var commits := DirAccess.open(commits_path)
+	if commits == null: return
+	var keep := {1: true}
+	for key: Variant in _marker.get("sites", {}):
+		var entry: Variant = _marker.sites[key]
+		var name := str(entry.get("path", "")).get_file() if entry is Dictionary else ""
+		var prefix := name.get_slice("_", 0)
+		if prefix.is_valid_int(): keep[int(prefix)] = true
+	var doomed: Array[String] = []
+	for name: String in commits.get_files():
+		if not name.ends_with(".json") or name.trim_suffix(".json").length() != 20 or not name.trim_suffix(".json").is_valid_int(): continue
+		var number := int(name.trim_suffix(".json"))
+		if number > generation - KEPT_COMMITS or keep.has(number): continue
+		doomed.append(name)
+	if doomed.is_empty(): return
+	doomed.sort()
+	var tokens: Array[String] = []
+	var already := _pruned_tokens() # a token several commits carried is written once
+	for name: String in doomed:
+		var token: Variant = _commit_file_token(commits_path.path_join(name))
+		if token == null: return # unreadable: leave every file as it is
+		if not str(token).is_empty() and not tokens.has(str(token)) and not already.has(str(token)): tokens.append(str(token))
+	if not tokens.is_empty():
+		var kept_tokens := _write_new_document(folder.path_join("pruned_tokens/%020d.json" % generation), {"version": 1, "tokens": tokens})
+		if not kept_tokens.ok: return
+	for name: String in doomed:
+		var path := commits_path.path_join(name)
+		if DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK: _commit_token_cache.erase(path)
 
 func advance_world_time(delta: float) -> float:
 	if not is_finite(delta) or delta < 0.0:
@@ -1349,21 +1394,37 @@ func _commit_tokens() -> Dictionary:
 	if commits == null: return tokens
 	for name: String in commits.get_files():
 		if not name.ends_with(".json") or not name.trim_suffix(".json").is_valid_int(): continue
-		var path := commits_path.path_join(name)
-		var file := FileAccess.open(path, FileAccess.READ)
-		if file == null: continue
-		var stamp := [file.get_length(), FileAccess.get_modified_time(path)]
-		file.close()
-		var known: Variant = _commit_token_cache.get(path)
-		if known is Array and known.size() == 3 and known[0] == stamp[0] and known[1] == stamp[1]:
-			tokens[str(known[2])] = true
-			continue
-		var document := _read_document(path, COMMIT_DOCUMENT_BYTES)
-		if not document.ok: continue
-		var token := str(document.payload.get("transfer_token", ""))
-		_commit_token_cache[path] = [stamp[0], stamp[1], token]
-		tokens[token] = true
+		var token: Variant = _commit_file_token(commits_path.path_join(name))
+		if token != null: tokens[str(token)] = true
+	tokens.merge(_pruned_tokens()) # the tokens of commits deleted by _prune_commits
 	return tokens
+
+## The transfer tokens written for deleted commits (pruned_tokens/*.json): {token: true}.
+func _pruned_tokens() -> Dictionary:
+	var tokens := {}
+	var pruned_path := folder.path_join("pruned_tokens")
+	if not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(pruned_path)): return tokens
+	for name: String in DirAccess.get_files_at(pruned_path):
+		if not name.ends_with(".json"): continue
+		var document := _read_document(pruned_path.path_join(name), COMMIT_DOCUMENT_BYTES)
+		if not document.ok or not document.payload.get("tokens") is Array: continue
+		for token: Variant in document.payload.tokens: tokens[str(token)] = true
+	return tokens
+
+## The transfer token of one commit file ("" for none), read once and kept by path, length and modified time; null when
+## the file cannot be read.
+func _commit_file_token(path: String) -> Variant:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null: return null
+	var stamp := [file.get_length(), FileAccess.get_modified_time(path)]
+	file.close()
+	var known: Variant = _commit_token_cache.get(path)
+	if known is Array and known.size() == 3 and known[0] == stamp[0] and known[1] == stamp[1]: return str(known[2])
+	var document := _read_document(path, COMMIT_DOCUMENT_BYTES)
+	if not document.ok: return null
+	var token := str(document.payload.get("transfer_token", ""))
+	_commit_token_cache[path] = [stamp[0], stamp[1], token]
+	return token
 
 ## 時間與氣候 TC11 (day-weather-season plan §4.7, D8 A): with the world's climate on, no ship puts out from a Site whose
 ## weather slot is a storm. {} when ships may leave, else the refusal.
