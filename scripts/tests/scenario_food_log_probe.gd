@@ -428,6 +428,37 @@ func _run() -> void:
 		for bench_key: Variant in slot.control.faction_registry.entries: heats_after.append(int(RegionFactionQuery.bandit_of(slot.control.faction_registry, int(bench_key)).get("heat", -1)))
 		print("FOODLOG cool bench day %d: %d ms, %d registry revisions; heat %s -> %s; actions %d" % [bench_day, Time.get_ticks_msec() - cool_began, int(slot.control.faction_registry.revision) - revision_before, str(heats_before), str(heats_after), cool_ran.get("actions", []).size()])
 		if days <= 0: return _end("FOODLOG_END cool bench", 0)
+	# `--commit-bench`: twelve registry commits of an unchanged registry with a new revision (each is a save).
+	if "--commit-bench" in OS.get_cmdline_user_args():
+		var bench_times: Array[int] = []
+		for bench_round: int in range(12):
+			var bench_candidate: Dictionary = slot.control.faction_registry.duplicate(true)
+			bench_candidate.revision = int(bench_candidate.revision) + 1
+			var commit_began := Time.get_ticks_msec()
+			var bench_saved: Dictionary = controller._commit_diplomacy({"ok": true, "registry": bench_candidate}, "")
+			bench_times.append(Time.get_ticks_msec() - commit_began)
+			if not bench_saved.get("ok", false): print("FOODLOG commit bench refused: %s" % str(bench_saved.get("code", "")))
+		print("FOODLOG commit bench: %s ms" % str(bench_times))
+		if days <= 0: return _end("FOODLOG_END commit bench", 0)
+	# `--token-bench`: the journey replay guards of the slot, three times each, for a token no commit holds.
+	if "--token-bench" in OS.get_cmdline_user_args():
+		var token_times: Array[int] = []
+		for token_round: int in range(3):
+			var token_began := Time.get_ticks_msec()
+			var token_found: bool = slot._was_committed("no_such_token_%d" % token_round) or slot._was_cancelled("no_such_token_%d" % token_round)
+			token_times.append(Time.get_ticks_msec() - token_began)
+			if token_found: print("FOODLOG token bench: an unknown token was found")
+		# A token an old commit holds is found, and found again from what was kept.
+		var known_tokens: Array[String] = []
+		for commit_name: String in DirAccess.get_files_at(slot.folder.path_join("commits")):
+			var commit_read: Dictionary = slot._read_document(slot.folder.path_join("commits").path_join(commit_name), slot.COMMIT_DOCUMENT_BYTES)
+			var commit_token := str(commit_read.get("payload", {}).get("transfer_token", "")) if commit_read.get("ok", false) else ""
+			if not commit_token.is_empty() and not commit_token.begins_with("cancelled:") and known_tokens.size() < 5: known_tokens.append(commit_token)
+		var found_all := true
+		for known_token: String in known_tokens: found_all = found_all and slot._was_committed(known_token)
+		print("FOODLOG token bench: %d old transfer tokens found again: %s" % [known_tokens.size(), str(found_all)])
+		print("FOODLOG token bench: %d commit files; %s ms" % [DirAccess.get_files_at(slot.folder.path_join("commits")).size(), str(token_times)])
+		if days <= 0: return _end("FOODLOG_END token bench", 0)
 	# `--snapshot-bench`: what a checkpoint capture of this Site costs (the reference index alone, then the whole capture).
 	if "--snapshot-bench" in OS.get_cmdline_user_args():
 		for bench: int in range(3):

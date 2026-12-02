@@ -955,8 +955,14 @@ func _publish(sites: Dictionary, clock: Dictionary, transfer_token: String = "",
 	# Keep the logical record in RAM; encode only its persisted control clock.
 	var wire_record := record.duplicate(true)
 	wire_record.control = {"encoding": "godot_var_v1", "value": Marshalls.raw_to_base64(var_to_bytes(next_clock))}
-	var committed := _write_new_document(folder.path_join("commits/%020d.json" % generation), wire_record)
+	var commit_path := folder.path_join("commits/%020d.json" % generation)
+	var committed := _write_new_document(commit_path, wire_record)
 	if not committed.ok: return committed
+	# The replay guards read this file's token from here instead of reading the file again (_commit_tokens).
+	var written := FileAccess.open(commit_path, FileAccess.READ)
+	if written != null:
+		_commit_token_cache[commit_path] = [written.get_length(), FileAccess.get_modified_time(commit_path), str(transfer_token)]
+		written.close()
 	_marker = record
 	control = next_clock
 	if next_clock.has("person_allocator"):
@@ -1321,24 +1327,43 @@ func _request(token: String) -> Dictionary:
 
 func _was_committed(token: String) -> bool:
 	if str(_marker.get("transfer_token", "")) == token: return true
-	var commits := DirAccess.open(folder.path_join("commits"))
-	if commits == null: return false
-	for name: String in commits.get_files():
-		if not name.ends_with(".json") or not name.trim_suffix(".json").is_valid_int(): continue
-		var document := _read_document(folder.path_join("commits").path_join(name), COMMIT_DOCUMENT_BYTES)
-		if document.ok and str(document.payload.get("transfer_token", "")) == token: return true
-	return false
+	return _commit_tokens().has(token)
 
 func _was_cancelled(token: String) -> bool:
 	var receipt := "cancelled:" + token
 	if str(_marker.get("transfer_token", "")) == receipt: return true
-	var commits := DirAccess.open(folder.path_join("commits"))
-	if commits == null: return false
+	return _commit_tokens().has(receipt)
+
+## The transfer tokens of the readable commit files of this slot: {token: true}. The journey replay guards above asked
+## for them by reading and checking every commit file in full (about 3.6 MB each, a few a game day): on the 30th day
+## of a long run, 187 files, each guard took 13 s, and a ground crossing or a ship journey stood that long (2026-12-02).
+## A commit file is written once under its own generation number and never changed (_write_new_document refuses an
+## existing file), so its token is read once and kept by path, length and modified time; a file that cannot be read is
+## read again next time, as before.
+static var _commit_token_cache := {}
+
+func _commit_tokens() -> Dictionary:
+	var tokens := {}
+	var commits_path := folder.path_join("commits")
+	var commits := DirAccess.open(commits_path)
+	if commits == null: return tokens
 	for name: String in commits.get_files():
 		if not name.ends_with(".json") or not name.trim_suffix(".json").is_valid_int(): continue
-		var document := _read_document(folder.path_join("commits").path_join(name), COMMIT_DOCUMENT_BYTES)
-		if document.ok and str(document.payload.get("transfer_token", "")) == receipt: return true
-	return false
+		var path := commits_path.path_join(name)
+		var file := FileAccess.open(path, FileAccess.READ)
+		if file == null: continue
+		var stamp := [file.get_length(), FileAccess.get_modified_time(path)]
+		file.close()
+		var known: Variant = _commit_token_cache.get(path)
+		if known is Array and known.size() == 3 and known[0] == stamp[0] and known[1] == stamp[1]:
+			tokens[str(known[2])] = true
+			continue
+		var document := _read_document(path, COMMIT_DOCUMENT_BYTES)
+		if not document.ok: continue
+		var token := str(document.payload.get("transfer_token", ""))
+		_commit_token_cache[path] = [stamp[0], stamp[1], token]
+		tokens[token] = true
+	return tokens
 
 ## 時間與氣候 TC11 (day-weather-season plan §4.7, D8 A): with the world's climate on, no ship puts out from a Site whose
 ## weather slot is a storm. {} when ships may leave, else the refusal.
