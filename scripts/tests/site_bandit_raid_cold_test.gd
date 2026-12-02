@@ -4,9 +4,12 @@ extends SceneTree
 ## of the lowest id and the cadres are sent as a raid to the nearest settlement without a garrison (the band dispatch that
 ## a far raid uses, site_bandit_far_raid.gd). Checks:
 ## - the raid travels, enters the settlement's Site and that Site's owner binds;
-## - it engages the residents, the battle closes, the band takes the stock into its hoard.
-## Prints what stands there every two game hours; when nothing was plundered it prints SITE_BANDIT_RAID_COLD_OBSERVED and
-## quit(1).
+## - it engages the residents, the battle closes, and either the band takes the stock into its hoard, or (more than half
+##   of the raiders down first: SiteBanditRaidField breaks off with nothing) the band's people leave the Site for home
+##   and its hoard is unchanged. Five raiders against two soldiers and ten residents win most fights, not all (2026-12-02:
+##   3 of 10 runs lost); either outcome is a correct far raid. Which one is printed.
+## Prints what stands there every two game hours; when the battle ends in neither it prints SITE_BANDIT_RAID_COLD_OBSERVED
+## and quit(1).
 ## Output: SITE_BANDIT_RAID_COLD_PASS on success; quit(1) on any failure or the deadline.
 const SITE := "res://scenes/terrain_lab/TerrainLab.tscn"
 const RegionEntry = preload("res://scripts/region_lab/region_entry.gd")
@@ -179,6 +182,7 @@ func _run() -> void:
 	var arrived_clock := float(slot.control.logical_game_seconds)
 	var next_report := 0.0
 	var fought := false
+	var broke_off := false
 	var beat := Time.get_ticks_msec()
 	for frame: int in range(60000):
 		await process_frame
@@ -199,6 +203,17 @@ func _run() -> void:
 		var active: bool = field != null and is_instance_valid(field) and field.crowd_site != null and field.crowd_site.active
 		if active and field.crowd_site.battle.open: fought = true
 		if fought and active and not field.crowd_site.battle.open and field.site_controller.battle_effects_due.is_empty() and int(RegionFactionQuery.bandit_of(slot.control.faction_registry, band).get("hoard", {}).get("grain", 0)) != hoard_before: break
+		# The band lost: none of its people stands there any more (they broke off and left for home).
+		if fought and active and not field.crowd_site.battle.open:
+			var seen := 0
+			var standing := 0
+			for team: Dictionary in field.crowd_site.teams:
+				if int(team.get("faction", -1)) != band: continue
+				seen += 1
+				if not bool(team.get("departed", false)): standing += 1
+			if seen > 0 and standing == 0:
+				broke_off = true
+				break
 		if hours >= 12.0: break
 	var final_report := _field_report(field)
 	var hoard_after := int(RegionFactionQuery.bandit_of(slot.control.faction_registry, band).get("hoard", {}).get("grain", 0))
@@ -206,9 +221,13 @@ func _run() -> void:
 	TerrainArmy.release_contact_source()
 	await process_frame
 	_finished = true
+	if broke_off and hoard_after == hoard_before:
+		print("SITE_BANDIT_RAID_COLD_PASS: ", checks, " checks; the band lost, broke off and left for home with nothing")
+		quit(0)
+		return
 	if hoard_after <= hoard_before:
 		print("SITE_BANDIT_RAID_COLD_OBSERVED: the raid did not plunder")
 		quit(1)
 		return
-	print("SITE_BANDIT_RAID_COLD_PASS: ", checks, " checks")
+	print("SITE_BANDIT_RAID_COLD_PASS: ", checks, " checks; the band plundered")
 	quit(0)
