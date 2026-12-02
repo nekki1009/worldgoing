@@ -296,7 +296,8 @@ static func lair_taken(registry: Dictionary, faction: int, band: int) -> bool:
 
 ## Stage 2: one of the expedition teams standing here goes home ({sent: {faction, team, home, token}} or {reason, detail?}).
 ## Not while a living band person stands within SIGHT_CELLS of it; only teams of official non-player factions whose latest
-## expedition's home is another Site. A team still under its attack order is first told to hold (reason HOLDING): Travel takes only a
+## expedition's home is another Site. One living person is enough (found 2026-12-02: an expedition left with one of its
+## five never went home), and a team whose captain fell seats a field captain first (SiteController.departure_captain). A team still under its attack order is first told to hold (reason HOLDING): Travel takes only a
 ## team standing at its post (found 2026-11-26: the order outlived the band, and the team never left).
 static func go_home(controller: Variant, today: int) -> Dictionary:
 	var lab: Variant = controller.lab
@@ -324,8 +325,8 @@ static func go_home(controller: Variant, today: int) -> Dictionary:
 			for foe: Array in band_cells:
 				# Before its lair is taken a band holds the expedition wherever its people stand here (BAND_HERE, as before).
 				if not lair_taken(registry, faction, int(foe[2])) or Vector2(foe[1] - target.cell).length_squared() <= SIGHT_CELLS * SIGHT_CELLS: near[int(foe[0])] = int(near.get(int(foe[0]), 0)) + 1
-		if bool(team.get("solo", false)) or living < 2 or team.get("person_ids", []).has(player) or not Attacked.official(registry, faction): continue
-		if str(registry.entries[str(faction)].get("kind", "")) == "player" or int(controller.team_captain_of_team(int(team.team_id))) <= 0: continue
+		if bool(team.get("solo", false)) or living < 1 or team.get("person_ids", []).has(player) or not Attacked.official(registry, faction): continue
+		if str(registry.entries[str(faction)].get("kind", "")) == "player" or int(controller.departure_captain(int(team.team_id))) <= 0: continue
 		if not near.is_empty():
 			var held_anywhere := false
 			for foe: Array in band_cells: held_anywhere = held_anywhere or not lair_taken(registry, faction, int(foe[2]))

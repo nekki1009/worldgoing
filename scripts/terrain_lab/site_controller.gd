@@ -10824,6 +10824,53 @@ func team_captain_of_team(team_id: int) -> int:
 	var formal := int(roster.get("formal_commander", -1))
 	return int(roster.units[formal].person_id) if formal >= 0 and formal < roster.get("units", []).size() else -1
 
+## The captain of a team that is to leave this Site (an expedition going home, a band's party going home or out on a far
+## raid), seating a field captain first when its captain fell. The native succession (crowd command.cpp settle_command)
+## hands the captaincy only to a living officer holding a post; a team whose captain fell with no such officer stayed
+## captainless for good, and every departure refused it NO_COMMANDER (found 2026-12-02: an expedition kept two of its five
+## at a taken lair and never went home). Then the living, able military member first by: an officer before a soldier,
+## the higher prestige, the lower id, becomes an officer (a captain is a cadre, Nekki 2026-11-01) and takes the
+## captaincy (CrowdSite.hand_over_captain). Only out of battle, for a team of a non-player faction without the controlled
+## person, not solo, not garrisoned (a residents' team has no military member and stays captainless). -1 when none.
+func departure_captain(team_id: int) -> int:
+	if not _crowd_active(): return team_captain_of_team(team_id)
+	var crowd: Variant = lab.crowd_site
+	var team: Dictionary = {}
+	for candidate: Dictionary in crowd.teams:
+		if int(candidate.get("team_id", -1)) == team_id and not bool(candidate.get("departed", false)): team = candidate
+	if team.is_empty(): return team_captain_of_team(team_id)
+	# The native's formal captain (the roster's copy follows it at the next sync; a fallen captain is cleared there first).
+	var formal := int(crowd.formation_state(int(team.get("formation", -1))).get("formal_person", -1))
+	if formal > 0: return formal
+	if float(lab.terrain.site.get("combat_left", 0.0)) > 0.0: return -1
+	if bool(team.get("solo", false)) or team.get("person_ids", []).has(int(lab.controlled_person_id())): return -1
+	if region_slot != null and str(region_slot.control.get("faction_registry", {}).get("entries", {}).get(str(team.get("faction", -1)), {}).get("kind", "")) == "player": return -1
+	var roster: Dictionary = crowd.native_roster(team_id)
+	if roster.is_empty() or not str(roster.get("garrison_feature_id", "")).is_empty(): return -1
+	var heir := -1
+	var best: Array = []
+	for person: Variant in team.get("person_ids", []):
+		var identity := int(person)
+		var index := int(crowd._index_by_id.get(identity, -1))
+		var owner: Variant = crowd.person_owner(identity)
+		if index < 0 or owner == null or crowd._actors.has(identity) or not owner.combat_can_act(index): continue
+		var role := int(crowd.soldier_state(index).get("military_role", 2))
+		if role == 2: continue # a civilian never leads a team out
+		var key := [1 if role == 1 else 0, int(reputation_of(identity).prestige), -identity]
+		if heir < 0 or key > best:
+			heir = identity
+			best = key
+	if heir < 0: return -1
+	if int(best[0]) == 0 and not crowd.native_set_military_role(heir, "officer").ok: return -1
+	var handed: Dictionary = crowd.hand_over_captain(team_id, heir)
+	if not handed.ok: return -1
+	# The native counts a commander present only from its next settle of command (up to 15 steps away); until then a
+	# departure in the same call was refused NO_COMMANDER. He is present by the presence the native gave him at its last
+	# settle (in the formation's radius: the same rule), as settle_command would decide.
+	var present := bool(crowd.crowd.get_soldier_presence(int(crowd._index_by_id[heir])))
+	if present: crowd.set_formation_fields(int(team.get("formation", -1)), {"commander_present": 1})
+	return team_captain_of_team(team_id)
+
 ## --- Diplomacy (FACTION_DIPLOMACY_SPECIFICATION §11) ---
 ## The faction the controlled person heads, or -1 (diplomacy needs the head himself; joining or kind=player is not enough).
 func diplomacy_head_faction() -> int:

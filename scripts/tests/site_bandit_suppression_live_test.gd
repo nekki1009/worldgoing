@@ -7,7 +7,8 @@ extends SceneTree
 ##   faction's next expedition is in cooldown;
 ## - the player's team stands with faction 1 (a faction 1 team beside a neutral one would fight); two more cadres stand as a
 ##   second team of faction 1 whose latest expedition's home is faction 1's second settlement Site: with no band person
-##   here, go_home sends them home on the same word; the player's own team is never sent; this Site stands as band 102's
+##   here, go_home sends them home on the same word, though its captain fell here and its other person is a soldier (the
+##   lone survivor takes the captaincy and goes home with the fallen: 2026-12-02); the player's own team is never sent; this Site stands as band 102's
 ##   current lair with a hoard, so the team carries it (Nekki 2026-11-27 A): the goods are on its people, the hoard has
 ##   them no more, and a caravan mission (spoils, phase back) takes them to the home settlement's warehouse;
 ## - the world saves.
@@ -133,6 +134,27 @@ func _run() -> void:
 	var returning := _team(controller, 1, cadres.slice(3, 5))
 	if returning < 0: return
 	for _frame: int in range(300): await process_frame # the native seats the new captain on its next step; the team regroups and stands still
+	# Its captain falls here; the other is a soldier, so the native succession finds nobody (no officer holds a post).
+	if not _ok(lab.crowd_site.native_set_military_role(int(cadres[4]), "soldier").ok, "#%d is a soldier" % cadres[4]): return
+	var fallen := int(lab.crowd_site._index_by_id.get(int(cadres[3]), -1))
+	if not _ok(fallen >= 0 and bool(lab.crowd_site.set_soldier_fields(fallen, {"hp": 0.0})), "the returning team's captain falls"): return
+	# A direct hp write sends no death event: the death is registered as a battle's would be, and the remains are settled.
+	if not lab.crowd_site._death_notified.has(int(cadres[3])):
+		lab.crowd_site._death_notified[int(cadres[3])] = true
+		controller._person_died(int(cadres[3]))
+	var settled := false
+	for _frame: int in range(600):
+		await process_frame
+		settled = bool(lab.crowd_site.person_owner(int(cadres[3])).combat_hot_get(fallen, &"loot_settled", false))
+		if settled: break
+	if not _ok(settled, "the fallen captain's remains are settled"): return
+	var returning_formation := -1
+	for team: Dictionary in lab.crowd_site.teams:
+		if int(team.team_id) == returning: returning_formation = int(team.formation)
+	for _frame: int in range(120):
+		await process_frame
+		if int(lab.crowd_site.formation_state(returning_formation).get("formal_person", -1)) != int(cadres[3]): break
+	if not _ok(int(lab.crowd_site.formation_state(returning_formation).get("formal_person", -1)) == -1, "nobody took its captaincy", lab.crowd_site.formation_state(returning_formation)): return
 	var marked: Dictionary = Bandit.pursued(slot.control.faction_registry, 102, 1, today + 1, home, float(slot.control.logical_game_seconds))
 	if not _ok(marked.ok and controller._commit_diplomacy(marked, "").ok, "faction 1's latest expedition left from its second settlement %s" % home, marked): return
 	# Nekki 2026-11-27 A: from the band's current lair the expedition carries its hoard home. Here stands as band 102's lair.
@@ -143,8 +165,17 @@ func _run() -> void:
 	var homeward: Dictionary = {}
 	for attempt: int in range(31):
 		homeward = Suppression.go_home(controller, today)
-		if homeward.has("sent") or str(homeward.get("reason", "")) != "NOT_READY": break
+		# The fall closes its Region point on a later frame (REGION_EFFECTS_PENDING until then): the Site's look retries too.
+		if homeward.has("sent") or str(homeward.get("reason", "")) not in ["NOT_READY", "REGION_EFFECTS_PENDING"]: break
 		for _frame: int in range(60): await process_frame
+	if str(homeward.get("reason", "")) == "CORRUPT_SAVE": # which store is over its room (failure detail only)
+		var over: Array = []
+		for key: Variant in lab.terrain.site.get("stockpiles", {}):
+			var stock: Dictionary = lab.terrain.site.stockpiles[key]
+			var feature: Dictionary = lab.terrain.site.features.get(key, {})
+			var size: int = SiteStockpiles.Runtime.carried_size(stock.cargo, stock.holder)
+			if size > SiteStockpiles.capacity(feature): over.append([str(key), str(feature.get("kind", "")), size, SiteStockpiles.capacity(feature), stock.cargo])
+		homeward["stores"] = over
 	if not _ok(homeward.has("sent") and int(homeward.sent.faction) == 1 and int(homeward.sent.team) == returning and str(homeward.sent.home) == home, "the second team of faction 1 is sent home", homeward): return
 	if not _ok(slot.region_registry().parties.has(str(homeward.sent.token)) and not _standing(lab, returning) and _standing(lab, int(_team_of(lab, player).team_id)), "it is on its way home; the player's own team stays", homeward): return
 	var spoils: Dictionary = homeward.sent.get("spoils", {})

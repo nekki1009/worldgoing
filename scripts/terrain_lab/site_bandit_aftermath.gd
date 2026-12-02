@@ -178,7 +178,7 @@ static func go_home(controller: Variant, band: int) -> Dictionary:
 	if not here.ok: return here
 	var refusals: Array = []
 	for team_id: int in teams:
-		var captain := int(controller.team_captain_of_team(team_id))
+		var captain := int(controller.departure_captain(team_id)) # a team whose captain fell in the raid seats another
 		var person: Dictionary = lab.crowd_site.combat_target(captain) if captain > 0 else {}
 		if person.is_empty(): refusals.append([team_id, "NO_COMMANDER"]); continue
 		# Travel takes only a team standing at its post (RegionTravel refuses any other order BUSY). A raid's attack order

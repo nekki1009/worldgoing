@@ -55,7 +55,7 @@ static func raid(controller: Variant, band: int, target: Dictionary) -> Dictiona
 		team_ids.append(int(team.team_id))
 	team_ids.sort()
 	for team_id: int in team_ids:
-		var captain := int(controller.team_captain_of_team(team_id))
+		var captain := int(controller.departure_captain(team_id)) # a team whose captain fell seats another first
 		var person: Dictionary = lab.crowd_site.combat_target(captain) if captain > 0 else {}
 		if person.is_empty(): refusals.append([team_id, "NO_COMMANDER"]); continue
 		var component: int = RegionTravelSite.start_component(slot, here.site, person.cell, lab.terrain)
