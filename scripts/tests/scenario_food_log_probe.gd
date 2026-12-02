@@ -338,6 +338,7 @@ func _run() -> void:
 	if "--hang-trace" in OS.get_cmdline_user_args():
 		for wanted: String in _arg("stack-of", "").split(",", false): HangTrace.stack_of[wanted] = true
 		HangTrace.slow_ms = int(_arg("hang-trace-slow", "0"))
+		HangTrace.total = "--hang-trace-total" in OS.get_cmdline_user_args()
 		var traced: Dictionary = HangTrace.instrument(["res://scripts/terrain_lab", "res://scripts/region_lab"])
 		print("FOODLOG hang trace: %d scripts, %d functions; refused %s" % [int(traced.patched), int(traced.functions), str(traced.refused)])
 		HangTrace.start()

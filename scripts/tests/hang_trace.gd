@@ -15,6 +15,11 @@ static var _thread: Thread
 ## The probe's `--hang-trace-slow=<ms>` (0 = off): every frame longer than this prints its own most-seen functions
 ## (HANGSLOW), as the ten-second report does for a standstill (2026-12-03: the day-turn frames of a long run).
 static var slow_ms := 0
+## The probe's `--hang-trace-total`: at the end, the most-seen functions over the whole run (HANGTOTAL), for where
+## ordinary frames spend their time (2026-12-03: a captain's town runs a game day in about three minutes at x16).
+static var total := false
+static var _totals := {}
+static var _total_samples := 0
 
 static func _collect(folder: String, found: Array[String]) -> void:
 	var dir := DirAccess.open(folder)
@@ -86,6 +91,12 @@ static func start() -> void:
 static func stop() -> void:
 	_stop = true
 	if _thread != null and _thread.is_started(): _thread.wait_to_finish()
+	if total and _total_samples > 0:
+		var rows: Array = _totals.keys()
+		rows.sort_custom(func(a: int, b: int) -> bool: return int(_totals[a]) > int(_totals[b]))
+		var top: Array[String] = []
+		for id: int in rows.slice(0, 60): top.append("%s %d" % [names[id] if id < names.size() else str(id), int(_totals[id])])
+		print("HANGTOTAL %d samples: %s" % [_total_samples, "; ".join(top)])
 
 static func _watch() -> void:
 	var counts := {}
@@ -104,6 +115,9 @@ static func _watch() -> void:
 		var now_at := at
 		counts[now_at] = int(counts.get(now_at, 0)) + 1
 		samples += 1
+		if total:
+			_totals[now_at] = int(_totals.get(now_at, 0)) + 1
+			_total_samples += 1
 		if slow_ms > 0:
 			frame_counts[now_at] = int(frame_counts.get(now_at, 0)) + 1
 			if frame != frame_seen:
