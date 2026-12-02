@@ -10,7 +10,9 @@ extends SceneTree
 ## - RegionBandit.fed_all writes several bands' hoard, hunger, fed day and starved people in one candidate that
 ##   validates; no hunger and an empty hoard drop their keys; unknown and ended bands are passed over;
 ## - a hungry band does not rest between raids (raid_rested, may_raid);
-## - the registry refuses a wrong hunger or fed day, and a registry read back from JSON holds whole numbers.
+## - the registry refuses a wrong hunger or fed day, and a registry read back from JSON holds whole numbers;
+## - RegionBandit.cool_all cools several bands in one candidate (one revision, one save): a band at heat 0, an ended
+##   band and an unknown one are passed over, and nothing to cool gives back the registry itself.
 ## Output: REGION_BANDIT_FOOD_PASS on success; quit(1) on any failure.
 const Bandit = preload("res://scripts/region_lab/region_bandit.gd")
 const BanditFood = preload("res://scripts/terrain_lab/site_bandit_food.gd")
@@ -129,5 +131,21 @@ func _run() -> void:
 	var floats: Dictionary = JSON.parse_string(JSON.stringify(after))
 	var back: Dictionary = RegionFactionQuery.bandit_of(floats, 2)
 	if not _ok(back.hunger is int and back.fed_day is int and int(back.hunger) == 12 and int(back.fed_day) == 7, "read back from JSON: whole numbers", back): return
+	# The 10th day's cooling of every band: one candidate.
+	var warm := _registry()
+	warm.entries["2"].bandit["heat"] = 40
+	warm.entries["3"].bandit["heat"] = 3
+	var cooled_both: Dictionary = Bandit.cool_all(warm, [2, 3, 99], 10, now)
+	if not _ok(cooled_both.get("ok", false) and cooled_both.cooled == [2, 3] and int(cooled_both.registry.revision) == int(warm.revision) + 1
+		and int(RegionFactionQuery.bandit_of(cooled_both.registry, 2).heat) == 35 and int(RegionFactionQuery.bandit_of(cooled_both.registry, 3).heat) == 0
+		and int(RegionFactionQuery.bandit_of(warm, 2).heat) == 40 and RegionFactionQuery.validate(cooled_both.registry, now).ok, "two bands cool in one revision; the given registry is as it was", cooled_both): return
+	var cold := _registry()
+	cold.entries["2"].bandit["heat"] = 0
+	cold.entries["3"]["status"] = "extinct"
+	cold.entries["3"]["ended_at"] = 1.0
+	var none: Dictionary = Bandit.cool_all(cold, [2, 3], 10, now)
+	if not _ok(none.get("ok", false) and none.cooled.is_empty() and is_same(none.registry, cold), "a band at heat 0 and an ended band: nothing to cool, no candidate", none): return
+	var nine_days: Dictionary = Bandit.cool_all(warm, [2], 9, now)
+	if not _ok(nine_days.get("ok", false) and nine_days.cooled.is_empty(), "nine quiet days cool nothing"): return
 	print("REGION_BANDIT_FOOD_PASS: ", checks, " checks")
 	quit(0)

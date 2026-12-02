@@ -134,6 +134,31 @@ static func pursued(registry: Dictionary, band: int, faction: int, day: int, hom
 static func set_heat(registry: Dictionary, band: int, heat: int, now: float) -> Dictionary:
 	return _with_table(registry, band, func(table: Dictionary) -> void: table.heat = clampi(heat, 0, RegionFactionQuery.BANDIT_HEAT_MAX), now)
 
+## Quiet days for several bands in one candidate: each active band of `bands` with heat cools by heat_after(quiet, days).
+## {ok, registry, cooled: [band]}; the given registry itself when none cools. (SiteBanditDay used to save one commit a
+## band: fifteen bands were fifteen saves on the same frame, 42 s on the 30th day of a long run, 2026-12-02.)
+static func cool_all(registry: Dictionary, bands: Array, days: int, now: float) -> Dictionary:
+	var cooled: Array[int] = []
+	var candidate: Dictionary = {}
+	for band: Variant in bands:
+		var entry: Variant = registry.get("entries", {}).get(str(int(band)))
+		if not entry is Dictionary or entry.get("kind") != "bandit" or str(entry.get("status", "")) != "active": continue
+		var heat := int(RegionFactionQuery.bandit_of(registry, int(band)).get("heat", 0))
+		var after := heat_after(heat, "quiet", days)
+		if heat <= 0 or after == heat: continue
+		if candidate.is_empty():
+			candidate = _candidate(registry)
+			if candidate.is_empty(): return fail("FACTION_REVISION_EXHAUSTED")
+		var table: Dictionary = RegionFactionQuery.canonical_bandit(candidate.entries[str(int(band))].get("bandit", {}))
+		table.heat = after
+		candidate.entries[str(int(band))].bandit = table
+		cooled.append(int(band))
+	if cooled.is_empty(): return {"ok": true, "registry": registry, "cooled": cooled}
+	var finished := _finish(candidate, now)
+	if not finished.ok: return finished
+	finished["cooled"] = cooled
+	return finished
+
 ## §5.2: a new lair ({site_id, cell}) or none; a move at heat >= 70 drops the heat to 30.
 static func move_lair(registry: Dictionary, band: int, site_id: String, cell: Vector2i, now: float) -> Dictionary:
 	var hot := int(RegionFactionQuery.bandit_of(registry, band).get("heat", 0)) >= HEAT_MOVE

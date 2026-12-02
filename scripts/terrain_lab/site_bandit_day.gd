@@ -53,7 +53,15 @@ static func run(controller: Variant, today: int) -> Dictionary:
 	# Heat cools once a day for the whole world: every bound Site's owner (the live Site and each cold original Lab) runs
 	# this pass once a day, and each run used to cool every band again (found 2026-11-24). The day is kept on the slot.
 	var cooling: bool = today > 0 and today % COOL_EVERY_DAYS == 0 and int(slot.get_meta(&"bandit_cooled_day", -1)) != today
-	if cooling: slot.set_meta(&"bandit_cooled_day", today)
+	if cooling:
+		slot.set_meta(&"bandit_cooled_day", today)
+		# Every band (the player's own band too is left alone, as below) cools in one commit: a commit is a save, and one
+		# a band made the 10th day's turn a still frame of 15 saves (42 s on the 30th day of a long run, 2026-12-02).
+		var to_cool: Array[int] = []
+		for band: int in bands:
+			if player_ref.is_empty() or not RegionPeerage.same_ref(registry.entries[str(band)].get("leader_ref"), player_ref): to_cool.append(band)
+		var cooled_all: Dictionary = Bandit.cool_all(registry, to_cool, COOL_EVERY_DAYS, now)
+		if cooled_all.ok and not cooled_all.cooled.is_empty(): controller.registry_saver()._commit_diplomacy(cooled_all, "")
 	for band: int in bands:
 		registry = slot.control.faction_registry
 		var entry: Dictionary = registry.entries[str(band)]
@@ -68,11 +76,6 @@ static func run(controller: Variant, today: int) -> Dictionary:
 			table = RegionFactionQuery.bandit_of(registry, band)
 			result.actions.append({"band": band, "action": "npc_takes_over", "ok": true, "code": ""})
 		var heat := int(table.get("heat", 0))
-		if cooling and heat > 0:
-			var cooled := Bandit.set_heat(registry, band, Bandit.heat_after(heat, "quiet", COOL_EVERY_DAYS), now)
-			if cooled.ok and controller.registry_saver()._commit_diplomacy(cooled, "").ok:
-				registry = slot.control.faction_registry
-				heat = int(RegionFactionQuery.bandit_of(registry, band).heat)
 		# B5b-2: a fence team back at the lair unloads into the hoard (one commit per trip).
 		var fenced_home: Dictionary = FenceTeam.home(controller, band)
 		if not fenced_home.home.is_empty() or not fenced_home.refusals.is_empty():

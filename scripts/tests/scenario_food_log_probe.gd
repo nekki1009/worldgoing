@@ -412,6 +412,22 @@ func _run() -> void:
 			home_bands[home_band] = true
 			print("FOODLOG band home %d: combat_left %.1f raid_open %s away teams %s order %s battle open %s; go_home -> %s" % [home_band, float(lab.terrain.site.get("combat_left", 0.0)), str(Attacked.call("raid_open", controller, home_band)), str(Aftermath.away_teams(controller, home_band)), str(lab.crowd_site.formation_state(int(home_team.formation)).get("order")), str(lab.crowd_site.battle.open), JSON.stringify(Aftermath.go_home(controller, home_band)).left(1200)])
 		if days <= 0: return _end("FOODLOG_END band home", 0)
+	# `--cool-bench`: the band day pass on the next 10th day (every band's heat cools): its time and how many registry
+	# revisions (saves) it made.
+	if "--cool-bench" in OS.get_cmdline_user_args():
+		var BanditDayScript: Script = load("res://scripts/terrain_lab/site_bandit_day.gd")
+		var bench_today := int(float(slot.control.logical_game_seconds) / Bandit.DAY)
+		var bench_day := (bench_today / 10 + 1) * 10
+		slot.remove_meta(&"bandit_cooled_day")
+		var heats_before: Array = []
+		for bench_key: Variant in slot.control.faction_registry.entries: heats_before.append(int(RegionFactionQuery.bandit_of(slot.control.faction_registry, int(bench_key)).get("heat", -1)))
+		var revision_before := int(slot.control.faction_registry.revision)
+		var cool_began := Time.get_ticks_msec()
+		var cool_ran: Dictionary = BanditDayScript.call("run", controller, bench_day)
+		var heats_after: Array = []
+		for bench_key: Variant in slot.control.faction_registry.entries: heats_after.append(int(RegionFactionQuery.bandit_of(slot.control.faction_registry, int(bench_key)).get("heat", -1)))
+		print("FOODLOG cool bench day %d: %d ms, %d registry revisions; heat %s -> %s; actions %d" % [bench_day, Time.get_ticks_msec() - cool_began, int(slot.control.faction_registry.revision) - revision_before, str(heats_before), str(heats_after), cool_ran.get("actions", []).size()])
+		if days <= 0: return _end("FOODLOG_END cool bench", 0)
 	# `--snapshot-bench`: what a checkpoint capture of this Site costs (the reference index alone, then the whole capture).
 	if "--snapshot-bench" in OS.get_cmdline_user_args():
 		for bench: int in range(3):
