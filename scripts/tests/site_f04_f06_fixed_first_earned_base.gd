@@ -231,7 +231,8 @@ func _earned_lesson(f: Dictionary) -> void:
 	for point: int in 16000:
 		if not actions.is_busy(int(f.executor)): break
 		_earned_point(f)
-	_require(not actions.is_busy(int(f.executor)) and is_equal_approx(float(job.elapsed), 300.0) and Technology.learned(student.get("technology", {}), str(f.category)), "Actual whole Lab work completes all 300 teaching seconds and only then learns")
+	_require(not actions.is_busy(int(f.executor)) and is_equal_approx(float(job.elapsed), 300.0) and Technology.learned(student.get("technology", {}), str(f.category)), "Actual whole Lab work completes all 300 teaching seconds and only then learns",
+		{"busy": actions.is_busy(int(f.executor)), "elapsed": float(job.get("elapsed", -1.0)), "learned": Technology.learned(student.get("technology", {}), str(f.category)), "category": str(f.category), "technology": student.get("technology", {}), "message": str(f.controller.message.text) if f.controller.get("message") != null else "", "notices": f.data.site.get("notices", []).slice(-6)})
 	for resource: String in stock:
 		if resource != "grain": _require(int(f.data.site.inventory.get(resource, 0)) == int(stock[resource]), "Lesson charges no manufacturing materials: " + resource)
 	_require(int(f.data.site.inventory.get("grain", 0)) <= int(stock.get("grain", 0)) and f.data.site.item_records == items, "No lesson product; actual original food consumption remains permitted")
