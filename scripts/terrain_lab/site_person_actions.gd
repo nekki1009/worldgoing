@@ -4789,7 +4789,7 @@ func _nation_administration_context(job: Dictionary) -> Dictionary:
 	var executor := _technology_scope_person("nation", checked.nation, int(job.executor_id), true)
 	if not executor.ok: return executor
 	if not is_same(executor.person.body, job.executor_body) or int(executor.person.hit) != int(job.executor_hit) \
-		or lab.terrain.index(executor.person.cell) != int(job.executor_cell): return Runtime.fail("INTERRUPTED")
+		or not _administration_stood(executor.person, int(job.executor_cell)): return Runtime.fail("INTERRUPTED")
 	var required := _nation_administration_requirement(checked, str(job.nation_binding))
 	if not required.ok: return required
 	if required.items != job.nation_items: return Runtime.fail("STALE_PRODUCT")
@@ -4797,6 +4797,17 @@ func _nation_administration_context(job: Dictionary) -> Dictionary:
 		var phase := _technology_phase_context(job.nation_token, false, false)
 		if not phase.ok: return phase
 	return Runtime.ok("", {"context": checked, "person": executor.person})
+
+## The administration worker still stands where the job began. A standing crowd body creeps (a body sharing its cell
+## presses it to an edge); slipping into a neighbour cell without walking is not a move (found 2026-12-03: an N10 mandate
+## job of the controlled head broke INTERRUPTED at 204 s when its x went 21.0 -> 20.99999, ground otherwise unchanged).
+## Walking (a move goal or walking speed) or any farther cell still interrupts, as on the grid.
+func _administration_stood(person: Dictionary, cell_index: int) -> bool:
+	var here: Vector2i = person.cell
+	if lab.terrain.index(here) == cell_index: return true
+	if not person.owner is CrowdOwner or bool(person.get("moving", true)) or person.owner.is_walking(int(person.unit)): return false
+	var start: Vector2i = lab.terrain.cell_from_index(cell_index)
+	return absi(start.x - here.x) + absi(start.y - here.y) == 1 and lab.terrain.can_step(start, here)
 
 func _nation_administration_event(job: Dictionary) -> Dictionary:
 	return {"id": str(job.nation_event_id), "site_id": _technology_site_id(), "target_id": str(job.nation_target),
@@ -8358,7 +8369,7 @@ func _nation_original_administration_context(job: Dictionary) -> Dictionary:
 	if not checked.ok: return checked
 	var person := _technology_scope_person("nation", nation, int(job.executor_id), true)
 	if not person.ok: return person
-	if not is_same(person.person.body, job.executor_body) or int(person.person.hit) != int(job.executor_hit) or lab.terrain.index(person.person.cell) != int(job.executor_cell): return Runtime.fail("INTERRUPTED")
+	if not is_same(person.person.body, job.executor_body) or int(person.person.hit) != int(job.executor_hit) or not _administration_stood(person.person, int(job.executor_cell)): return Runtime.fail("INTERRUPTED")
 	var phase := _technology_phase_context(job.nation_token, false, false)
 	if not phase.ok: return phase
 	var paid := false
