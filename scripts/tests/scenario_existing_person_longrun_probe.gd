@@ -77,6 +77,23 @@ func _feeding_of(lab: TerrainLab, identity: int) -> String:
 	return "No supply ledger holds him"
 
 func _run() -> void:
+	# `--patch=<res script>|<file>` (diagnostic, as scenario_food_log_probe): this process runs that script with the source
+	# of <file>; nothing is written to disk.
+	for argument: String in OS.get_cmdline_user_args():
+		if not argument.begins_with("--patch="): continue
+		var pair := argument.trim_prefix("--patch=").split("|")
+		var patched := load(pair[0]) as GDScript if pair.size() == 2 else null
+		var candidate := FileAccess.get_file_as_string(pair[1]) if pair.size() == 2 else ""
+		if patched == null or candidate.is_empty():
+			print("LONGRUN_FAIL the patch was not read: %s" % argument)
+			quit(1)
+			return
+		patched.source_code = candidate
+		if patched.reload(true) != OK:
+			print("LONGRUN_FAIL the patch does not compile: %s" % argument)
+			quit(1)
+			return
+		print("LONGRUN patched %s with %s" % [pair[0], pair[1]])
 	var role := _arg("role", "leader")
 	var days := int(_arg("days", "5"))
 	var person: Dictionary = {}
@@ -107,6 +124,7 @@ func _run() -> void:
 	var first_day := int(float(slot.control.logical_game_seconds) / Bandit.DAY)
 	var last_day := first_day
 	var last_clock := float(slot.control.logical_game_seconds)
+	var max_lag := 0.0
 	var still := 0
 	var started_ms := Time.get_ticks_msec()
 	var day_ms := started_ms
@@ -138,6 +156,9 @@ func _run() -> void:
 			elif str(daily.get("code", "")) != "BUSY": return _fail("the world does not save on day %d" % (last_day - first_day), daily)
 			elif frame - save_due >= 6000: return _fail("the world stays BUSY for a save for 6000 frames on day %d" % (last_day - first_day), daily)
 		var clock := float(slot.control.logical_game_seconds)
+		if lab._region_point_pending.is_empty(): # between points the Site clock should read the world's
+			var frame_lag := clock - (float(lab.terrain.site.get("minute", 0)) + float(lab.terrain.site.get("phase", 0.0))) * 60.0
+			if absf(frame_lag) > absf(max_lag): max_lag = frame_lag
 		if clock > last_clock:
 			last_clock = clock
 			still = 0
@@ -168,7 +189,10 @@ func _run() -> void:
 		if day == last_day: continue
 		last_day = day
 		var now_ms := Time.get_ticks_msec()
-		print("LONGRUN day %d in %.1f s (total %.0f s, %d frames), Site %s" % [day - first_day, float(now_ms - day_ms) / 1000.0, float(now_ms - started_ms) / 1000.0, frames, str(lab.terrain.site.get("id", ""))])
+		# The world's clock ahead of the Site's own minute clock, the largest seen between points this day (2026-12-04: a lag
+		# of 2.1e-4 s stood the world still).
+		print("LONGRUN day %d in %.1f s (total %.0f s, %d frames), Site %s, world ahead of the Site clock by at most %.9f s" % [day - first_day, float(now_ms - day_ms) / 1000.0, float(now_ms - started_ms) / 1000.0, frames, str(lab.terrain.site.get("id", "")), max_lag])
+		max_lag = 0.0
 		day_ms = now_ms
 		if day - first_day >= days: break
 		# `--save-daily`: the world saves at every day's turn too (an autosave refusal names its cause at once). BUSY (a fall,

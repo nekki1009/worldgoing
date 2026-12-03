@@ -2783,6 +2783,26 @@ const SustainLedger = preload("res://scripts/terrain_lab/site_sustain.gd")
 ## meal (SiteSustain.validate), and stays in the same meal period, else the ledger waits for the next frame.
 const LEDGER_CLOCK_TOLERANCE := 0.000005
 
+## The live Site's minute clock drops what is left under its 1e-8 minute floor at the end of every step (SiteRuntime.advance,
+## so that no step is left a piece too small to take); a cold Site's clock is the accepted interval end at every native
+## frame. Unanchored, the live Site's drops add up (2.1e-4 game s after eight days of a village head's world, 2026-12-04):
+## its steps then end past the world's minute, a cold Site replaying that journal interval refuses it
+## REGION_OWNER_UNCLIPPED_ENDPOINT, retries it for ever, and the world stands still. At each completed point the live
+## Site's clock reads the point's world end when it lags by no more than SITE_CLOCK_SNAP and stays in the same minute (a
+## minute's own events are never skipped; the next point reads it). Supply ledgers follow it (_reanchor_supply_ledgers).
+const SITE_CLOCK_SNAP := 0.001
+
+func _reanchor_site_clock(game_end: float) -> void:
+	if terrain == null or terrain.site.is_empty() or not is_finite(game_end) or game_end < 0.0: return
+	if site_controller == null or site_controller.region_slot == null: return
+	var minute := int(terrain.site.get("minute", 0))
+	var site_game := (float(minute) + float(terrain.site.get("phase", 0.0))) * 60.0
+	var lag := game_end - site_game
+	if lag <= 0.0 or lag > SITE_CLOCK_SNAP: return
+	var fields := _region_party_clock_fields(game_end)
+	if int(fields[0]) != minute: return
+	terrain.site["phase"] = float(fields[1])
+
 func _reanchor_supply_ledgers() -> void:
 	if terrain == null or terrain.site.is_empty(): return
 	var site_seconds := (float(terrain.site.get("minute", 0)) + float(terrain.site.get("phase", 0.0))) * 60.0
@@ -8781,6 +8801,7 @@ func consume_region_point(dispatch_world: bool = true) -> Dictionary:
 		_region_point_consuming = false
 		return capture_done
 	for team: TerrainArmy in combat_armies: team.settle_combat_command()
+	_reanchor_site_clock(float(_region_point_pending.get("game_end", -1.0)))
 	_region_point_pending.clear()
 	_region_point_consuming = false
 	_clear_shared_work_step()
