@@ -3,10 +3,20 @@
 更新：2026-12-02 12:55（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
+## 2026-12-04 00:05 – 05:40（台北）FULL_1203E 744＋1；世界在分鐘邊界停住（遊戲碼 c1ea35e6）
+- FULL_1203E（745）：744 平行過；scenario_existing_person_longrun_probe --role=head --index=5 --days=10 --save-daily 平行時第 8 天停住（3600 秒逾時），單獨重跑 1053 秒過。
+- 原因：玩家 Site 的分鐘時鐘在第 6 天（慢的一天、很多綁定）突然落後世界 2.13e-4 遊戲秒並一直留著；它的步驟於是結束在世界分鐘之後，冷 Site 重播那段日誌區間（687632 → 687660.000214）時以 REGION_OWNER_UNCLIPPED_ENDPOINT 拒絕、每幀重試，世界永遠停住。冷 Site 本來就在每個原生 frame 把時鐘對齊區間終點。從存下的世界（evidence/LONGRUN_STALL_1204）續跑 7 分鐘內重現；用 --patch（不改檔）印出 _region_owner_action_limit 各項，確認是分鐘相位上限（phase 0.5333 → 28 秒，區間 28.000214 秒）。
+- c1ea35e6：每完成一個區域點，若玩家 Site 時鐘落後世界不到 1 毫秒且沒跨分鐘，就讀世界的點終點（分鐘事件不跳過，跨分鐘的留給下一點）。同條件 10 天每日存檔對照：HEAD 第 6 天 2.13e-4、第 8 天停住；修後最大差 1.1e-8 秒，916 秒跑完。長跑探針現在每天印出點與點之間的最大時鐘差，並支援 --patch=。
+- 根因未明：落差是某一時刻一次跳出來（不是 1e-8 分鐘地板慢慢累積：6 天無存檔與加儀器的 7 天都只到 1e-7），且因實際幀時間不同而不一定出現。儀器補丁產生器（make_gap_diag.py：每點報告差的跳動、SiteRuntime.advance 跳過／被拒／地板丟棄）放在 evidence/LONGRUN_STALL_1204，下次出現時可用。
+- 區域／重播／冷 Site／旅行／山賊等 209 支回歸（CLOCK1204，2 組並行）05:14 開跑。
+- 舊測試：site_exchange_readiness_render、site_morale_retreat_resolution 補收尾後過（727a2c11）；site_camp_faction_ui 加 --site-test-ui 過；site_equipment_preparation_jobs、site_fatigue_zero_fast、site_fire_load_guard 改後仍不過，待查。
+
 ## 2026-12-03 22:11 – 12-04 00:05（台北）N03／N09 群眾版（Nekki「依建議」A，e14a88ac）；舊測試第 2 段
 - 22:30 Nekki「依建議」→ A：site_n03_aid_ui_earned_test／site_n09_tax_ui_earned_test（GD 軍隊）退役，改 site_nation_shares_ui_crowd_base＋site_n03_aid_ui_crowd_test／site_n09_tax_ui_crowd_test。開局背景沿用舊夾具（三人隊、隊長歷史死亡、玩家接任），之後轉群眾；死亡結算、後勤命令、倉庫實物轉移、300 秒行政（含取消再開）、冷存讀全在群眾上。無頭 PASS（各約 70 秒，1208／1221 檢查）。舊的 GD 基底保留（新基底繼承它）。
 - SWEEP1203_PLAIN（387 支，22:11–23:58）：242 過、145 不過。兩批合計 533 支：322 過（已全部加進全套），分類報告 reports/old-test-sweep-20261203.md：assertion 16、grid-retired 25、timeout 12、needs-visual 2、teardown-material 2、stale-api 2、無訊息 152（verifier 沒寫 FAILURE 行且 result.json 已被保留規則清掉，要重跑才知道）。顯示模式 45 支（SWEEP1203_VISUAL）、要參數 3 支（SWEEP1203_ARGS）未跑。
 - FULL_1203E（745 項＝FULL_1203D＋第 2 段新過的 242 支＋N03／N09 群眾版；輸出標籤 hy1204ag／hy1204an／cc198_hy_1204a＋ca01_hy_1204a）12/04 00:03 開跑。
+- 12/04 00:05 Nekki「推送」→ f02bf636..7adda2aa（13 筆）推到 PR #3（claude/project-thread-r6d8n4），PR 說明已補這批。
+- **FULL_1203E 抓到世界停住（間歇）**：scenario_existing_person_longrun_probe --role=head --index=5 --days=10 --save-daily 在第 8 天停住到 3600 秒逾時（12/03 兩輪全套各 1082／1148 秒都過；遊戲碼與 FULL_1203D 相同）。停住時：玩家所在 Site earth_tw_tm2_121_v1:1173:13253 的區域點待決，refused REGION_OWNER_UNCLIPPED_ENDPOINT，site phase 0.999996425（離分鐘邊界 2.1e-4 遊戲秒，遠大於 PHASE_BOUNDARY_TOLERANCE 涵蓋的 1e-10 漂移），前一行「crowd10k: civilian activity set refused; dropping the refused people」；第 6 天也慢到 477 秒。使用者資料夾存到 evidence/LONGRUN_STALL_1204/userdata_at_stall（53 MB）＋combined.log。全套跑完後用 scenario_food_log_probe --continue-from＋--beat／--replay-trace 重現。
 
 ## 2026-12-03 17:40 – 19:55（台北）N10 修好（遊戲碼 1342752b）；N07 群眾版（61804825）；舊測試第 1 批
 - N10 原因：玩家本人站在格子西緣（x 21.007，有另一具身體同格擠著），300 秒行政做到 204 秒時 x 變成 20.99999、被讀成隔壁格，原規則「格子變了＝移動」就中斷；地面位置其實沒變。1342752b：兩個行政作業的 context 允許「沒在走（無移動目標、未達走速）且只滑到相鄰可通的格」；走路、更遠、受擊、換身體仍中斷。先試過「行政作業者原格就位」（native siege 步），但同格有人時 native 拒絕，且全面就位讓 N02 勞役做不完，已撤回。國家科技家族 26／26（ADMIN1203D），N10 34 秒過。
