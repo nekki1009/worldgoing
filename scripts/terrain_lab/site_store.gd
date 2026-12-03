@@ -3538,6 +3538,15 @@ static func _validate_supply(state: Dictionary, data: TerrainData = null, region
 			if not unit is Dictionary or not _integer(unit.get("person_id"), 1, 2147483647):
 				return Runtime.fail("CORRUPT_SAVE", "供養軍隊人物引用")
 			members[int(unit.person_id)] = unit
+	# A solo crowd team (an actor appended to the crowd: an heir taking control, a fixture's controlled actor) has no roster
+	# in the armies; its one person is an actor. A settlement that feeds its people (meals) rations it too, so its supply is
+	# a team's like any other (found 2026-12-03: every save of such a Site was refused 已移除隊伍仍供養人物).
+	var crowd_section: Variant = state.get("crowd")
+	if crowd_section is Dictionary and crowd_section.get("teams") is Array:
+		for crowd_team: Variant in crowd_section.teams:
+			if not crowd_team is Dictionary or not bool(crowd_team.get("solo", false)) or bool(crowd_team.get("departed", false)): continue
+			if not _integer(crowd_team.get("team_id"), 1, 999999) or teams.has(int(crowd_team.team_id)): continue
+			teams[int(crowd_team.team_id)] = {"team_id": int(crowd_team.team_id), "faction_id": int(crowd_team.get("faction", -1)), "units": [], "solo": true}
 	var feeding: Array = []
 	var maximum_supply_team := 0
 	for key: Variant in supplies:
@@ -3578,7 +3587,7 @@ static func _validate_supply(state: Dictionary, data: TerrainData = null, region
 			if not identity is String or not supplied.has(identity) or not _integer(supply.life_checkpoint[identity], 0, 2):
 				return Runtime.fail("CORRUPT_SAVE", "供養生死事件引用")
 		if not teams.has(int(key)) and not supplied.is_empty():
-			return Runtime.fail("CORRUPT_SAVE", "已移除隊伍仍供養人物")
+			return Runtime.fail("CORRUPT_SAVE", "已移除隊伍仍供養人物（隊伍 %s，%s）" % [str(key), str(supplied.keys().slice(0, 8))])
 		if bool(supply.training_order):
 			if not supplied.has(str(int(supply.training_requester))):
 				return Runtime.fail("CORRUPT_SAVE", "訓練下令人已不在供養名冊")
