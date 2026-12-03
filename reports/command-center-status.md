@@ -3,6 +3,14 @@
 更新：2026-12-02 12:55（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
+## 2026-12-03 14:30 – 15:00（台北）新指揮中心接手；F04／F06 課程修好（本機 5f63d63e，未推送）
+- 新指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/03 14:28 起）。
+- 交接的推論更正：玩家本人學會的科技沒有被丟掉，是課程在 0.5 秒就中斷、根本沒上完（LESSON1203E 的診斷本身有存取錯誤，什麼都沒印出；修好後才看到）。
+- 中斷原因（F04×4、F06×2 全部一樣）：NO_CONSENT，同隊 3 個閒置隊員在課程第一個半秒開始走回隊形位置；上課的同意要求全隊站定。夾具用 set_soldier_fields 直接「放」人，下一個原生步之前全隊看起來都是靜止的，所以「站定」判斷在沒跑任何一步時就通過了。改法：放人之後至少跑一步再判斷站定（_placed_unsettled）。
+- 接著 F06 在開課時被拒 OFFICE_PAUSED（team.work 職位暫停）：閒置隊員停在營地南邊 8 格以上，營地上的人超出隊伍參考成員的 8 格指揮半徑。改成停在倉庫南邊 4 格起。F04、F06 都通過（平行 2 次），學會的科技存檔讀回都在。失敗時的明細改印拒絕代碼、每項同意條件與誰在走，不再常駐印 LESSON_DIAG。
+- 只改測試檔，遊戲碼沒動。CrowdPersonOwner._cold_set 對不在 actors／records 的 index 仍是靜默丟棄，這次不是原因，先記著。
+- 14:58 起跑全套 FULL_1203C（FULL_1203B 415 項＋F04、F06＝417 項）。
+
 ## 2026-12-03 15:00 交接（context 將滿，換新的指揮中心）
 ### 進行中：上課學會的科技讀檔後消失（F04/F06 固定世界科技節點）
 - 現象：site_f04_fixed_first_earned_test、site_f06_fixed_first_earned_test 穩定卡在第 275 行「Cold saved true student learns…」。學生＝玩家本人（commander＝control＝2 號，控制中的群眾名冊成員，不是群眾 actor）。上完課時測試在第 224 行拿到的 `student` 字典有學會的科技，但上課完成後立刻讀 `crowd_site._records[2].technology`、`f.team.combat_units[...].technology`、`lab.character.technology` 都是空的，存檔讀回當然也沒有。
