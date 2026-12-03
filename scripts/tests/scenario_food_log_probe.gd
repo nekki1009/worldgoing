@@ -225,6 +225,14 @@ func _stuck_dump(lab: TerrainLab, day: int, minute_of_day: int) -> void:
 		print("FOODLOG map %3d %s" % [y, line])
 
 func _log(lab: TerrainLab, day: int) -> void:
+	# `--mem` (2026-12-03): memory and object counts each game day, to see whether anything grows without bound.
+	if "--mem" in OS.get_cmdline_user_args():
+		print("FOODLOG mem day %d: static %.1f MB, texture %.1f MB, video %.1f MB, buffer %.1f MB, objects %d, nodes %d, resources %d, orphan nodes %d, Labs %d" % [day,
+			Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0, Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0,
+			Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) / 1048576.0,
+			int(Performance.get_monitor(Performance.OBJECT_COUNT)), int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
+			int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)), int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)),
+			get_root().find_children("*", "", true, false).filter(func(node: Node) -> bool: return node is TerrainLab).size()])
 	var site: Dictionary = lab.terrain.site
 	var identity := int(lab.controlled_person_id())
 	var person: Dictionary = lab.site_controller.person_actions._person(identity, false)
