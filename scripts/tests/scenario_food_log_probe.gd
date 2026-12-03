@@ -434,6 +434,8 @@ func _run() -> void:
 	# `--commit-bench`: twelve registry commits of an unchanged registry with a new revision (each is a save).
 	if "--commit-bench" in OS.get_cmdline_user_args():
 		var bench_times: Array[int] = []
+		HangTrace.frame += 1 # the commits are a frame of their own for --hang-trace-slow
+		await process_frame
 		for bench_round: int in range(int(_arg("commit-bench-count", "12"))):
 			var bench_candidate: Dictionary = slot.control.faction_registry.duplicate(true)
 			bench_candidate.revision = int(bench_candidate.revision) + 1
@@ -442,8 +444,8 @@ func _run() -> void:
 			bench_times.append(Time.get_ticks_msec() - commit_began)
 			if not bench_saved.get("ok", false): print("FOODLOG commit bench refused: %s" % str(bench_saved.get("code", "")))
 		print("FOODLOG commit bench: %s ms" % str(bench_times))
-		await process_frame # the commits' frame ends here, so --hang-trace-slow prints its profile (HANGSLOW)
-		await process_frame
+		HangTrace.frame += 1 # the commits' frame ends here, so --hang-trace-slow prints its profile (HANGSLOW)
+		for _settle: int in range(3): await process_frame
 		if days <= 0: return _end("FOODLOG_END commit bench", 0)
 	# `--token-bench`: the journey replay guards of the slot, three times each, for a token no commit holds.
 	if "--token-bench" in OS.get_cmdline_user_args():
