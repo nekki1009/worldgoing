@@ -221,7 +221,8 @@ func _earned_lesson(f: Dictionary) -> void:
 		_stationed = {}
 		_stand_still(f, "before the lesson")
 		_require(_cell_of(f, int(f.executor)) == cells[0] and _cell_of(f, int(f.commander)) == cells[1], "Teacher and student still stand at the camp")
-	var student: Dictionary = f.team.combat_units[f.team.index_for_identity(int(f.commander))]
+	var student_index: int = f.team.index_for_identity(int(f.commander))
+	var student: Dictionary = f.team.combat_units[student_index]
 	_require(not Technology.learned(student.get("technology", {}), str(f.category)), "Actual original head/student has not acquired target knowledge")
 	var stock: Dictionary = f.data.site.inventory.duplicate(true)
 	var items: Dictionary = f.data.site.item_records.duplicate(true)
@@ -231,8 +232,13 @@ func _earned_lesson(f: Dictionary) -> void:
 	for point: int in 16000:
 		if not actions.is_busy(int(f.executor)): break
 		_earned_point(f)
+	var now_person: Dictionary = actions._person(int(f.commander), false)
+	var now_index: int = f.team.index_for_identity(int(f.commander))
+	print("LESSON_DIAG lesson done: learned %s student_tech %s same_row %s same_owner %s index_then %s index_now %s person_unit %s person_body_tech %s" % [str(Technology.learned(student.get("technology", {}), str(f.category))),
+		str(student.get("technology")), str(f.team.combat_units.has(now_index) and is_same(student, f.team.combat_units[now_index])), str(is_same(now_person.get("owner"), f.team)),
+		str(student_index), str(now_index), str(now_person.get("unit")), str(now_person.body.get("technology") if now_person.get("body") is Dictionary else "-")])
 	_require(not actions.is_busy(int(f.executor)) and is_equal_approx(float(job.elapsed), 300.0) and Technology.learned(student.get("technology", {}), str(f.category)), "Actual whole Lab work completes all 300 teaching seconds and only then learns",
-		{"busy": actions.is_busy(int(f.executor)), "elapsed": float(job.get("elapsed", -1.0)), "learned": Technology.learned(student.get("technology", {}), str(f.category)), "category": str(f.category), "technology": student.get("technology", {}), "message": str(f.controller.message.text) if f.controller.get("message") != null else "", "notices": f.data.site.get("notices", []).slice(-6)})
+		{"busy": actions.is_busy(int(f.executor)), "elapsed": float(job.get("elapsed", -1.0)), "learned": Technology.learned(student.get("technology", {}), str(f.category)), "category": str(f.category), "technology": student.get("technology", {}), "notices": f.data.site.get("notices", []).slice(-6)})
 	for resource: String in stock:
 		if resource != "grain": _require(int(f.data.site.inventory.get(resource, 0)) == int(stock[resource]), "Lesson charges no manufacturing materials: " + resource)
 	_require(int(f.data.site.inventory.get("grain", 0)) <= int(stock.get("grain", 0)) and f.data.site.item_records == items, "No lesson product; actual original food consumption remains permitted")
@@ -271,7 +277,7 @@ func _run() -> void:
 	var replay: Dictionary = f.lab.site_controller.person_actions.prepare_scope_technology(int(f.commander), int(f.executor), category)
 	_require(not replay.ok and replay.code == "ALREADY_LEARNED" and _earned_bytes(f) == unchanged, "Complete project cannot allocate another first-purpose attempt")
 	_earned_lesson(f)
-	var diag_person: Dictionary = f.actions._person(int(f.commander))
+	var diag_person: Dictionary = f.lab.site_controller.person_actions._person(int(f.commander), false)
 	var diag_owner: Variant = diag_person.get("owner")
 	print("LESSON_DIAG person: owner %s unit %s records.has %s actors.has %s owner_record_technology %s body_technology %s" % [str(diag_owner.get_script().resource_path.get_file()) if diag_owner != null and diag_owner.get_script() != null else str(diag_owner),
 		str(diag_person.get("unit")), str(diag_owner.records.has(int(diag_person.unit))) if diag_owner != null and diag_owner.get("records") != null else "-",
