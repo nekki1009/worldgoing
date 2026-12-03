@@ -3,6 +3,21 @@
 更新：2026-12-02 12:55（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
+## 2026-12-03 17:40 – 19:55（台北）N10 修好（遊戲碼 1342752b）；N07 群眾版（61804825）；舊測試第 1 批
+- N10 原因：玩家本人站在格子西緣（x 21.007，有另一具身體同格擠著），300 秒行政做到 204 秒時 x 變成 20.99999、被讀成隔壁格，原規則「格子變了＝移動」就中斷；地面位置其實沒變。1342752b：兩個行政作業的 context 允許「沒在走（無移動目標、未達走速）且只滑到相鄰可通的格」；走路、更遠、受擊、換身體仍中斷。先試過「行政作業者原格就位」（native siege 步），但同格有人時 native 拒絕，且全面就位讓 N02 勞役做不完，已撤回。國家科技家族 26／26（ADMIN1203D），N10 34 秒過。
+- N07：site_n07_funded_lesson_terminal_point_test（GD 軍隊＋GD 接觸工作前綴）退役，改群眾版 site_n07_funded_course_crowd_test：津貼規則要老師站在儲備倉庫門口、門口緊鄰營地（開局營地設在倉庫門旁，同舊夾具）；上完課的學生讓位給下一座；餐食會吃倉庫糧，所以只檢查糧不增、其他不變。PASS（約 30 秒）。
+- N03／N09（顯示模式）：整支建在 GD 軍隊（部署、隊長戰死接替、格子步進），存檔被拒「供糧庫存的原隊伍身分不可重新使用」並撞退役步進。triage-C：群眾版沒有經國家視窗賺得 N03／N09 的測試，已在串上問 Nekki A（改寫群眾版）／B（退役），等回覆。
+- 全套外舊測試第 1 批（SWEEP1203_1，146 支，無頭預設參數）：80 過、66 不過。不過的大多是 9 月 V0.4x 的 GD 角色／軍隊外觀測試（要顯示卡）、6 支跑滿 900 秒逾時；另有一批 region／site 契約測試是規則後來改了（分鐘時鐘、1/60 時鐘、格子退役）。剩下 435 支靜態分類：可無頭 387（SWEEP1203_PLAIN，逾時上限 600）、要顯示 45（SWEEP1203_VISUAL）、要參數 3（SWEEP1203_ARGS）。
+- 下一輪全套 FULL_1203D（501 項＝FULL_1203C＋N10、N07 群眾、military contract、N05 顯示＋第 1 批新過的 80 支；輸出標籤已換成 hy1203eg／hy1203en／cc198_hy_1203e＋ca01_hy_1203e）19:53 開跑；之後跑 SWEEP1203_PLAIN。
+
+## 2026-12-03 14:58 – 17:40（台北）全套 FULL_1203C 414／417；科技節點餘項
+- FULL_1203C（417 項＝FULL_1203B＋F04、F06）：414 過。沒過的 3 項都是我沿用上一輪的輸出標籤被拒（site_siege_crew_asset_prep_visual 兩種「fresh GPU output folder」、site_civilian_atlas_admission「output never reused」），不是遊戲問題；新標籤 hy1203dg／hy1203dn／cc198_hy_1203d＋ca01_hy_1203d 重跑。下一輪全套前記得換這三個標籤。
+- site_military_building_contract：子類別 _run 沒照基底在收尾釋放接觸來源，關機印「material is null」；補 release_contact_source＋一幀，PASS。
+- N07 付費課程終點測試（site_n07_funded_lesson_terminal_point_test）整支是 GD 軍隊＋GD 接觸工作前綴（gd_contact_job_prefix），全 Lab 步進撞已退役的格子交換；照 triage-C 改寫群眾版 site_n07_funded_course_crowd_test（兩名額、真全 Lab 步進、每座 2 糧、首座賺得 N07、冷存）。第一次跑課程 4000 點都沒結束，加診斷重跑中。
+- N10：重新開始的 300 秒行政工作在 204 秒時被 INTERRUPTED（執行者＝玩家本人，身體／受擊／位置三者之一變了；命令仍有效、職位版本沒變）。加了中斷前後的人物狀態診斷重跑中。
+- N05、N03、N09 本來就要顯示模式（e5bb08f2 等），排在佇列用顯示模式跑。
+- 全套外未掃 581 支（OUTSIDE1203 扣掉已跑的），已分 SWEEP1203_1..4（各約 145 支）待跑。
+
 ## 2026-12-03 14:30 – 15:00（台北）新指揮中心接手；F04／F06 課程修好（本機 5f63d63e，未推送）
 - 新指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/03 14:28 起）。
 - 交接的推論更正：玩家本人學會的科技沒有被丟掉，是課程在 0.5 秒就中斷、根本沒上完（LESSON1203E 的診斷本身有存取錯誤，什麼都沒印出；修好後才看到）。
