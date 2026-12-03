@@ -8,7 +8,7 @@ CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/
 - N07：site_n07_funded_lesson_terminal_point_test（GD 軍隊＋GD 接觸工作前綴）退役，改群眾版 site_n07_funded_course_crowd_test：津貼規則要老師站在儲備倉庫門口、門口緊鄰營地（開局營地設在倉庫門旁，同舊夾具）；上完課的學生讓位給下一座；餐食會吃倉庫糧，所以只檢查糧不增、其他不變。PASS（約 30 秒）。
 - N03／N09（顯示模式）：整支建在 GD 軍隊（部署、隊長戰死接替、格子步進），存檔被拒「供糧庫存的原隊伍身分不可重新使用」並撞退役步進。triage-C：群眾版沒有經國家視窗賺得 N03／N09 的測試，已在串上問 Nekki A（改寫群眾版）／B（退役），等回覆。
 - 全套外舊測試第 1 批（SWEEP1203_1，146 支，無頭預設參數）：80 過、66 不過。不過的大多是 9 月 V0.4x 的 GD 角色／軍隊外觀測試（要顯示卡）、6 支跑滿 900 秒逾時；另有一批 region／site 契約測試是規則後來改了（分鐘時鐘、1/60 時鐘、格子退役）。剩下 435 支靜態分類：可無頭 387（SWEEP1203_PLAIN，逾時上限 600）、要顯示 45（SWEEP1203_VISUAL）、要參數 3（SWEEP1203_ARGS）。
-- 下一輪全套 FULL_1203D（501 項＝FULL_1203C＋N10、N07 群眾、military contract、N05 顯示＋第 1 批新過的 80 支；輸出標籤已換成 hy1203eg／hy1203en／cc198_hy_1203e＋ca01_hy_1203e）19:53 開跑；之後跑 SWEEP1203_PLAIN。
+- FULL_1203D（501 項＝FULL_1203C＋N10、N07 群眾、military contract、N05 顯示＋第 1 批新過的 80 支；輸出標籤 hy1203eg／hy1203en／cc198_hy_1203e＋ca01_hy_1203e）19:53–22:11：**501／501 平行全過**（HEAD 8d3df4cb）。下一輪全套用 FULL_1203D，記得再換這三個輸出標籤。之後接著跑 SWEEP1203_PLAIN。
 
 ## 2026-12-03 14:58 – 17:40（台北）全套 FULL_1203C 414／417；科技節點餘項
 - FULL_1203C（417 項＝FULL_1203B＋F04、F06）：414 過。沒過的 3 項都是我沿用上一輪的輸出標籤被拒（site_siege_crew_asset_prep_visual 兩種「fresh GPU output folder」、site_civilian_atlas_admission「output never reused」），不是遊戲問題；新標籤 hy1203dg／hy1203dn／cc198_hy_1203d＋ca01_hy_1203d 重跑。下一輪全套前記得換這三個標籤。
