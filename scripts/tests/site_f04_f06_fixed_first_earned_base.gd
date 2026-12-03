@@ -271,8 +271,22 @@ func _run() -> void:
 	var replay: Dictionary = f.lab.site_controller.person_actions.prepare_scope_technology(int(f.commander), int(f.executor), category)
 	_require(not replay.ok and replay.code == "ALREADY_LEARNED" and _earned_bytes(f) == unchanged, "Complete project cannot allocate another first-purpose attempt")
 	_earned_lesson(f)
+	var diag_person: Dictionary = f.actions._person(int(f.commander))
+	var diag_owner: Variant = diag_person.get("owner")
+	print("LESSON_DIAG person: owner %s unit %s records.has %s actors.has %s owner_record_technology %s body_technology %s" % [str(diag_owner.get_script().resource_path.get_file()) if diag_owner != null and diag_owner.get_script() != null else str(diag_owner),
+		str(diag_person.get("unit")), str(diag_owner.records.has(int(diag_person.unit))) if diag_owner != null and diag_owner.get("records") != null else "-",
+		str(diag_owner.actors.has(int(diag_person.unit))) if diag_owner != null and diag_owner.get("actors") != null else "-",
+		str(diag_owner.records.get(int(diag_person.unit), {}).get("technology")) if diag_owner != null and diag_owner.get("records") != null else "-",
+		str(diag_person.body.get("technology") if diag_person.get("body") is Dictionary else "body not dict")])
+	print("LESSON_DIAG before cold: record %s character %s row %s" % [str(f.lab.crowd_site._records.get(int(f.commander), {}).get("technology")) if f.lab.crowd_site != null else "-",
+		str(f.lab.character.technology), str(f.team.combat_units[f.team.index_for_identity(int(f.commander))].get("technology"))])
 	_cold_resume(f, "earned_student_" + category)
-	_require(Technology.learned(f.team.combat_units[f.team.index_for_identity(int(f.commander))].get("technology", {}), category) and f.data.site.technology_artisans == f.birth, "Cold saved true student learns without reissuing initial artisans")
+	print("LESSON_DIAG after cold: record %s character %s" % [str(f.lab.crowd_site._records.get(int(f.commander), {}).get("technology")) if f.lab.crowd_site != null else "-", str(f.lab.character.technology)])
+	_require(Technology.learned(f.team.combat_units[f.team.index_for_identity(int(f.commander))].get("technology", {}), category) and f.data.site.technology_artisans == f.birth, "Cold saved true student learns without reissuing initial artisans",
+		{"learned": Technology.learned(f.team.combat_units[f.team.index_for_identity(int(f.commander))].get("technology", {}), category), "commander": int(f.commander), "control": int(f.lab.controlled_person_id()), "actor": f.lab.crowd_site != null and f.lab.crowd_site._actors.has(int(f.commander)),
+		"actor_technology": f.lab.crowd_site._actors[int(f.commander)].technology if f.lab.crowd_site != null and f.lab.crowd_site._actors.has(int(f.commander)) else null,
+		"record_technology": f.lab.crowd_site._records.get(int(f.commander), {}).get("technology") if f.lab.crowd_site != null else null,
+		"row_keys": f.team.combat_units[f.team.index_for_identity(int(f.commander))].keys().slice(0, 40)})
 	report[category] = {"first_earned": true, "real_paired_source": PAIRED_GEO_SHA, "resource_pair": PAIRED_RESOURCE_SHA, "research_executor": f.executor, "background_master_not_research_executor": f.master,
 		"true_original_phases": stages, "whole_research_lesson_points": _earned_points, "component_construction_setup_only": true, "station_placement_is_fixture_not_travel": true, "partial_final_cold_and_replay": true, "public_release_and_FULL_G06": "OPEN"}
 	_finish()

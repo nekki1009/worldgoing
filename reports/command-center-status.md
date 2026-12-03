@@ -3,6 +3,23 @@
 更新：2026-12-02 12:55（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
+## 2026-12-03 15:00 交接（context 將滿，換新的指揮中心）
+### 進行中：上課學會的科技讀檔後消失（F04/F06 固定世界科技節點）
+- 現象：site_f04_fixed_first_earned_test、site_f06_fixed_first_earned_test 穩定卡在第 275 行「Cold saved true student learns…」。學生＝玩家本人（commander＝control＝2 號，控制中的群眾名冊成員，不是群眾 actor）。上完課時測試在第 224 行拿到的 `student` 字典有學會的科技，但上課完成後立刻讀 `crowd_site._records[2].technology`、`f.team.combat_units[...].technology`、`lab.character.technology` 都是空的，存檔讀回當然也沒有。
+- 推論：上課完成 `_publish_technology_lesson_completion` → `_body_set(prepared.student, "technology", …)` → 群眾 owner 的 `combat_hot_set` → `CrowdPersonOwner._cold_set(index)`；它在 actors 和 records 都找不到這個 index 時「靜默丟棄」寫入（沒有 else）。玩家本人（host 控制）那個 index 可能不在 owner.records，寫入就消失。最後一個診斷跑 LESSON1203E（印 `LESSON_DIAG person: owner/unit/records.has/actors.has`）結果還沒看：`grep LESSON_DIAG` 該次 godot_verify 的 stdout.log。
+- 若確認：讓玩家本人的冷欄位寫進名冊那一列（或 `_cold_set` 找不到時報錯不要靜默），補一個「玩家本人上課學會 → 存檔 → 讀回仍學會」的測試；再跑 F04、F06、家族 first_earned 系列與全套。這也可能影響玩家本人其他冷欄位（cargo、work_task…）的寫入，要一併檢查。
+- 測試檔 site_f04_f06_fixed_first_earned_base.gd 目前有診斷輸出（LESSON_DIAG、失敗明細），修好後可留明細、拿掉 LESSON_DIAG 的 print。
+- site_person_actions 的課程中斷訊息已拆成受擊／移動／身分來源三種（同一個 INTERRUPTED 代碼）。之前有一次課程 0.5 秒就中斷，之後 7 次都沒再出現。
+
+### 本機未推送（PR #3 目前到 f02bf636）
+- 78b5b0e9 看板：外觀資源結案；7155338b 單人隊存檔被拒修正（＋site_fatigue_test 照 TCM 更新）；6fcb3036 看板：全套外測試掃一輪；以及本筆交接（含課程訊息拆分與測試診斷）。推送要 Nekki 說。
+
+### 待辦清單
+- 下一輪全套用 output/project_command_center/CONTINUOUS_SWITCH/FULL_1203B.json（415 項，含今天新加的 100 項全套外測試與 3 項 v8 勢力快取測試）；跑前換新的 run id 與新標籤（標籤不可重用，見記憶）。
+- 科技節點其他失敗：N10 指令工作量（300 秒只得第一段，之後 UNKNOWN_TECHNOLOGY）、N05 軍械發放外觀流程、N03／N09 需顯示模式、N07 付費課程與戰鬥視窗部署撞到已退役格子軍隊（照 triage-C 規則可退役）、F11 製作目錄已退役；site_military_building_contract 收尾「material is null」。
+- 等 Nekki：圖集 MD5 快取（A）跟重畫圖集一起做；存檔日誌改格式建議先不做。
+- 全套外還有約 600 個舊測試沒掃（多為格子時代、外觀匯入、地圖編輯器），可分批掃。
+
 ## 2026-12-03 12:30 – 14:20（台北）全套沒涵蓋的測試掃一輪；單人隊存檔被拒（本機 7155338b，未推送）
 - 1201 個測試檔裡全套只跑 295 個。先跑最近一個月改過、不在全套的 87 個（技能 K1–K5、學校 E1–E4、軍餉稅收、氣候、職位、監獄等）：預設參數 72 過；失敗的 15 個裡 9 個要特定參數（群眾、案例名）或顯示卡，用正確參數重跑 17 項 14 過（技能 K2、圍城原生、存檔 P5/P6、疲勞、和平時期工作 9 案例）；2 個是格子軍隊已退役、1 個是 11/27 已知的浮點殘差（region_cold_original_matrix）。
 - site_fatigue_test 還在檢查分鐘制（TCM）以前的世界時鐘公式，改成同時檢查現行 game_seconds（120）與 tactical_seconds（90.5）。

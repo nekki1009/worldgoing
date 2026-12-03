@@ -3375,8 +3375,11 @@ func _technology_lesson_context(job: Dictionary) -> Dictionary:
 		if not check.ok: return check
 		var person := _person(identity)
 		var teacher: bool = identity == int(job.executor_id)
-		if int(person.hit) != int(job.executor_hit if teacher else job.student_hit) or lab.terrain.index(person.cell) != int(job.executor_cell if teacher else job.student_cell) \
-			or not is_same(person.body, job.teacher_body if teacher else job.student_body): return Runtime.fail("INTERRUPTED", "原師徒移動、受擊或身分來源已變")
+		# The same refusal as before; the message names which of the three changed (2026-12-03: a lesson in a fixed-world
+		# test broke after half a second, once in two runs, and the message did not say why).
+		if int(person.hit) != int(job.executor_hit if teacher else job.student_hit): return Runtime.fail("INTERRUPTED", "原%s受擊" % ("老師" if teacher else "學生"))
+		if lab.terrain.index(person.cell) != int(job.executor_cell if teacher else job.student_cell): return Runtime.fail("INTERRUPTED", "原%s移動（%s）" % ["老師" if teacher else "學生", str(person.cell)])
+		if not is_same(person.body, job.teacher_body if teacher else job.student_body): return Runtime.fail("INTERRUPTED", "原%s身分來源已變" % ("老師" if teacher else "學生"))
 		if not _technology_consent_valid(identity, job.consents, str(job.technology_purpose)): return Runtime.fail("NO_CONSENT")
 		if Technology.learned(_body_get(person, "technology"), tech_id) != teacher: return Runtime.fail("ALREADY_LEARNED" if not teacher else "NO_TEACHER")
 	return Runtime.ok()
