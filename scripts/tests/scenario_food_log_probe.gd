@@ -540,12 +540,16 @@ func _run() -> void:
 		if days <= 0: return _end("FOODLOG_END journal bench", 0)
 	# `--snapshot-bench`: what a checkpoint capture of this Site costs (the reference index alone, then the whole capture).
 	if "--snapshot-bench" in OS.get_cmdline_user_args():
-		for bench: int in range(3):
+		HangTrace.frame += 1 # the captures are a frame of their own for --hang-trace-slow
+		await process_frame
+		for bench: int in range(int(_arg("snapshot-bench-count", "3"))):
 			var bench_began := Time.get_ticks_usec()
 			var bench_refs: Dictionary = lab._region_owner_references()
 			var bench_indexed := Time.get_ticks_usec()
 			var bench_captured: Dictionary = controller.capture_region_checkpoint("region_checkpoint", true)
 			print("FOODLOG snapshot bench %d: %d references in %.1f ms; capture %s in %.1f ms" % [bench, bench_refs.size(), (bench_indexed - bench_began) / 1000.0, str(bench_captured.get("code", "ok")) if not bench_captured.get("ok", false) else "ok", (Time.get_ticks_usec() - bench_indexed) / 1000.0])
+		HangTrace.frame += 1
+		for _settle: int in range(3): await process_frame
 		var bench_counts: Array = []
 		for bench_key: Variant in lab.terrain.site: bench_counts.append([_containers(lab.terrain.site[bench_key], 0), str(bench_key)])
 		bench_counts.sort_custom(func(left: Array, right: Array) -> bool: return int(left[0]) > int(right[0]))
