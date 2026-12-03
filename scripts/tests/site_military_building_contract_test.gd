@@ -10,8 +10,12 @@ func _run() -> void:
 	_check_military_resize_and_guards()
 	_check_military_large_store()
 	_check_military_people_and_training_store()
+	# Teardown as the base contract does: the people checks prepared a contact source; without the release, shutdown
+	# prints 'Parameter "material" is null' and the run fails after every check passed.
+	TerrainArmy.release_contact_source()
 	assert(completed == 5, "Military building contract did not finish")
 	print("SITE_MILITARY_BUILDING_CONTRACT_PASS: 10..50 rectangular bounds, area-scaled materials/work, original construction and cancellation, same-feature pending resize and occupied/garrison guards, complete 2500-cell barracks and training-ground Store roundtrips with unfinished expansion resume and corrupt-layout rejection; headless contract only")
+	await process_frame
 	quit(0)
 
 func _military_fixture() -> TerrainData:
