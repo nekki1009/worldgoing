@@ -145,4 +145,6 @@ func _run() -> void:
 	if not _check(waiting.morale_retreat_sheltered(), "temporary blocker: replan to available building after release"): return
 	waiting.free()
 	print("SITE MORALE RETREAT RESOLUTION PASS: edge exit, sealed surrender, completed building refuge")
+	TerrainArmy.release_contact_source() # Headless teardown (2026-12-03): else shutdown prints 'material is null'.
+	await process_frame
 	quit(0)
