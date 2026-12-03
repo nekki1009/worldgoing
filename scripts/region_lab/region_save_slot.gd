@@ -823,6 +823,8 @@ func _recover_control_from_files() -> Dictionary:
 			_marker = live_marker
 			control = live_control
 			return {"ok": true}
+	if not known.is_empty() and not bool(known.get("written", false)) and known.get("scope") == scope and FileAccess.file_exists(commits_path.path_join(str(known.name))) \
+			and not FileAccess.file_exists(commits_path.path_join("%020d.json" % (int(known.generation) + 1))):
 		recorded = known.recorded.duplicate(true)
 	else:
 		# Only the file read can leave this placeholder (an empty folder); the known
@@ -975,6 +977,12 @@ func _publish(sites: Dictionary, clock: Dictionary, transfer_token: String = "",
 			manifested.committed = true
 			manifested.generation = 1
 			return manifested
+	# The commit just written (and read back byte for byte) is the latest: the next publish's _recover_control keeps this
+	# slot's marker and clock without reading it, checking its Site files and scanning its factions again. That re-read
+	# took about 0.35 s of every 1.1 s save on the 30th day of a long run (2026-12-03). The usual checks still hold: a
+	# successor file or another scope reads from disk, and so does a marker changed in RAM since ("written").
+	_recover_known_commit[folder] = {"name": "%020d.json" % generation, "generation": generation, "recorded": record.duplicate(true),
+		"scope": _faction_cache_context(), "written": true}
 	_prune_commits(generation)
 	return {"ok": true, "generation": generation}
 

@@ -8,6 +8,7 @@ extends SceneTree
 ## - the Site's people: living, starving (cohorts at hunger >= 48 h) and dead rows, by team.
 ## The run ends early when the controlled person dies (the game then waits for the player), saying how he was fed.
 ## Asked by Nekki 2026-12-01: "村長可吃公糧，也幫我想一下其他身份的情況".
+const PerfTraceProbe = preload("res://scripts/terrain_lab/perf_trace.gd")
 const SITE := "res://scenes/terrain_lab/TerrainLab.tscn"
 const RegionEntry = preload("res://scripts/region_lab/region_entry.gd")
 const ScenarioPeople = preload("res://scripts/main_menu/scenario_people.gd")
@@ -461,6 +462,78 @@ func _run() -> void:
 		print("FOODLOG token bench: %d old transfer tokens found again: %s" % [known_tokens.size(), str(found_all)])
 		print("FOODLOG token bench: %d commit files; %s ms" % [DirAccess.get_files_at(slot.folder.path_join("commits")).size(), str(token_times)])
 		if days <= 0: return _end("FOODLOG_END token bench", 0)
+	# `--journal-bench` (2026-12-03): what the fire clock journal holds and what writing a commit costs, part by part.
+	if "--journal-bench" in OS.get_cmdline_user_args():
+		var clock: Dictionary = slot.control.fire_clock
+		var rows: Array = clock.get("journal", [])
+		var now_game := float(slot.control.logical_game_seconds)
+		var by_age := {"<6h": 0, "6h-1d": 0, "1d-2d": 0, ">2d": 0}
+		var bytes_by_age := {"<6h": 0, "6h-1d": 0, "1d-2d": 0, ">2d": 0}
+		for row: Variant in rows:
+			if not row is Dictionary: continue
+			var age := now_game - float(row.get("game_end", now_game))
+			var bucket := "<6h" if age < 21600.0 else ("6h-1d" if age < 86400.0 else ("1d-2d" if age < 172800.0 else ">2d"))
+			by_age[bucket] = int(by_age[bucket]) + 1
+			bytes_by_age[bucket] = int(bytes_by_age[bucket]) + var_to_bytes(row).size()
+		var marks: Array = []
+		for key: Variant in clock.get("index", {}):
+			var mark: Variant = clock.index[key]
+			if mark is Dictionary: marks.append([int(mark.get("sequence", -1)), str(key)])
+		marks.sort()
+		var first_sequence := int(rows[0].get("first_sequence", -1)) if not rows.is_empty() and rows[0] is Dictionary else -1
+		print("FOODLOG journal bench: %d rows, journal %d bytes, control %d bytes; rows by age %s; bytes by age %s; first row sequence %d; oldest Site marks %s" % [rows.size(), var_to_bytes(rows).size(), var_to_bytes(slot.control).size(), str(by_age), str(bytes_by_age), first_sequence, str(marks.slice(0, 6))])
+		for bench_round: int in range(3):
+			var t0 := Time.get_ticks_usec()
+			var raw := var_to_bytes(slot.control)
+			var t1 := Time.get_ticks_usec()
+			var encoded := Marshalls.raw_to_base64(raw)
+			var t2 := Time.get_ticks_usec()
+			var body := JSON.stringify({"control": {"encoding": "godot_var_v1", "value": encoded}}, "", true, true)
+			var t3 := Time.get_ticks_usec()
+			var digest := body.sha256_text()
+			var t4 := Time.get_ticks_usec()
+			var envelope := JSON.stringify({"payload": body, "checksum": digest}, "	")
+			var t5 := Time.get_ticks_usec()
+			var bench_path := "user://journal_bench_%d.json" % bench_round
+			var bench_file := FileAccess.open(bench_path, FileAccess.WRITE)
+			bench_file.store_string(envelope)
+			bench_file.flush()
+			bench_file.close()
+			var t6 := Time.get_ticks_usec()
+			var read_back := FileAccess.get_file_as_string(bench_path)
+			var t7 := Time.get_ticks_usec()
+			var parsed: Variant = JSON.parse_string(read_back)
+			var t8 := Time.get_ticks_usec()
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(bench_path))
+			print("FOODLOG journal bench %d: var_to_bytes %.1f ms, base64 %.1f ms, stringify %.1f ms, sha256 %.1f ms, envelope %.1f ms, write %.1f ms, read back %.1f ms, parse %.1f ms (%d bytes, parsed %s)" % [bench_round,
+				(t1 - t0) / 1000.0, (t2 - t1) / 1000.0, (t3 - t2) / 1000.0, (t4 - t3) / 1000.0, (t5 - t4) / 1000.0, (t6 - t5) / 1000.0, (t7 - t6) / 1000.0, (t8 - t7) / 1000.0, envelope.length(), str(parsed != null)])
+		# The parts of a publish before its scan: reading the latest commit back, the clock checks, the compaction.
+		for bench_round: int in range(3):
+			var p0 := Time.get_ticks_usec()
+			var recovered: Dictionary = slot._recover_control()
+			var p1 := Time.get_ticks_usec()
+			var checked: Dictionary = slot.validate_fire_clock(slot.control.fire_clock, slot.control.logical_game_seconds)
+			var p2 := Time.get_ticks_usec()
+			var copy: Dictionary = slot.control.fire_clock.duplicate(true)
+			var p3 := Time.get_ticks_usec()
+			var compacted: int = slot.compact_fire_journal(copy, float(slot.control.logical_game_seconds) - slot.FIRE_JOURNAL_EXACT_SECONDS)
+			var p4 := Time.get_ticks_usec()
+			var factions: Variant = RegionFactionQuery.validate(slot.control.faction_registry, float(slot.control.logical_game_seconds))
+			var p5 := Time.get_ticks_usec()
+			var whole_copy: Dictionary = slot.control.duplicate(true)
+			var p6 := Time.get_ticks_usec()
+			print("FOODLOG journal bench publish parts %d: recover %.1f ms (%s), validate_fire_clock %.1f ms (%s), duplicate clock %.1f ms, compact %.1f ms (%d rows), factions validate %.1f ms, duplicate control %.1f ms" % [bench_round,
+				(p1 - p0) / 1000.0, str(recovered.get("ok")), (p2 - p1) / 1000.0, str(checked.get("ok")), (p3 - p2) / 1000.0, (p4 - p3) / 1000.0, compacted, (p5 - p4) / 1000.0, (p6 - p5) / 1000.0])
+		# One real commit with the stage marks of the save path (--perf-trace).
+		for bench_round: int in range(2):
+			var bench_candidate: Dictionary = slot.control.faction_registry.duplicate(true)
+			bench_candidate.revision = int(bench_candidate.revision) + 1
+			PerfTraceProbe.mark("journal_bench_commit_begin")
+			var commit_began := Time.get_ticks_msec()
+			var bench_saved: Dictionary = controller._commit_diplomacy({"ok": true, "registry": bench_candidate}, "")
+			PerfTraceProbe.mark("journal_bench_commit_end")
+			print("FOODLOG journal bench commit %d: %d ms %s; stages %s" % [bench_round, Time.get_ticks_msec() - commit_began, str(bench_saved.get("code", "ok")), JSON.stringify(PerfTraceProbe.flush("journal_bench").get("steps", {}))])
+		if days <= 0: return _end("FOODLOG_END journal bench", 0)
 	# `--snapshot-bench`: what a checkpoint capture of this Site costs (the reference index alone, then the whole capture).
 	if "--snapshot-bench" in OS.get_cmdline_user_args():
 		for bench: int in range(3):
