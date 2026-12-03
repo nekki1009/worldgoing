@@ -8,7 +8,10 @@ CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/
 - 原因：玩家 Site 的分鐘時鐘在第 6 天（慢的一天、很多綁定）突然落後世界 2.13e-4 遊戲秒並一直留著；它的步驟於是結束在世界分鐘之後，冷 Site 重播那段日誌區間（687632 → 687660.000214）時以 REGION_OWNER_UNCLIPPED_ENDPOINT 拒絕、每幀重試，世界永遠停住。冷 Site 本來就在每個原生 frame 把時鐘對齊區間終點。從存下的世界（evidence/LONGRUN_STALL_1204）續跑 7 分鐘內重現；用 --patch（不改檔）印出 _region_owner_action_limit 各項，確認是分鐘相位上限（phase 0.5333 → 28 秒，區間 28.000214 秒）。
 - c1ea35e6：每完成一個區域點，若玩家 Site 時鐘落後世界不到 1 毫秒且沒跨分鐘，就讀世界的點終點（分鐘事件不跳過，跨分鐘的留給下一點）。同條件 10 天每日存檔對照：HEAD 第 6 天 2.13e-4、第 8 天停住；修後最大差 1.1e-8 秒，916 秒跑完。長跑探針現在每天印出點與點之間的最大時鐘差，並支援 --patch=。
 - 根因未明：落差是某一時刻一次跳出來（不是 1e-8 分鐘地板慢慢累積：6 天無存檔與加儀器的 7 天都只到 1e-7），且因實際幀時間不同而不一定出現。儀器補丁產生器（make_gap_diag.py：每點報告差的跳動、SiteRuntime.advance 跳過／被拒／地板丟棄）放在 evidence/LONGRUN_STALL_1204，下次出現時可用。
-- 區域／重播／冷 Site／旅行／山賊等 209 支回歸（CLOCK1204，2 組並行）05:14 開跑。
+- 區域／重播／冷 Site／旅行／山賊等 209 支回歸（CLOCK1204，c1ea35e6 上）：**209／209 平行全過**（05:14–07:33）。
+- 加儀器的長跑再試 4 次（GAP1204A／B）：一次在第 8 天出現 6.4e-5 秒的點間落差，其餘 ≤1.2e-7；儀器的 GAPDIAG 沒印出（可能是 live Lab 的 restore_only 條件擋掉，或落差出現在點與點之間、下一點前又消失），根因仍未定。
+- 顯示模式舊測試 45 支（SWEEP1204_VISUAL，逐支）：13 過（已加入全套）；不過的多半是要 --crowd-test 等參數的群眾顯示測試（約 230 秒才失敗）、4 支 GPU 攻城測試要新輸出資料夾、2 支逾時。
+- FULL_1204A（758 項＝FULL_1203E＋13 支顯示；輸出標籤 hy1204bg／hy1204bn／cc198_hy_1204b＋ca01_hy_1204b）07:34 開跑。
 - 舊測試：site_exchange_readiness_render、site_morale_retreat_resolution 補收尾後過（727a2c11）；site_camp_faction_ui 加 --site-test-ui 過；site_equipment_preparation_jobs、site_fatigue_zero_fast、site_fire_load_guard 改後仍不過，待查。
 
 ## 2026-12-03 22:11 – 12-04 00:05（台北）N03／N09 群眾版（Nekki「依建議」A，e14a88ac）；舊測試第 2 段
