@@ -3,6 +3,11 @@
 更新：2026-12-02 12:55（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
+## 2026-12-03 22:11 – 12-04 00:05（台北）N03／N09 群眾版（Nekki「依建議」A，e14a88ac）；舊測試第 2 段
+- 22:30 Nekki「依建議」→ A：site_n03_aid_ui_earned_test／site_n09_tax_ui_earned_test（GD 軍隊）退役，改 site_nation_shares_ui_crowd_base＋site_n03_aid_ui_crowd_test／site_n09_tax_ui_crowd_test。開局背景沿用舊夾具（三人隊、隊長歷史死亡、玩家接任），之後轉群眾；死亡結算、後勤命令、倉庫實物轉移、300 秒行政（含取消再開）、冷存讀全在群眾上。無頭 PASS（各約 70 秒，1208／1221 檢查）。舊的 GD 基底保留（新基底繼承它）。
+- SWEEP1203_PLAIN（387 支，22:11–23:58）：242 過、145 不過。兩批合計 533 支：322 過（已全部加進全套），分類報告 reports/old-test-sweep-20261203.md：assertion 16、grid-retired 25、timeout 12、needs-visual 2、teardown-material 2、stale-api 2、無訊息 152（verifier 沒寫 FAILURE 行且 result.json 已被保留規則清掉，要重跑才知道）。顯示模式 45 支（SWEEP1203_VISUAL）、要參數 3 支（SWEEP1203_ARGS）未跑。
+- FULL_1203E（745 項＝FULL_1203D＋第 2 段新過的 242 支＋N03／N09 群眾版；輸出標籤 hy1204ag／hy1204an／cc198_hy_1204a＋ca01_hy_1204a）12/04 00:03 開跑。
+
 ## 2026-12-03 17:40 – 19:55（台北）N10 修好（遊戲碼 1342752b）；N07 群眾版（61804825）；舊測試第 1 批
 - N10 原因：玩家本人站在格子西緣（x 21.007，有另一具身體同格擠著），300 秒行政做到 204 秒時 x 變成 20.99999、被讀成隔壁格，原規則「格子變了＝移動」就中斷；地面位置其實沒變。1342752b：兩個行政作業的 context 允許「沒在走（無移動目標、未達走速）且只滑到相鄰可通的格」；走路、更遠、受擊、換身體仍中斷。先試過「行政作業者原格就位」（native siege 步），但同格有人時 native 拒絕，且全面就位讓 N02 勞役做不完，已撤回。國家科技家族 26／26（ADMIN1203D），N10 34 秒過。
 - N07：site_n07_funded_lesson_terminal_point_test（GD 軍隊＋GD 接觸工作前綴）退役，改群眾版 site_n07_funded_course_crowd_test：津貼規則要老師站在儲備倉庫門口、門口緊鄰營地（開局營地設在倉庫門旁，同舊夾具）；上完課的學生讓位給下一座；餐食會吃倉庫糧，所以只檢查糧不增、其他不變。PASS（約 30 秒）。

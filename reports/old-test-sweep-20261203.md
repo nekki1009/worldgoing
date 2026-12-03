@@ -1,0 +1,561 @@
+# 全套外舊測試掃描（2026-12-03）
+
+無頭、預設參數各跑一次（SWEEP1203_1 146 支＋SWEEP1203_PLAIN 387 支）；顯示模式 45 支、要參數 3 支未跑。分類是依失敗訊息自動分的，供後續逐支處理。
+
+## pass（322）
+
+- family_duty_ai_edit_lab_test.gd · 2026-10-21 · 23 s
+- family_duty_ai_edit_test.gd · 2026-10-21 · 9 s
+- family_head_edit_lab_test.gd · 2026-10-22 · 23 s
+- family_head_edit_test.gd · 2026-10-21 · 10 s
+- family_heir_edit_lab_test.gd · 2026-10-22 · 23 s
+- family_heir_edit_test.gd · 2026-10-22 · 10 s
+- family_office_edit_lab_test.gd · 2026-10-22 · 23 s
+- family_office_edit_test.gd · 2026-10-21 · 9 s
+- nation_culture_edit_lab_test.gd · 2026-10-22 · 23 s
+- nation_duty_ai_edit_lab_test.gd · 2026-10-22 · 23 s
+- nation_duty_ai_edit_test.gd · 2026-10-22 · 9 s
+- nation_heir_edit_lab_test.gd · 2026-10-22 · 23 s
+- nation_office_edit_test.gd · 2026-10-22 · 9 s
+- person_reputation_test.gd · 2026-11-05 · 0 s
+- region_departure_fire_endpoint_test.gd · 2026-10-26 · 9 s
+- region_diplomacy_site_test.gd · 2026-11-06 · 29 s
+- region_exact_owner_codec_compat_test.gd · 2026-10-24 · 9 s
+- region_faction_f1a_v2_test.gd · 2026-10-16 · 9 s
+- region_gameplay_ai_test.gd · 2026-10-20 · 21 s
+- region_gameplay_battle_test.gd · 2026-10-09 · 85 s
+- region_gameplay_bind_ticket_test.gd · 2026-10-09 · 9 s
+- region_gameplay_cold_test.gd · 2026-10-09 · 9 s
+- region_gameplay_duty_context_test.gd · 2026-10-09 · 10 s
+- region_gameplay_scene_restore_test.gd · 2026-10-09 · 18 s
+- region_gameplay_selected_restore_test.gd · 2026-11-04 · 31 s
+- region_gameplay_snapshot_test.gd · 2026-10-09 · 9 s
+- region_legacy_noise_test.gd · 2026-10-09 · 11 s
+- region_mountain_pass_contract_test.gd · 2026-10-09 · 15 s
+- region_npc_grant_test.gd · 2026-11-05 · 28 s
+- region_npc_rebellion_test.gd · 2026-11-06 · 28 s
+- region_organization_edit_lab_test.gd · 2026-10-21 · 23 s
+- region_organization_edit_test.gd · 2026-10-21 · 9 s
+- region_organization_portable_test.gd · 2026-10-09 · 9 s
+- region_organization_registry_lab_test.gd · 2026-10-21 · 22 s
+- region_organization_registry_test.gd · 2026-10-21 · 9 s
+- region_organization_stage_lab_test.gd · 2026-10-21 · 24 s
+- region_organization_stage_test.gd · 2026-10-21 · 9 s
+- region_party_runtime_mapping_test.gd · 2026-10-09 · 22 s
+- region_peerage_test.gd · 2026-11-05 · 9 s
+- region_player_contact_site_value_test.gd · 2026-10-24 · 9 s
+- region_ranged_siege_snapshot_contract_test.gd · 2026-10-24 · 9 s
+- region_rebellion_test.gd · 2026-11-05 · 28 s
+- region_route_context_cache_test.gd · 2026-10-10 · 26 s
+- region_route_equivalence_cc107_test.gd · 2026-10-20 · 10 s
+- region_route_semantic_cc107_test.gd · 2026-10-20 · 10 s
+- region_route_terrain_memo_test.gd · 2026-10-10 · 19 s
+- region_sea_contact_navigation_memo_test.gd · 2026-10-13 · 15 s
+- region_siege_arrival_mode_epoch_test.gd · 2026-10-24 · 9 s
+- region_siege_exact_consumer_point_test.gd · 2026-10-24 · 37 s
+- region_siege_persisted_number_test.gd · 2026-10-27 · 9 s
+- region_slot_required_fire_clock_test.gd · 2026-10-22 · 9 s
+- region_start_faction_test.gd · 2026-11-05 · 28 s
+- region_travel_p4_guard_test.gd · 2026-10-17 · 10 s
+- region_travel_p4_resident_guard_test.gd · 2026-10-18 · 9 s
+- site_actor_movement_test.gd · 2026-09-18 · 10 s
+- site_admission_test.gd · 2026-10-20 · 0 s
+- site_army_combat_longrun_test.gd · 2026-10-09 · 10 s
+- site_army_command_save_test.gd · 2026-10-14 · 23 s
+- site_army_contact_source_test.gd · 2026-09-14 · 19 s
+- site_army_exit_surrender_native_test.gd · 2026-10-09 · 0 s
+- site_army_hot_lifecycle_test.gd · 2026-10-09 · 9 s
+- site_army_hot_prepare_test.gd · 2026-10-09 · 9 s
+- site_army_hot_projection_native_test.gd · 2026-10-09 · 10 s
+- site_army_hot_store_native_test.gd · 2026-10-09 · 0 s
+- site_army_idle_native_test.gd · 2026-09-18 · 1 s
+- site_army_logical_state_oracle_test.gd · 2026-10-09 · 0 s
+- site_army_mechanism_gate_test.gd · 2026-10-09 · 10 s
+- site_army_membership_test.gd · 2026-10-16 · 23 s
+- site_army_native_exact_oracle_test.gd · 2026-10-09 · 0 s
+- site_army_render_groups_test.gd · 2026-09-18 · 10 s
+- site_army_roster_test.gd · 2026-10-09 · 22 s
+- site_army_summary_batch_test.gd · 2026-10-16 · 10 s
+- site_audio_actual_site_flow_test.gd · 2026-10-10 · 10 s
+- site_audio_settings_restart_cold_test.gd · 2026-10-10 · 11 s
+- site_audio_settings_save_failure_test.gd · 2026-10-10 · 10 s
+- site_audio_settings_seed_phase1_test.gd · 2026-10-10 · 10 s
+- site_barracks_dense_contract_test.gd · 2026-10-09 · 13 s
+- site_barracks_dense_store_test.gd · 2026-10-09 · 18 s
+- site_barracks_types_contract_test.gd · 2026-10-09 · 96 s
+- site_barracks_types_store_test.gd · 2026-10-09 · 46 s
+- site_boarding_b6_exit_test.gd · 2026-10-20 · 20 s
+- site_boarding_b6_region_guard_test.gd · 2026-10-20 · 21 s
+- site_boarding_begin_test.gd · 2026-10-18 · 36 s
+- site_boarding_channel_death_path_test.gd · 2026-10-20 · 20 s
+- site_boarding_commit_test.gd · 2026-10-20 · 21 s
+- site_boarding_contract_test.gd · 2026-10-20 · 37 s
+- site_boarding_cross_link_test.gd · 2026-10-20 · 21 s
+- site_boarding_crossing_finish_test.gd · 2026-10-20 · 21 s
+- site_boarding_crossing_pure_test.gd · 2026-10-20 · 15 s
+- site_boarding_load_refusal_test.gd · 2026-10-20 · 22 s
+- site_boarding_pair_pure_test.gd · 2026-10-20 · 10 s
+- site_boarding_save_gate_test.gd · 2026-10-20 · 39 s
+- site_boarding_save_load_test.gd · 2026-10-20 · 20 s
+- site_boarding_save_paths_test.gd · 2026-10-20 · 21 s
+- site_boarding_save_sweep_test.gd · 2026-10-20 · 21 s
+- site_boarding_transit_death_test.gd · 2026-10-20 · 21 s
+- site_boarding_transition_pure_test.gd · 2026-10-20 · 10 s
+- site_boarding_unlink_test.gd · 2026-10-20 · 20 s
+- site_bridge_contract_test.gd · 2026-10-09 · 21 s
+- site_building_economy_upgrade_test.gd · 2026-10-20 · 44 s
+- site_building_refuge_whitelist_test.gd · 2026-10-14 · 18 s
+- site_building_ui_test.gd · 2026-10-31 · 12 s
+- site_camp_water_admission_test.gd · 2026-10-16 · 20 s
+- site_cape_role_policy_test.gd · 2026-11-08 · 27 s
+- site_capsule_ring_test.gd · 2026-09-14 · 16 s
+- site_captive_escort_test.gd · 2026-10-10 · 45 s
+- site_captivity_roster_supply_test.gd · 2026-10-20 · 25 s
+- site_captivity_supply_test.gd · 2026-10-20 · 44 s
+- site_combat_atlas_test.gd · 2026-09-18 · 11 s
+- site_combat_phase_test.gd · 2026-10-09 · 16 s
+- site_combat_rules_test.gd · 2026-10-09 · 10 s
+- site_combat_save_test.gd · 2026-11-04 · 20 s
+- site_compiled_contact_batch_guard_test.gd · 2026-09-14 · 0 s
+- site_compiled_contact_mask_history_test.gd · 2026-09-14 · 0 s
+- site_compiled_contact_query_test.gd · 2026-09-14 · 10 s
+- site_compiled_contact_shapes_test.gd · 2026-09-14 · 17 s
+- site_contact_bounds_test.gd · 2026-09-14 · 12 s
+- site_contact_bucket_test.gd · 2026-09-14 · 10 s
+- site_contact_ground_index_test.gd · 2026-09-14 · 10 s
+- site_contact_prepared_test.gd · 2026-10-28 · 11 s
+- site_contact_sort_cull_test.gd · 2026-09-14 · 9 s
+- site_contact_source_compaction_test.gd · 2026-10-16 · 10 s
+- site_controller_work_team_water_test.gd · 2026-10-15 · 24 s
+- site_cross_boundary_wall_test.gd · 2026-10-27 · 13 s
+- site_defection_batch_test.gd · 2026-10-19 · 0 s
+- site_departure_decision_test.gd · 2026-10-18 · 0 s
+- site_duty_ai_site_reset_test.gd · 2026-10-09 · 11 s
+- site_duty_axes_test.gd · 2026-10-09 · 23 s
+- site_duty_culture_legal_test.gd · 2026-10-09 · 27 s
+- site_duty_logistics_ko_test.gd · 2026-10-09 · 24 s
+- site_duty_personality_nation_test.gd · 2026-10-09 · 26 s
+- site_ecology_base_conservation_test.gd · 2026-10-09 · 11 s
+- site_ecology_caller_capacity_test.gd · 2026-10-09 · 101 s
+- site_ecology_core_contract_test.gd · 2026-10-09 · 10 s
+- site_ecology_longrun_owner_test.gd · 2026-11-04 · 47 s
+- site_ecology_longrun_test.gd · 2026-10-13 · 63 s
+- site_ecology_policy_border_test.gd · 2026-10-09 · 11 s
+- site_ecology_region_owner_test.gd · 2026-10-10 · 30 s
+- site_ecology_view_label_test.gd · 2026-10-09 · 10 s
+- site_editor_component_search_test.gd · 2026-09-18 · 1 s
+- site_encirclement_columns_test.gd · 2026-09-18 · 10 s
+- site_encirclement_field_test.gd · 2026-10-09 · 9 s
+- site_equipment_orders_test.gd · 2026-09-14 · 10 s
+- site_equipment_original_prepared_exchange_test.gd · 2026-10-23 · 30 s
+- site_exchange_actor_test.gd · 2026-10-09 · 16 s
+- site_exchange_animation_timings_test.gd · 2026-09-14 · 0 s
+- site_exit_spatial_view_test.gd · 2026-10-09 · 15 s
+- site_family_departure_test.gd · 2026-10-18 · 16 s
+- site_fatigue_master_groups_test.gd · 2026-10-10 · 0 s
+- site_fire_corner_normal_test.gd · 2026-10-09 · 15 s
+- site_fire_environment_test.gd · 2026-10-09 · 10 s
+- site_fire_inventory_components_test.gd · 2026-10-09 · 16 s
+- site_fire_inventory_persistence_test.gd · 2026-10-09 · 15 s
+- site_fire_lifecycle_test.gd · 2026-10-09 · 20 s
+- site_fire_native_bridge_api_test.gd · 2026-10-09 · 0 s
+- site_fire_owner_restore_test.gd · 2026-10-09 · 18 s
+- site_fire_p2_topology_supplement_test.gd · 2026-10-09 · 18 s
+- site_fire_p4_collapse_motion_test.gd · 2026-10-09 · 17 s
+- site_fire_p4_service_repair_test.gd · 2026-10-09 · 28 s
+- site_fire_rain_arrow_test.gd · 2026-10-09 · 12 s
+- site_fire_ranged_crafting_test.gd · 2026-10-09 · 15 s
+- site_fire_ranged_owner_test.gd · 2026-10-09 · 32 s
+- site_fire_ranged_rules_test.gd · 2026-10-09 · 0 s
+- site_fire_runtime_persistence_test.gd · 2026-10-09 · 17 s
+- site_fire_runtime_test.gd · 2026-10-09 · 18 s
+- site_fire_shared_point_contract_test.gd · 2026-10-09 · 17 s
+- site_fire_suppression_runtime_test.gd · 2026-10-09 · 10 s
+- site_fire_transport_paused_test.gd · 2026-10-09 · 27 s
+- site_g06_source_rule_ui_test.gd · 2026-10-15 · 18 s
+- site_garrison_recruit_test.gd · 2026-10-09 · 26 s
+- site_gd_contact_boundary_math_test.gd · 2026-10-10 · 0 s
+- site_gd_contact_lesson_cold_math_test.gd · 2026-10-10 · 0 s
+- site_gd_contact_prefix_release_test.gd · 2026-10-23 · 10 s
+- site_gd_opened_loot_supply_test.gd · 2026-10-11 · 11 s
+- site_gd_rest_terminal_source_test.gd · 2026-10-11 · 11 s
+- site_ground_caller_integration_test.gd · 2026-10-27 · 56 s
+- site_ground_crossing_contract_test.gd · 2026-10-27 · 41 s
+- site_ground_loot_scale_test.gd · 2026-09-14 · 11 s
+- site_ko_army_store_test.gd · 2026-10-16 · 44 s
+- site_ledger_json_stable_test.gd · 2026-10-13 · 16 s
+- site_logistics_ui_test.gd · 2026-10-16 · 44 s
+- site_mount_key_feedback_test.gd · 2026-10-09 · 29 s
+- site_mount_slot_test.gd · 2026-10-31 · 16 s
+- site_mounted_soldier_atlas_test.gd · 2026-10-31 · 4 s
+- site_movement_batch_packet_test.gd · 2026-10-09 · 0 s
+- site_movement_steer_input_test.gd · 2026-09-18 · 13 s
+- site_native_work_provider_test.gd · 2026-10-09 · 10 s
+- site_office_recruit_actor_test.gd · 2026-10-09 · 26 s
+- site_office_recruit_cross_test.gd · 2026-10-09 · 23 s
+- site_office_recruit_test.gd · 2026-10-09 · 24 s
+- site_office_transfer_cadre_test.gd · 2026-10-09 · 25 s
+- site_office_vacant_claim_test.gd · 2026-10-09 · 24 s
+- site_officer_service_test.gd · 2026-10-09 · 24 s
+- site_offices_ui_test.gd · 2026-10-10 · 27 s
+- site_person_actions_shared_prefix_test.gd · 2026-10-14 · 9 s
+- site_person_actions_shared_prefix_vehicle_owner_test.gd · 2026-10-14 · 10 s
+- site_person_actions_test.gd · 2026-10-10 · 10 s
+- site_prison_roster_query_test.gd · 2026-11-06 · 11 s
+- site_prison_storage_test.gd · 2026-10-09 · 10 s
+- site_r3_adoption_test.gd · 2026-10-10 · 20 s
+- site_r3_willingness_test.gd · 2026-10-09 · 10 s
+- site_r4_data_layer_test.gd · 2026-10-15 · 11 s
+- site_r4b_treasury_binding_test.gd · 2026-10-17 · 10 s
+- site_r4c2_coin_ransom_test.gd · 2026-10-18 · 25 s
+- site_r4c_spend_test.gd · 2026-10-17 · 10 s
+- site_r5_designation_lab_test.gd · 2026-10-18 · 12 s
+- site_r5_loss_atomic_lab_test.gd · 2026-10-18 · 48 s
+- site_r5_owner_clock_lab_test.gd · 2026-10-18 · 12 s
+- site_r5_owner_clock_nation_lab_test.gd · 2026-10-18 · 12 s
+- site_r5_owner_clock_settlement_lab_test.gd · 2026-10-18 · 11 s
+- site_r5_settlement_family_lab_test.gd · 2026-10-18 · 12 s
+- site_r5_take_office_lab_test.gd · 2026-10-18 · 12 s
+- site_r5_vacancy_contest_lab_test.gd · 2026-10-18 · 12 s
+- site_r5_vacancy_episode_lab_test.gd · 2026-10-18 · 12 s
+- site_r5_vacancy_nation_lab_test.gd · 2026-10-18 · 12 s
+- site_r5_vacancy_settlement_lab_test.gd · 2026-10-18 · 12 s
+- site_r5_vacancy_tick_lab_test.gd · 2026-10-18 · 12 s
+- site_r5_vacancy_tick_nation_lab_test.gd · 2026-10-18 · 12 s
+- site_r5_vacancy_tick_settlement_lab_test.gd · 2026-10-18 · 12 s
+- site_r6_departure_reference_test.gd · 2026-10-18 · 10 s
+- site_r6_family_departure_lab_test.gd · 2026-10-18 · 12 s
+- site_r6_nation_departure_lab_test.gd · 2026-10-18 · 12 s
+- site_r6_team_departure_lab_test.gd · 2026-10-20 · 27 s
+- site_r6_team_supply_departure_lab_test.gd · 2026-10-20 · 27 s
+- site_r7b_defection_batch_lab_test.gd · 2026-10-20 · 12 s
+- site_r7c0_membership_split_lab_test.gd · 2026-10-20 · 26 s
+- site_r7c_team_batch_lab_test.gd · 2026-10-20 · 26 s
+- site_r7cc_ship_last_member_test.gd · 2026-10-20 · 10 s
+- site_r7e_contest_invitation_lab_test.gd · 2026-10-20 · 12 s
+- site_r7f2_contest_departure_lab_test.gd · 2026-10-20 · 46 s
+- site_ranged_actor_test.gd · 2026-10-09 · 10 s
+- site_ranged_crafting_test.gd · 2026-10-09 · 10 s
+- site_ranged_flow_test.gd · 2026-10-09 · 10 s
+- site_ranged_publication_test.gd · 2026-10-09 · 10 s
+- site_ranged_rules_test.gd · 2026-09-18 · 1 s
+- site_ranged_terminal_batch_owner_test.gd · 2026-10-21 · 12 s
+- site_ransom_representative_busy_test.gd · 2026-10-17 · 27 s
+- site_ransom_ui_scope_test.gd · 2026-10-16 · 26 s
+- site_region_building_summary_test.gd · 2026-10-20 · 10 s
+- site_region_context_clock_literal_test.gd · 2026-10-26 · 10 s
+- site_region_snapshot_json_write_test.gd · 2026-10-27 · 10 s
+- site_resource_oval_test.gd · 2026-09-18 · 10 s
+- site_runtime_typed_terminal_prepare_test.gd · 2026-10-13 · 10 s
+- site_s07_first_earned_workshop_test.gd · 2026-10-10 · 38 s
+- site_s08_first_earned_spares_test.gd · 2026-10-10 · 39 s
+- site_s09_first_earned_engineering_test.gd · 2026-10-10 · 42 s
+- site_s10_first_earned_defense_test.gd · 2026-10-10 · 45 s
+- site_save_size_test.gd · 2026-09-14 · 12 s
+- site_ship_actor_presence_test.gd · 2026-10-09 · 10 s
+- site_ship_definitions_test.gd · 2026-10-09 · 0 s
+- site_ship_fleet_test.gd · 2026-10-09 · 41 s
+- site_ship_json_test.gd · 2026-10-09 · 26 s
+- site_ship_lifecycle_test.gd · 2026-10-09 · 20 s
+- site_ship_naval_evac_ko_test.gd · 2026-10-09 · 30 s
+- site_ship_navigation_test.gd · 2026-10-09 · 20 s
+- site_ship_repair_atomic_test.gd · 2026-10-09 · 11 s
+- site_ship_repair_test.gd · 2026-10-09 · 29 s
+- site_ship_supply_test.gd · 2026-10-09 · 10 s
+- site_ship_transitions_test.gd · 2026-10-09 · 29 s
+- site_ship_transport_test.gd · 2026-10-09 · 20 s
+- site_ship_water_facility_guard_test.gd · 2026-10-20 · 12 s
+- site_ship_water_test.gd · 2026-10-09 · 0 s
+- site_siege_boundary_rules_test.gd · 2026-10-09 · 26 s
+- site_siege_compound_store_binding_test.gd · 2026-10-17 · 9 s
+- site_siege_gate_boundary_edges_test.gd · 2026-10-09 · 32 s
+- site_siege_landing_contract_test.gd · 2026-10-09 · 25 s
+- site_siege_native_contact_test.gd · 2026-10-09 · 16 s
+- site_siege_people_occupancy_owner_test.gd · 2026-11-02 · 26 s
+- site_siege_physical_people_test.gd · 2026-10-09 · 22 s
+- site_siege_runtime_contract_test.gd · 2026-10-09 · 25 s
+- site_siege_stone_contract_test.gd · 2026-10-09 · 25 s
+- site_siege_store_guard_test.gd · 2026-10-25 · 10 s
+- site_siege_surface_batch_contract_test.gd · 2026-10-09 · 23 s
+- site_siege_takeover_ai_contract_test.gd · 2026-10-09 · 25 s
+- site_siege_work_pose_test.gd · 2026-10-09 · 9 s
+- site_social_lab_latch_test.gd · 2026-10-10 · 10 s
+- site_social_proven_day_test.gd · 2026-10-18 · 10 s
+- site_source_track_work_test.gd · 2026-09-14 · 19 s
+- site_static_api_admission_test.gd · 2026-10-09 · 10 s
+- site_store_item_records_native_test.gd · 2026-10-22 · 11 s
+- site_store_json_parallel_test.gd · 2026-10-09 · 9 s
+- site_store_land_condition_rule_save_test.gd · 2026-10-12 · 16 s
+- site_succession_contest_test.gd · 2026-10-18 · 0 s
+- site_succession_designation_test.gd · 2026-10-18 · 9 s
+- site_succession_family_settlement_test.gd · 2026-10-18 · 10 s
+- site_succession_take_office_test.gd · 2026-10-18 · 10 s
+- site_supply_opt_in_test.gd · 2026-10-16 · 27 s
+- site_supply_release_test.gd · 2026-10-20 · 0 s
+- site_survey_stakes_test.gd · 2026-10-13 · 13 s
+- site_sustain_batch_equivalence_test.gd · 2026-10-09 · 10 s
+- site_sustain_life_sample_test.gd · 2026-11-02 · 11 s
+- site_sustain_owner_index_test.gd · 2026-10-09 · 9 s
+- site_sustain_test.gd · 2026-10-09 · 10 s
+- site_t5_captive_terminal_point_test.gd · 2026-10-11 · 12 s
+- site_tactical_ai_state_test.gd · 2026-10-27 · 25 s
+- site_team_departure_test.gd · 2026-10-19 · 10 s
+- site_team_equipment_orders_test.gd · 2026-10-20 · 11 s
+- site_team_fatigue_test.gd · 2026-10-22 · 23 s
+- site_team_sustain_flow_test.gd · 2026-10-16 · 27 s
+- site_technology_artisan_f04_production_test.gd · 2026-10-11 · 30 s
+- site_technology_artisan_f06_production_test.gd · 2026-10-11 · 31 s
+- site_technology_artisan_fixed_f04_test.gd · 2026-10-11 · 56 s
+- site_technology_artisan_fixed_f06_test.gd · 2026-10-11 · 58 s
+- site_technology_artisan_fixed_f11_test.gd · 2026-10-11 · 123 s
+- site_technology_artisan_fixed_f12_test.gd · 2026-10-11 · 109 s
+- site_technology_artisan_g06_f06_gates_test.gd · 2026-10-11 · 169 s
+- site_technology_artisan_g06_f11_gates_test.gd · 2026-10-23 · 226 s
+- site_technology_artisan_g06_f12_gates_test.gd · 2026-10-23 · 139 s
+- site_technology_artisan_g06_three_birth_test.gd · 2026-10-12 · 27 s
+- site_terrain_step_reuse_test.gd · 2026-09-14 · 3 s
+- site_training_work_plan_test.gd · 2026-10-09 · 10 s
+- site_transit_distance_field_native_parity_test.gd · 2026-10-09 · 12 s
+- site_trial_team_choice_test.gd · 2026-10-09 · 10 s
+- site_vacancy_clock_test.gd · 2026-10-18 · 10 s
+- site_vacancy_contest_close_test.gd · 2026-10-18 · 10 s
+- site_vacancy_episode_test.gd · 2026-10-18 · 0 s
+- site_vehicle_view_test.gd · 2026-10-09 · 10 s
+- site_weapon_component_groups_test.gd · 2026-09-18 · 0 s
+- site_work_ai_boundaries_test.gd · 2026-09-18 · 24 s
+- site_work_team_t6_weights_test.gd · 2026-10-15 · 27 s
+- site_work_team_test.gd · 2026-10-09 · 22 s
+- site_work_vehicle_path_test.gd · 2026-09-18 · 19 s
+
+## assertion（16）
+
+- site_camp_faction_ui_test.gd · 2026-10-09 · 40 s · SCRIPT ERROR: Assertion failed: Camp faction checkbox requires --site-test-ui
+- site_combat_character_assets_test.gd · 2026-10-28 · 91 s · SCRIPT ERROR: Invalid access to property or key '_body_index' on a base object of type 'Nil'.
+- site_combat_fixed_step_test.gd · 2026-10-16 · 35 s · SCRIPT ERROR: Assertion failed.
+- site_combat_timing_scalar_test.gd · 2026-09-14 · 18 s · SCRIPT ERROR: Assertion failed.
+- site_combat_weapon_matrix_test.gd · 2026-09-14 · 39 s · SCRIPT ERROR: Invalid access to property or key '_body_index' on a base object of type 'Nil'.
+- site_fatigue_threat_fast_test.gd · 2026-10-10 · 60 s · SCRIPT ERROR: Assertion failed: actor distance 8 must reach the original BFS
+- site_fatigue_two_hop_test.gd · 2026-09-14 · 60 s · SCRIPT ERROR: Assertion failed: actor distance 8: wrong early-return/fallback path
+- site_fire_building_parts_test.gd · 2026-10-09 · 11 s · ERROR: FIRE_PIPELINE_FAIL: Original paid building request { "ok": false, "code": "REQUIREMENTS", "message": "REQUIREMENTS嚗???撌脣遣?嗉???2 蝝? }
+- site_fire_exposure_shared_step_test.gd · 2026-10-09 · 18 s · ERROR: FIRE_SHARED_STEP_FAIL: Action exposure remains 0.6 while original game seconds retain selected multiplier
+- site_fire_native_admission_test.gd · 2026-10-22 · 166 s · SCRIPT ERROR: Out of bounds get index '0' (on base: 'Array[Dictionary]')
+- site_fire_shared_step_test.gd · 2026-10-22 · 17 s · ERROR: FIRE_SHARED_STEP_FAIL: TM-01 shared action interval stays0.2 while original game seconds retain simulation multiplier
+- site_fire_transport_persistence_test.gd · 2026-10-09 · 18 s · ERROR: FIRE_SHARED_STEP_FAIL: Bind restores the original enabled order, target, generation and unpaid personal ammo
+- site_gd_same_unit_sum_original_point_test.gd · 2026-10-11 · 50 s · SCRIPT ERROR: Assertion failed: { "ok": false, "code": "OCCUPIED", "message": "??犖?⊿?蝝?蝒? }
+- site_knockout_recovery_test.gd · 2026-10-14 · 15 s · ERROR: Lab KO clock differs from Site time: speed=0.5 clock=1.0 got=9999.95
+- site_loop_atlas_revalidation_test.gd · 2026-09-18 · 25 s · SCRIPT ERROR: Assertion failed: Only the proven loop setter change can use this revalidation
+- site_mount_fatigue_clock_test.gd · 2026-09-18 · 38 s · SCRIPT ERROR: Invalid assignment of property or key 'faction_id' with value of type 'int' on a base object of type 'Nil'.
+
+## stale-api（2）
+
+- site_equipment_preparation_jobs_test.gd · 2026-09-21 · 11 s · SCRIPT ERROR: Invalid call. Nonexistent function '_original_person_target' in base 'Node (Fixture)'.
+- site_fatigue_zero_fast_test.gd · 2026-10-10 · 2 s · SCRIPT ERROR: Parse Error: The function signature doesn't match the parent. Parent signature is "_advance_fatigue(float, bool = <default>, float = <default>) ->
+
+## grid-retired（25）
+
+- site_fire_acceptance_completion_test.gd · 2026-10-09 · 32 s · ERROR: GRID_SIMULATION_RETIRED: TerrainLab._resolve_exchanges
+- site_fire_body_save_test.gd · 2026-10-09 · 27 s · ERROR: GRID_SIMULATION_RETIRED: TerrainLab._resolve_exchanges
+- site_fire_exposure_surface_death_test.gd · 2026-10-09 · 29 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_fire_exposure_test.gd · 2026-10-09 · 17 s · ERROR: GRID_SIMULATION_RETIRED: TerrainLab._resolve_exchanges
+- site_fire_geometry_test.gd · 2026-10-09 · 30 s · ERROR: GRID_SIMULATION_RETIRED: TerrainLab._resolve_exchanges
+- site_fire_hazard_navigation_test.gd · 2026-10-09 · 40 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_fire_jobs_persistence_test.gd · 2026-10-09 · 24 s · ERROR: GRID_SIMULATION_RETIRED: TerrainLab._resolve_exchanges
+- site_fire_motion_diagnostic_test.gd · 2026-10-09 · 29 s · ERROR: GRID_SIMULATION_RETIRED: TerrainLab._resolve_exchanges
+- site_fire_multi_work_navigation_test.gd · 2026-10-09 · 39 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_fire_navigation_debounce_corridor_test.gd · 2026-10-09 · 39 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_fire_navigation_persistence_test.gd · 2026-10-09 · 40 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_fire_p4_ignite_interrupt_test.gd · 2026-10-09 · 17 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_fire_projectile_pipeline_test.gd · 2026-10-09 · 32 s · ERROR: GRID_SIMULATION_RETIRED: TerrainLab._resolve_exchanges
+- site_fire_suppress_navigation_test.gd · 2026-10-09 · 39 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_fire_suppression_person_test.gd · 2026-10-22 · 27 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_food_delivery_test.gd · 2026-10-22 · 45 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_garrison_test.gd · 2026-10-09 · 45 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_gd_contact_controlled_f12_test.gd · 2026-10-11 · 197 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_gd_contact_supply_f11_test.gd · 2026-10-11 · 196 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_gd_contact_supply_f12_test.gd · 2026-10-11 · 196 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_gd_delivery_mesh_contact_test.gd · 2026-10-18 · 196 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_gd_delivery_prefix_owner_test.gd · 2026-10-15 · 69 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_gd_shiprepair_point_test.gd · 2026-10-11 · 58 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_gd_typed_loot_mesh_test.gd · 2026-10-11 · 196 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_guard_group_test.gd · 2026-10-10 · 47 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+
+## needs-visual（2）
+
+- site_fire_load_guard_test.gd · 2026-10-09 · 15 s · ERROR: FIRE_LOAD_GUARD_FAIL: Use headless with explicit --site-test-ui; no GPU acceptance <null>
+- site_gpu_skinning_test.gd · 2026-09-14 · 64 s · SCRIPT ERROR: Assertion failed: GPU skinning requires a RenderingDevice and float32 Vector3 build
+
+## teardown-material（2）
+
+- site_exchange_readiness_render_test.gd · 2026-09-14 · 24 s · ERROR: Parameter "material" is null.
+- site_morale_retreat_resolution_test.gd · 2026-10-09 · 23 s · ERROR: Parameter "material" is null.
+
+## timeout（12）
+
+- site_animation_loop_prepare_test.gd · 2026-09-18 · 900 s
+- site_armor_triangle_reuse_test.gd · 2026-09-14 · 900 s
+- site_army_buffer_pack_test.gd · 2026-09-18 · 900 s
+- site_army_combat_longrun_report_test.gd · 2026-09-14 · 900 s
+- site_army_partial_weapon_test.gd · 2026-09-14 · 900 s
+- site_army_retained_batch_test.gd · 2026-10-09 · 900 s
+- site_combat_movement_idle_fast_path_test.gd · 2026-10-09 · 600 s
+- site_component_atlas_revalidation_test.gd · 2026-09-18 · 600 s
+- site_exchange_facilities_test.gd · 2026-09-14 · 600 s · SCRIPT ERROR: Assertion failed: A generated, flat, clear two-cell plot must exist
+- site_exchange_flow_test.gd · 2026-11-02 · 600 s · SCRIPT ERROR: Invalid access to property or key 'id' on a base object of type 'Dictionary'.
+- site_fire_clock_journal_test.gd · 2026-10-09 · 600 s · ERROR: FIRE_CLOCK_JOURNAL_FAIL: Four action seconds retain historical scales and total7.5 game seconds
+- site_fire_female_atlas_validation_test.gd · 2026-10-09 · 600 s · SCRIPT ERROR: Assertion failed.
+
+## no-message (result evicted by retention; rerun to see)（152）
+
+- region_controlled_death_restriction_test.gd · 2026-10-10 · 24 s
+- region_crowd_team_relabel_test.gd · 2026-11-05 · 9 s
+- region_joint_departure_cold_checkpoint_test.gd · 2026-10-24 · 62 s
+- region_owner_source_residue_test.gd · 2026-10-24 · 9 s
+- region_party_life_original_test.gd · 2026-11-04 · 29 s
+- region_slot_control_lossless_codec_test.gd · 2026-10-22 · 9 s
+- site_action_elapsed_input_test.gd · 2026-10-09 · 14 s
+- site_actor_batch_bounds_test.gd · 2026-09-14 · 32 s
+- site_actor_cache_retention_test.gd · 2026-09-18 · 9 s
+- site_actor_cloth_batch_test.gd · 2026-09-14 · 9 s
+- site_actor_component_search_test.gd · 2026-09-18 · 9 s
+- site_actor_constant_morph_test.gd · 2026-09-14 · 54 s
+- site_actor_exchange_seek_test.gd · 2026-09-18 · 64 s
+- site_actor_hair_lookup_test.gd · 2026-09-14 · 9 s
+- site_actor_loop_assignment_test.gd · 2026-09-18 · 9 s
+- site_actor_loop_prepare_test.gd · 2026-09-18 · 9 s
+- site_actor_morph_zero_test.gd · 2026-09-18 · 9 s
+- site_actor_preview_rotation_test.gd · 2026-09-14 · 9 s
+- site_actor_weapon_groups_test.gd · 2026-09-18 · 9 s
+- site_aim_lazy_bones_test.gd · 2026-09-14 · 33 s
+- site_appearance_restore_atlas_test.gd · 2026-09-18 · 55 s
+- site_appearance_restore_batch_test.gd · 2026-09-18 · 9 s
+- site_appearance_restore_recipes_test.gd · 2026-09-18 · 120 s
+- site_army_animation_cache_test.gd · 2026-09-14 · 32 s
+- site_army_armor_query_reuse_test.gd · 2026-09-14 · 33 s
+- site_army_baseline_key_test.gd · 2026-10-13 · 32 s
+- site_army_batch_pixels_test.gd · 2026-09-18 · 9 s
+- site_army_cape_query_test.gd · 2026-09-14 · 62 s
+- site_army_collision_mesh_lookup_test.gd · 2026-09-14 · 32 s
+- site_army_compiled_source_lifetime_test.gd · 2026-09-14 · 10 s
+- site_army_component_lookup_test.gd · 2026-09-14 · 33 s
+- site_army_constant_morph_test.gd · 2026-09-14 · 63 s
+- site_army_contact_batch_test.gd · 2026-10-15 · 32 s
+- site_army_equipment_query_test.gd · 2026-09-14 · 33 s
+- site_army_exact_seek_test.gd · 2026-09-14 · 33 s
+- site_army_gender_admission_test.gd · 2026-09-18 · 79 s
+- site_army_held_state_reuse_test.gd · 2026-09-14 · 32 s
+- site_army_hot_retained_integration_test.gd · 2026-10-09 · 24 s
+- site_army_lining_batch_test.gd · 2026-09-14 · 33 s
+- site_army_mechanism_test.gd · 2026-10-09 · 43 s
+- site_army_morph_reset_test.gd · 2026-09-14 · 32 s
+- site_army_native_bound_export_test.gd · 2026-09-14 · 32 s
+- site_army_paused_assigned_test.gd · 2026-09-14 · 33 s
+- site_army_query_labels_test.gd · 2026-09-14 · 32 s
+- site_army_rotation_guard_test.gd · 2026-09-14 · 32 s
+- site_army_scale_realtime_test.gd · 2026-10-09 · 9 s
+- site_army_scale_rules_test.gd · 2026-10-16 · 16 s
+- site_army_source_bounds_test.gd · 2026-09-18 · 32 s
+- site_army_terminal_pose_test.gd · 2026-09-14 · 32 s
+- site_audio_actual_party_flow_test.gd · 2026-11-04 · 30 s
+- site_audio_contract_test.gd · 2026-10-10 · 12 s
+- site_audio_source_hook_test.gd · 2026-10-10 · 9 s
+- site_barracks_dense_captivity_crowd_test.gd · 2026-10-09 · 230 s
+- site_barracks_dense_garrison_crowd_test.gd · 2026-10-09 · 230 s
+- site_barracks_dense_garrison_test.gd · 2026-10-09 · 27 s
+- site_barracks_types_crowd_test.gd · 2026-11-02 · 250 s
+- site_barracks_types_legacy_crowd_test.gd · 2026-11-02 · 229 s
+- site_barracks_types_training_crowd_test.gd · 2026-10-09 · 27 s
+- site_battle_movement_exit_test.gd · 2026-09-18 · 109 s
+- site_battle_spawn_direction_test.gd · 2026-10-09 · 100 s
+- site_building_10k_performance_test.gd · 2026-10-09 · 10 s
+- site_building_longplay_test.gd · 2026-11-02 · 9 s
+- site_building_surface_test.gd · 2026-10-14 · 42 s
+- site_cavalry_crowd_test.gd · 2026-10-31 · 16 s
+- site_combat_idle_append_test.gd · 2026-09-14 · 18 s
+- site_combat_proxy_contract_test.gd · 2026-09-18 · 29 s
+- site_combat_slow_frame_test.gd · 2026-09-14 · 28 s
+- site_compiled_contact_pose_test.gd · 2026-09-14 · 15 s
+- site_continuous_pose_parity_test.gd · 2026-10-09 · 33 s
+- site_controlled_food_delivery_test.gd · 2026-10-16 · 70 s
+- site_controlled_person_actions_test.gd · 2026-10-09 · 40 s
+- site_controlled_retreat_exit_test.gd · 2026-10-09 · 17 s
+- site_corps_authority_test.gd · 2026-10-09 · 30 s
+- site_corps_reposition_move_test.gd · 2026-10-14 · 25 s
+- site_crowd_equipment_order_test.gd · 2026-10-31 · 10 s
+- site_crowd_peacetime_command_test.gd · 2026-11-01 · 10 s
+- site_crowd_peacetime_daily_test.gd · 2026-11-01 · 10 s
+- site_crowd_raw_model_share_test.gd · 2026-10-09 · 15 s
+- site_delivery_duty_test.gd · 2026-10-20 · 25 s
+- site_duty_ai_lab_test.gd · 2026-10-09 · 27 s
+- site_ecology_contract_test.gd · 2026-10-09 · 54 s
+- site_ecology_gpu_test.gd · 2026-10-09 · 9 s
+- site_empty_component_atlas_test.gd · 2026-09-18 · 20 s
+- site_encirclement_save_test.gd · 2026-10-27 · 20 s
+- site_equipment_depot_ui_test.gd · 2026-10-09 · 40 s
+- site_equipment_matrix_live_roundtrip_test.gd · 2026-10-22 · 29 s
+- site_exchange_animation_actor_test.gd · 2026-09-18 · 15 s
+- site_fire_shooting_policy_test.gd · 2026-10-09 · 17 s
+- site_fire_work_multi_test.gd · 2026-10-09 · 17 s
+- site_gd_contact_controlled_f11_test.gd · 2026-10-11 · 190 s
+- site_gd_contact_training_original_point_test.gd · 2026-10-23 · 190 s
+- site_gd_shiprepair_mesh_test.gd · 2026-10-11 · 197 s
+- site_gd_typed_loot_point_test.gd · 2026-10-11 · 21 s
+- site_logistics_ai_acceptance_test.gd · 2026-10-28 · 115 s
+- site_loop_prepare_atlas_test.gd · 2026-09-18 · 20 s
+- site_mount_fatigue_test.gd · 2026-09-18 · 16 s
+- site_move_encounter_test.gd · 2026-10-09 · 17 s
+- site_movement_input_clock_test.gd · 2026-10-10 · 73 s
+- site_multi_army_realtime_test.gd · 2026-10-09 · 10 s
+- site_npc_combat_orders_test.gd · 2026-10-10 · 45 s
+- site_npc_navigation_acceptance_test.gd · 2026-10-28 · 55 s
+- site_opened_food_retention_test.gd · 2026-10-10 · 44 s
+- site_opened_loot_test.gd · 2026-10-22 · 41 s
+- site_partial_exit_food_test.gd · 2026-10-14 · 23 s
+- site_persuasion_crowd_test.gd · 2026-10-31 · 10 s
+- site_player_army_test.gd · 2026-10-09 · 49 s
+- site_player_soldier_test.gd · 2026-09-14 · 29 s
+- site_ranged_army_test.gd · 2026-10-09 · 37 s
+- site_ranged_deployment_test.gd · 2026-10-22 · 34 s
+- site_ranged_orders_test.gd · 2026-10-09 · 52 s
+- site_resource_contract_test.gd · 2026-10-09 · 25 s
+- site_roster_ui_test.gd · 2026-10-09 · 70 s
+- site_scene_test.gd · 2026-09-12 · 27 s
+- site_ship_build_test.gd · 2026-10-09 · 27 s
+- site_ship_combat_test.gd · 2026-10-21 · 19 s
+- site_ship_naval_lifecycle_test.gd · 2026-10-09 · 130 s
+- site_ship_physical_ranged_test.gd · 2026-10-21 · 19 s
+- site_ship_roster_command_test.gd · 2026-10-15 · 1 s
+- site_ship_water_geometry_test.gd · 2026-10-21 · 190 s
+- site_siege_actor_navigation_test.gd · 2026-10-09 · 27 s
+- site_siege_ballista_contract_test.gd · 2026-10-25 · 100 s
+- site_siege_crew_movement_test.gd · 2026-10-09 · 87 s
+- site_siege_native_workteam_test.gd · 2026-10-30 · 10 s
+- site_siege_ram_compound_test.gd · 2026-10-09 · 24 s
+- site_siege_store_roundtrip_test.gd · 2026-11-06 · 23 s
+- site_siege_tower_movement_test.gd · 2026-10-09 · 28 s
+- site_single_troop_contract_test.gd · 2026-10-09 · 52 s
+- site_soldier_pose_parity_test.gd · 2026-09-14 · 32 s
+- site_stockpile_transport_test.gd · 2026-10-09 · 23 s
+- site_store_army_capacity_test.gd · 2026-10-09 · 32 s
+- site_surrender_crowd_test.gd · 2026-10-30 · 9 s
+- site_t6_analysis_public_ui_test.gd · 2026-10-10 · 175 s
+- site_tactical_ai_behavior_test.gd · 2026-10-14 · 20 s
+- site_tactical_ai_retreat_test.gd · 2026-10-14 · 24 s
+- site_team_fatigue_runtime_test.gd · 2026-10-09 · 66 s
+- site_team_sustain_slow_frame_test.gd · 2026-10-09 · 32 s
+- site_technology_artisan_g06_f04_gates_test.gd · 2026-10-11 · 191 s
+- site_technology_f11_gd_mesh_work_test.gd · 2026-10-23 · 191 s
+- site_technology_f12_gd_mesh_work_test.gd · 2026-10-23 · 190 s
+- site_third_team_runtime_test.gd · 2026-10-09 · 80 s
+- site_three_armies_test.gd · 2026-10-10 · 25 s
+- site_trial_roles_test.gd · 2026-10-09 · 90 s
+- site_vehicle_morale_retreat_test.gd · 2026-10-09 · 22 s
+- site_vehicle_review_test.gd · 2026-09-18 · 25 s
+- site_vehicle_route_review_test.gd · 2026-09-18 · 41 s
+- site_vehicle_takeover_test.gd · 2026-10-09 · 18 s
+- site_weapon_groups_atlas_test.gd · 2026-09-18 · 20 s
+- site_weapon_prefix_atlas_test.gd · 2026-09-18 · 20 s
+- site_work_ai_main_test.gd · 2026-09-18 · 120 s
+- site_work_ai_recovery_test.gd · 2026-10-10 · 25 s
+- site_work_team_clock_test.gd · 2026-10-09 · 28 s
+- site_workflow_test.gd · 2026-10-22 · 70 s
+
