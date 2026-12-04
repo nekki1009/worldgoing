@@ -2,7 +2,7 @@
 
 無頭、預設參數各跑一次（SWEEP1203_1 146 支＋SWEEP1203_PLAIN 387 支）；顯示模式 45 支、要參數 3 支未跑。分類是依失敗訊息自動分的，供後續逐支處理。
 
-## pass（322）
+## pass（323）
 
 - family_duty_ai_edit_lab_test.gd · 2026-10-21 · 23 s
 - family_duty_ai_edit_test.gd · 2026-10-21 · 9 s
@@ -309,6 +309,7 @@
 - site_technology_artisan_fixed_f06_test.gd · 2026-10-11 · 58 s
 - site_technology_artisan_fixed_f11_test.gd · 2026-10-11 · 123 s
 - site_technology_artisan_fixed_f12_test.gd · 2026-10-11 · 109 s
+- site_technology_artisan_g06_f04_gates_test.gd · 2026-10-11 · 184 s
 - site_technology_artisan_g06_f06_gates_test.gd · 2026-10-11 · 169 s
 - site_technology_artisan_g06_f11_gates_test.gd · 2026-10-23 · 226 s
 - site_technology_artisan_g06_f12_gates_test.gd · 2026-10-23 · 139 s
@@ -327,67 +328,99 @@
 - site_work_team_test.gd · 2026-10-09 · 22 s
 - site_work_vehicle_path_test.gd · 2026-09-18 · 19 s
 
-## assertion（16）
+## assertion（44）
 
-- site_camp_faction_ui_test.gd · 2026-10-09 · 40 s · SCRIPT ERROR: Assertion failed: Camp faction checkbox requires --site-test-ui
-- site_combat_character_assets_test.gd · 2026-10-28 · 91 s · SCRIPT ERROR: Invalid access to property or key '_body_index' on a base object of type 'Nil'.
-- site_combat_fixed_step_test.gd · 2026-10-16 · 35 s · SCRIPT ERROR: Assertion failed.
-- site_combat_timing_scalar_test.gd · 2026-09-14 · 18 s · SCRIPT ERROR: Assertion failed.
-- site_combat_weapon_matrix_test.gd · 2026-09-14 · 39 s · SCRIPT ERROR: Invalid access to property or key '_body_index' on a base object of type 'Nil'.
-- site_fatigue_threat_fast_test.gd · 2026-10-10 · 60 s · SCRIPT ERROR: Assertion failed: actor distance 8 must reach the original BFS
-- site_fatigue_two_hop_test.gd · 2026-09-14 · 60 s · SCRIPT ERROR: Assertion failed: actor distance 8: wrong early-return/fallback path
-- site_fire_building_parts_test.gd · 2026-10-09 · 11 s · ERROR: FIRE_PIPELINE_FAIL: Original paid building request { "ok": false, "code": "REQUIREMENTS", "message": "REQUIREMENTS嚗???撌脣遣?嗉???2 蝝? }
-- site_fire_exposure_shared_step_test.gd · 2026-10-09 · 18 s · ERROR: FIRE_SHARED_STEP_FAIL: Action exposure remains 0.6 while original game seconds retain selected multiplier
-- site_fire_native_admission_test.gd · 2026-10-22 · 166 s · SCRIPT ERROR: Out of bounds get index '0' (on base: 'Array[Dictionary]')
-- site_fire_shared_step_test.gd · 2026-10-22 · 17 s · ERROR: FIRE_SHARED_STEP_FAIL: TM-01 shared action interval stays0.2 while original game seconds retain simulation multiplier
-- site_fire_transport_persistence_test.gd · 2026-10-09 · 18 s · ERROR: FIRE_SHARED_STEP_FAIL: Bind restores the original enabled order, target, generation and unpaid personal ammo
-- site_gd_same_unit_sum_original_point_test.gd · 2026-10-11 · 50 s · SCRIPT ERROR: Assertion failed: { "ok": false, "code": "OCCUPIED", "message": "??犖?⊿?蝝?蝒? }
-- site_knockout_recovery_test.gd · 2026-10-14 · 15 s · ERROR: Lab KO clock differs from Site time: speed=0.5 clock=1.0 got=9999.95
-- site_loop_atlas_revalidation_test.gd · 2026-09-18 · 25 s · SCRIPT ERROR: Assertion failed: Only the proven loop setter change can use this revalidation
-- site_mount_fatigue_clock_test.gd · 2026-09-18 · 38 s · SCRIPT ERROR: Invalid assignment of property or key 'faction_id' with value of type 'int' on a base object of type 'Nil'.
+- region_controlled_death_restriction_test.gd · 2026-10-10 · 25 s · ERROR: REGION_CONTROLLED_DEATH_RESTRICTION_FAIL: Original pure Travel extracts a detached fixture closure { "ok": false, "code": "NO_TARGET", "message": "?鈭箇
+- region_joint_departure_cold_checkpoint_test.gd · 2026-10-24 · 66 s · ERROR: REGION_SIEGE_COLD_ACTION_EPOCH_FAIL: departure rejects genuine cold debt or future source without publishing or advancing clocks { "ok": false, "code": "
+- region_owner_source_residue_test.gd · 2026-10-24 · 9 s · ERROR: CC154_OWNER_RESIDUE_FAIL same GAME residue exceeds the original combat ACTION conversion and remains rejected
+- region_party_life_original_test.gd · 2026-11-04 · 30 s · ERROR: REGION_GAMEPLAY_SELECTED_RESTORE_FAIL: Two consecutive steps retain SAME original body/holder and publish one shared World sequence each { "ok": true, "p
+- region_slot_control_lossless_codec_test.gd · 2026-10-22 · 9 s · ERROR: REGION_SLOT_CONTROL_CODEC_FAIL: Original interval supplies exact 1/60 clock fixture roundtrip_1 { "ok": true, "epoch": "fire_c8c1cc6d76364bd6f9f5426fc8f4
+- site_action_elapsed_input_test.gd · 2026-10-09 · 15 s · ERROR: Common clock retains only its existing fractional tick
+- site_actor_batch_bounds_test.gd · 2026-09-14 · 33 s · SCRIPT ERROR: Assertion failed.
+- site_actor_constant_morph_test.gd · 2026-09-14 · 55 s · SCRIPT ERROR: Assertion failed.
+- site_actor_exchange_seek_test.gd · 2026-09-18 · 65 s · SCRIPT ERROR: Assertion failed.
+- site_appearance_restore_atlas_test.gd · 2026-09-18 · 55 s · SCRIPT ERROR: Assertion failed: Only the tested narrow restore change is allowed
+- site_appearance_restore_batch_test.gd · 2026-09-18 · 10 s · SCRIPT ERROR: Assertion failed: Unrelated editor changes require a fresh candidate audit
+- site_appearance_restore_recipes_test.gd · 2026-09-18 · 120 s · SCRIPT ERROR: Assertion failed: Unrelated editor changes require a fresh candidate audit
+- site_army_baseline_key_test.gd · 2026-10-13 · 33 s · SCRIPT ERROR: Assertion failed.
+- site_army_cape_query_test.gd · 2026-09-14 · 62 s · SCRIPT ERROR: Assertion failed.
+- site_army_collision_mesh_lookup_test.gd · 2026-09-14 · 33 s · SCRIPT ERROR: Assertion failed.
+- site_army_constant_morph_test.gd · 2026-09-14 · 63 s · SCRIPT ERROR: Assertion failed.
+- site_army_gender_admission_test.gd · 2026-09-18 · 79 s · SCRIPT ERROR: Assertion failed.
+- site_army_lining_batch_test.gd · 2026-09-14 · 33 s · SCRIPT ERROR: Assertion failed.
+- site_army_mechanism_test.gd · 2026-10-09 · 43 s · ERROR: SITE_ARMY_MECHANISM_FAIL ["retained_batch_smoke_missing_or_stale", "pixel_occlusion_missing_or_stale", "render_5k_mechanism_missing_or_stale", "full_orac
+- site_army_morph_reset_test.gd · 2026-09-14 · 32 s · SCRIPT ERROR: Assertion failed.
+- site_army_paused_assigned_test.gd · 2026-09-14 · 32 s · SCRIPT ERROR: Assertion failed.
+- site_army_query_labels_test.gd · 2026-09-14 · 32 s · SCRIPT ERROR: Assertion failed.
+- site_army_source_bounds_test.gd · 2026-09-18 · 32 s · SCRIPT ERROR: Assertion failed.
+- site_audio_actual_party_flow_test.gd · 2026-11-04 · 33 s · ERROR: REGION_GAMEPLAY_SELECTED_RESTORE_FAIL: Actual Party World publishes one positive dual-clock sequence and retains SAME original body/holder { "ok": true, 
+- site_audio_contract_test.gd · 2026-10-10 · 11 s · ERROR: SITE_AUDIO_CONTRACT_FAIL: mono 44100 PCM16 import res://assets/audio/weather_rain_light_loop.wav
+- site_barracks_dense_captivity_crowd_test.gd · 2026-10-09 · 229 s · SCRIPT ERROR: Assertion failed.
+- site_barracks_dense_garrison_crowd_test.gd · 2026-10-09 · 229 s · SCRIPT ERROR: Assertion failed.
+- site_barracks_types_crowd_test.gd · 2026-11-02 · 251 s · SCRIPT ERROR: Assertion failed.
+- site_barracks_types_legacy_crowd_test.gd · 2026-11-02 · 230 s · SCRIPT ERROR: Assertion failed.
+- site_barracks_types_training_crowd_test.gd · 2026-10-09 · 26 s · SCRIPT ERROR: Assertion failed.
+- site_battle_movement_exit_test.gd · 2026-09-18 · 113 s · SCRIPT ERROR: Invalid access to property or key 'command' on a base object of type 'Nil'.
+- site_battle_spawn_direction_test.gd · 2026-10-09 · 100 s · SCRIPT ERROR: Assertion failed: Friendly units count
+- site_building_surface_test.gd · 2026-10-14 · 24 s · SCRIPT ERROR: Assertion failed.
+- site_combat_idle_append_test.gd · 2026-09-14 · 18 s · SCRIPT ERROR: Assertion failed.
+- site_combat_proxy_contract_test.gd · 2026-09-18 · 30 s · SCRIPT ERROR: Assertion failed: Compact test profile must exist and match its sources
+- site_continuous_pose_parity_test.gd · 2026-10-09 · 32 s · SCRIPT ERROR: Assertion failed.
+- site_controlled_food_delivery_test.gd · 2026-10-16 · 69 s · SCRIPT ERROR: Invalid access to property or key 'fatigue' on a base object of type 'Dictionary'.
+- site_controlled_person_actions_test.gd · 2026-10-09 · 40 s · SCRIPT ERROR: Assertion failed.
+- site_siege_ballista_contract_test.gd · 2026-10-25 · 100 s · SCRIPT ERROR: Assertion failed: First siege step advanced calendar at peaceful 60x speed
+- site_siege_store_roundtrip_test.gd · 2026-11-06 · 21 s · ERROR: Roundtrip changed original people or holders: roster[0].act_t added after load (saved {
+- site_single_troop_contract_test.gd · 2026-10-09 · 51 s · SCRIPT ERROR: Out of bounds get index '1' (on base: 'Array[Dictionary]')
+- site_stockpile_transport_test.gd · 2026-10-09 · 22 s · SCRIPT ERROR: Assertion failed.
+- site_t6_analysis_public_ui_test.gd · 2026-10-10 · 173 s · SCRIPT ERROR: Assertion failed.
+- site_vehicle_review_test.gd · 2026-09-18 · 25 s · SCRIPT ERROR: Assertion failed: { "ok": false, "code": "OLD_SAVE_UNSUPPORTED", "message": "OLD_SAVE_UNSUPPORTED嚗???瑼???湛?隢??圈??? }
 
-## stale-api（2）
+## stale-api（6）
 
-- site_equipment_preparation_jobs_test.gd · 2026-09-21 · 11 s · SCRIPT ERROR: Invalid call. Nonexistent function '_original_person_target' in base 'Node (Fixture)'.
-- site_fatigue_zero_fast_test.gd · 2026-10-10 · 2 s · SCRIPT ERROR: Parse Error: The function signature doesn't match the parent. Parent signature is "_advance_fatigue(float, bool = <default>, float = <default>) ->
+- site_army_scale_rules_test.gd · 2026-10-16 · 16 s · SCRIPT ERROR: Parse Error: Could not resolve class "res://scripts/tests/fixtures/site_army_fatigue_reference_v041r.gd".
+- site_combat_slow_frame_test.gd · 2026-09-14 · 28 s · SCRIPT ERROR: Invalid call. Nonexistent function 'place' in base 'Nil'.
+- site_ship_naval_lifecycle_test.gd · 2026-10-09 · 130 s · SCRIPT ERROR: Invalid call. Nonexistent function 'keys' in base 'Array'.
+- site_ship_roster_command_test.gd · 2026-10-15 · 1 s · SCRIPT ERROR: Parse Error: Cannot infer the type of "radius" variable because the value doesn't have a set type.
+- site_ship_water_geometry_test.gd · 2026-10-21 · 190 s · SCRIPT ERROR: Invalid call. Nonexistent function 'person' in base 'Node2D (TerrainArmy)'.
+- site_soldier_pose_parity_test.gd · 2026-09-14 · 32 s · SCRIPT ERROR: Invalid call. Nonexistent function 'restore_appearance' in base 'Nil'.
 
-## grid-retired（25）
+## grid-retired（13）
 
-- site_fire_acceptance_completion_test.gd · 2026-10-09 · 32 s · ERROR: GRID_SIMULATION_RETIRED: TerrainLab._resolve_exchanges
-- site_fire_body_save_test.gd · 2026-10-09 · 27 s · ERROR: GRID_SIMULATION_RETIRED: TerrainLab._resolve_exchanges
-- site_fire_exposure_surface_death_test.gd · 2026-10-09 · 29 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
-- site_fire_exposure_test.gd · 2026-10-09 · 17 s · ERROR: GRID_SIMULATION_RETIRED: TerrainLab._resolve_exchanges
-- site_fire_geometry_test.gd · 2026-10-09 · 30 s · ERROR: GRID_SIMULATION_RETIRED: TerrainLab._resolve_exchanges
-- site_fire_hazard_navigation_test.gd · 2026-10-09 · 40 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
-- site_fire_jobs_persistence_test.gd · 2026-10-09 · 24 s · ERROR: GRID_SIMULATION_RETIRED: TerrainLab._resolve_exchanges
-- site_fire_motion_diagnostic_test.gd · 2026-10-09 · 29 s · ERROR: GRID_SIMULATION_RETIRED: TerrainLab._resolve_exchanges
-- site_fire_multi_work_navigation_test.gd · 2026-10-09 · 39 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
-- site_fire_navigation_debounce_corridor_test.gd · 2026-10-09 · 39 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
-- site_fire_navigation_persistence_test.gd · 2026-10-09 · 40 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
-- site_fire_p4_ignite_interrupt_test.gd · 2026-10-09 · 17 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
-- site_fire_projectile_pipeline_test.gd · 2026-10-09 · 32 s · ERROR: GRID_SIMULATION_RETIRED: TerrainLab._resolve_exchanges
-- site_fire_suppress_navigation_test.gd · 2026-10-09 · 39 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
-- site_fire_suppression_person_test.gd · 2026-10-22 · 27 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
-- site_food_delivery_test.gd · 2026-10-22 · 45 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
-- site_garrison_test.gd · 2026-10-09 · 45 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
-- site_gd_contact_controlled_f12_test.gd · 2026-10-11 · 197 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
-- site_gd_contact_supply_f11_test.gd · 2026-10-11 · 196 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
-- site_gd_contact_supply_f12_test.gd · 2026-10-11 · 196 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
-- site_gd_delivery_mesh_contact_test.gd · 2026-10-18 · 196 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
-- site_gd_delivery_prefix_owner_test.gd · 2026-10-15 · 69 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
-- site_gd_shiprepair_point_test.gd · 2026-10-11 · 58 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
-- site_gd_typed_loot_mesh_test.gd · 2026-10-11 · 196 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
-- site_guard_group_test.gd · 2026-10-10 · 47 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_barracks_dense_garrison_test.gd · 2026-10-09 · 25 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_corps_reposition_move_test.gd · 2026-10-14 · 23 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_ship_combat_test.gd · 2026-10-21 · 18 s · ERROR: GRID_SIMULATION_RETIRED: TerrainLab._resolve_exchanges
+- site_ship_physical_ranged_test.gd · 2026-10-21 · 19 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_siege_actor_navigation_test.gd · 2026-10-09 · 25 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_siege_crew_movement_test.gd · 2026-10-09 · 88 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_siege_ram_compound_test.gd · 2026-10-09 · 23 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_siege_tower_movement_test.gd · 2026-10-09 · 26 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_tactical_ai_behavior_test.gd · 2026-10-14 · 19 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_technology_f11_gd_mesh_work_test.gd · 2026-10-23 · 190 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_technology_f12_gd_mesh_work_test.gd · 2026-10-23 · 190 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_work_ai_recovery_test.gd · 2026-10-10 · 28 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
+- site_work_team_clock_test.gd · 2026-10-09 · 27 s · ERROR: GRID_SIMULATION_RETIRED: SiteCombatMovementCoordinator.combat_logic_tick
 
-## needs-visual（2）
+## needs-visual（12）
 
-- site_fire_load_guard_test.gd · 2026-10-09 · 15 s · ERROR: FIRE_LOAD_GUARD_FAIL: Use headless with explicit --site-test-ui; no GPU acceptance <null>
-- site_gpu_skinning_test.gd · 2026-09-14 · 64 s · SCRIPT ERROR: Assertion failed: GPU skinning requires a RenderingDevice and float32 Vector3 build
+- site_aim_lazy_bones_test.gd · 2026-09-14 · 33 s · SCRIPT ERROR: Assertion failed: Original actor initialization requires the GPU-backed viewport
+- site_army_animation_cache_test.gd · 2026-09-14 · 32 s · SCRIPT ERROR: Assertion failed: Original mesh morph queries require the GPU verifier
+- site_army_armor_query_reuse_test.gd · 2026-09-14 · 33 s · SCRIPT ERROR: Assertion failed: Original armor morph queries require the GPU verifier
+- site_army_component_lookup_test.gd · 2026-09-14 · 33 s · SCRIPT ERROR: Assertion failed: Original mesh morph queries require the GPU verifier
+- site_army_contact_batch_test.gd · 2026-10-15 · 32 s · SCRIPT ERROR: Assertion failed: This contract includes the original woman's live geometry; use the GPU verifier
+- site_army_equipment_query_test.gd · 2026-09-14 · 32 s · SCRIPT ERROR: Assertion failed: Original mesh morph queries require the GPU verifier
+- site_army_exact_seek_test.gd · 2026-09-14 · 33 s · SCRIPT ERROR: Assertion failed: Original mesh morph queries require the GPU verifier
+- site_army_held_state_reuse_test.gd · 2026-09-14 · 33 s · SCRIPT ERROR: Assertion failed: Original morph queries require the GPU verifier
+- site_army_native_bound_export_test.gd · 2026-09-14 · 32 s · SCRIPT ERROR: Assertion failed: Native original model initialization requires GPU
+- site_army_rotation_guard_test.gd · 2026-09-14 · 32 s · SCRIPT ERROR: Assertion failed: Original mesh morph queries require the GPU verifier
+- site_army_scale_realtime_test.gd · 2026-10-09 · 10 s · ERROR: Real GPU window required
+- site_army_terminal_pose_test.gd · 2026-09-14 · 32 s · SCRIPT ERROR: Assertion failed: Original morph projection requires the GPU verifier
 
-## teardown-material（2）
+## teardown-material（4）
 
-- site_exchange_readiness_render_test.gd · 2026-09-14 · 24 s · ERROR: Parameter "material" is null.
-- site_morale_retreat_resolution_test.gd · 2026-10-09 · 23 s · ERROR: Parameter "material" is null.
+- site_army_hot_retained_integration_test.gd · 2026-10-09 · 26 s · ERROR: Parameter "material" is null.
+- site_controlled_retreat_exit_test.gd · 2026-10-09 · 16 s · ERROR: Parameter "material" is null.
+- site_corps_authority_test.gd · 2026-10-09 · 28 s · ERROR: Parameter "material" is null.
+- site_store_army_capacity_test.gd · 2026-10-09 · 31 s · ERROR: Parameter "material" is null.
 
 ## timeout（12）
 
@@ -399,163 +432,108 @@
 - site_army_retained_batch_test.gd · 2026-10-09 · 900 s
 - site_combat_movement_idle_fast_path_test.gd · 2026-10-09 · 600 s
 - site_component_atlas_revalidation_test.gd · 2026-09-18 · 600 s
-- site_exchange_facilities_test.gd · 2026-09-14 · 600 s · SCRIPT ERROR: Assertion failed: A generated, flat, clear two-cell plot must exist
-- site_exchange_flow_test.gd · 2026-11-02 · 600 s · SCRIPT ERROR: Invalid access to property or key 'id' on a base object of type 'Dictionary'.
-- site_fire_clock_journal_test.gd · 2026-10-09 · 600 s · ERROR: FIRE_CLOCK_JOURNAL_FAIL: Four action seconds retain historical scales and total7.5 game seconds
-- site_fire_female_atlas_validation_test.gd · 2026-10-09 · 600 s · SCRIPT ERROR: Assertion failed.
+- site_exchange_facilities_test.gd · 2026-09-14 · 600 s
+- site_exchange_flow_test.gd · 2026-11-02 · 600 s
+- site_fire_clock_journal_test.gd · 2026-10-09 · 600 s
+- site_fire_female_atlas_validation_test.gd · 2026-10-09 · 600 s
 
-## no-message (result evicted by retention; rerun to see)（152）
+## no-message (result evicted by retention; rerun to see)（97）
 
-- region_controlled_death_restriction_test.gd · 2026-10-10 · 24 s
-- region_crowd_team_relabel_test.gd · 2026-11-05 · 9 s
-- region_joint_departure_cold_checkpoint_test.gd · 2026-10-24 · 62 s
-- region_owner_source_residue_test.gd · 2026-10-24 · 9 s
-- region_party_life_original_test.gd · 2026-11-04 · 29 s
-- region_slot_control_lossless_codec_test.gd · 2026-10-22 · 9 s
-- site_action_elapsed_input_test.gd · 2026-10-09 · 14 s
-- site_actor_batch_bounds_test.gd · 2026-09-14 · 32 s
-- site_actor_cache_retention_test.gd · 2026-09-18 · 9 s
+- region_crowd_team_relabel_test.gd · 2026-11-05 · 10 s
+- site_actor_cache_retention_test.gd · 2026-09-18 · 10 s
 - site_actor_cloth_batch_test.gd · 2026-09-14 · 9 s
 - site_actor_component_search_test.gd · 2026-09-18 · 9 s
-- site_actor_constant_morph_test.gd · 2026-09-14 · 54 s
-- site_actor_exchange_seek_test.gd · 2026-09-18 · 64 s
-- site_actor_hair_lookup_test.gd · 2026-09-14 · 9 s
-- site_actor_loop_assignment_test.gd · 2026-09-18 · 9 s
-- site_actor_loop_prepare_test.gd · 2026-09-18 · 9 s
+- site_actor_hair_lookup_test.gd · 2026-09-14 · 10 s
+- site_actor_loop_assignment_test.gd · 2026-09-18 · 10 s
+- site_actor_loop_prepare_test.gd · 2026-09-18 · 10 s
 - site_actor_morph_zero_test.gd · 2026-09-18 · 9 s
 - site_actor_preview_rotation_test.gd · 2026-09-14 · 9 s
-- site_actor_weapon_groups_test.gd · 2026-09-18 · 9 s
-- site_aim_lazy_bones_test.gd · 2026-09-14 · 33 s
-- site_appearance_restore_atlas_test.gd · 2026-09-18 · 55 s
-- site_appearance_restore_batch_test.gd · 2026-09-18 · 9 s
-- site_appearance_restore_recipes_test.gd · 2026-09-18 · 120 s
-- site_army_animation_cache_test.gd · 2026-09-14 · 32 s
-- site_army_armor_query_reuse_test.gd · 2026-09-14 · 33 s
-- site_army_baseline_key_test.gd · 2026-10-13 · 32 s
+- site_actor_weapon_groups_test.gd · 2026-09-18 · 10 s
 - site_army_batch_pixels_test.gd · 2026-09-18 · 9 s
-- site_army_cape_query_test.gd · 2026-09-14 · 62 s
-- site_army_collision_mesh_lookup_test.gd · 2026-09-14 · 32 s
 - site_army_compiled_source_lifetime_test.gd · 2026-09-14 · 10 s
-- site_army_component_lookup_test.gd · 2026-09-14 · 33 s
-- site_army_constant_morph_test.gd · 2026-09-14 · 63 s
-- site_army_contact_batch_test.gd · 2026-10-15 · 32 s
-- site_army_equipment_query_test.gd · 2026-09-14 · 33 s
-- site_army_exact_seek_test.gd · 2026-09-14 · 33 s
-- site_army_gender_admission_test.gd · 2026-09-18 · 79 s
-- site_army_held_state_reuse_test.gd · 2026-09-14 · 32 s
-- site_army_hot_retained_integration_test.gd · 2026-10-09 · 24 s
-- site_army_lining_batch_test.gd · 2026-09-14 · 33 s
-- site_army_mechanism_test.gd · 2026-10-09 · 43 s
-- site_army_morph_reset_test.gd · 2026-09-14 · 32 s
-- site_army_native_bound_export_test.gd · 2026-09-14 · 32 s
-- site_army_paused_assigned_test.gd · 2026-09-14 · 33 s
-- site_army_query_labels_test.gd · 2026-09-14 · 32 s
-- site_army_rotation_guard_test.gd · 2026-09-14 · 32 s
-- site_army_scale_realtime_test.gd · 2026-10-09 · 9 s
-- site_army_scale_rules_test.gd · 2026-10-16 · 16 s
-- site_army_source_bounds_test.gd · 2026-09-18 · 32 s
-- site_army_terminal_pose_test.gd · 2026-09-14 · 32 s
-- site_audio_actual_party_flow_test.gd · 2026-11-04 · 30 s
-- site_audio_contract_test.gd · 2026-10-10 · 12 s
-- site_audio_source_hook_test.gd · 2026-10-10 · 9 s
-- site_barracks_dense_captivity_crowd_test.gd · 2026-10-09 · 230 s
-- site_barracks_dense_garrison_crowd_test.gd · 2026-10-09 · 230 s
-- site_barracks_dense_garrison_test.gd · 2026-10-09 · 27 s
-- site_barracks_types_crowd_test.gd · 2026-11-02 · 250 s
-- site_barracks_types_legacy_crowd_test.gd · 2026-11-02 · 229 s
-- site_barracks_types_training_crowd_test.gd · 2026-10-09 · 27 s
-- site_battle_movement_exit_test.gd · 2026-09-18 · 109 s
-- site_battle_spawn_direction_test.gd · 2026-10-09 · 100 s
+- site_audio_source_hook_test.gd · 2026-10-10 · 10 s
 - site_building_10k_performance_test.gd · 2026-10-09 · 10 s
-- site_building_longplay_test.gd · 2026-11-02 · 9 s
-- site_building_surface_test.gd · 2026-10-14 · 42 s
-- site_cavalry_crowd_test.gd · 2026-10-31 · 16 s
-- site_combat_idle_append_test.gd · 2026-09-14 · 18 s
-- site_combat_proxy_contract_test.gd · 2026-09-18 · 29 s
-- site_combat_slow_frame_test.gd · 2026-09-14 · 28 s
-- site_compiled_contact_pose_test.gd · 2026-09-14 · 15 s
-- site_continuous_pose_parity_test.gd · 2026-10-09 · 33 s
-- site_controlled_food_delivery_test.gd · 2026-10-16 · 70 s
-- site_controlled_person_actions_test.gd · 2026-10-09 · 40 s
-- site_controlled_retreat_exit_test.gd · 2026-10-09 · 17 s
-- site_corps_authority_test.gd · 2026-10-09 · 30 s
-- site_corps_reposition_move_test.gd · 2026-10-14 · 25 s
-- site_crowd_equipment_order_test.gd · 2026-10-31 · 10 s
-- site_crowd_peacetime_command_test.gd · 2026-11-01 · 10 s
+- site_building_longplay_test.gd · 2026-11-02 · 10 s
+- site_camp_faction_ui_test.gd · 2026-10-09 · 40 s
+- site_cavalry_crowd_test.gd · 2026-10-31 · 9 s
+- site_combat_character_assets_test.gd · 2026-10-28 · 91 s
+- site_combat_fixed_step_test.gd · 2026-10-16 · 35 s
+- site_combat_timing_scalar_test.gd · 2026-09-14 · 18 s
+- site_combat_weapon_matrix_test.gd · 2026-09-14 · 39 s
+- site_compiled_contact_pose_test.gd · 2026-09-14 · 9 s
+- site_crowd_equipment_order_test.gd · 2026-10-31 · 9 s
+- site_crowd_peacetime_command_test.gd · 2026-11-01 · 9 s
 - site_crowd_peacetime_daily_test.gd · 2026-11-01 · 10 s
 - site_crowd_raw_model_share_test.gd · 2026-10-09 · 15 s
 - site_delivery_duty_test.gd · 2026-10-20 · 25 s
 - site_duty_ai_lab_test.gd · 2026-10-09 · 27 s
-- site_ecology_contract_test.gd · 2026-10-09 · 54 s
-- site_ecology_gpu_test.gd · 2026-10-09 · 9 s
+- site_ecology_contract_test.gd · 2026-10-09 · 55 s
+- site_ecology_gpu_test.gd · 2026-10-09 · 10 s
 - site_empty_component_atlas_test.gd · 2026-09-18 · 20 s
 - site_encirclement_save_test.gd · 2026-10-27 · 20 s
 - site_equipment_depot_ui_test.gd · 2026-10-09 · 40 s
-- site_equipment_matrix_live_roundtrip_test.gd · 2026-10-22 · 29 s
-- site_exchange_animation_actor_test.gd · 2026-09-18 · 15 s
-- site_fire_shooting_policy_test.gd · 2026-10-09 · 17 s
-- site_fire_work_multi_test.gd · 2026-10-09 · 17 s
+- site_equipment_matrix_live_roundtrip_test.gd · 2026-10-22 · 30 s
+- site_equipment_preparation_jobs_test.gd · 2026-09-21 · 11 s
+- site_exchange_animation_actor_test.gd · 2026-09-18 · 9 s
+- site_exchange_readiness_render_test.gd · 2026-12-04 · 24 s
+- site_fatigue_threat_fast_test.gd · 2026-10-10 · 60 s
+- site_fatigue_two_hop_test.gd · 2026-09-14 · 60 s
+- site_fire_building_parts_test.gd · 2026-10-09 · 11 s
+- site_fire_exposure_shared_step_test.gd · 2026-10-09 · 18 s
+- site_fire_exposure_surface_death_test.gd · 2026-10-09 · 29 s
+- site_fire_exposure_test.gd · 2026-10-09 · 17 s
+- site_fire_native_admission_test.gd · 2026-10-22 · 166 s
+- site_fire_projectile_pipeline_test.gd · 2026-10-09 · 32 s
+- site_fire_shared_step_test.gd · 2026-10-22 · 17 s
+- site_fire_shooting_policy_test.gd · 2026-10-09 · 16 s
+- site_fire_transport_persistence_test.gd · 2026-10-09 · 18 s
+- site_fire_work_multi_test.gd · 2026-10-09 · 16 s
+- site_garrison_test.gd · 2026-10-09 · 45 s
 - site_gd_contact_controlled_f11_test.gd · 2026-10-11 · 190 s
 - site_gd_contact_training_original_point_test.gd · 2026-10-23 · 190 s
-- site_gd_shiprepair_mesh_test.gd · 2026-10-11 · 197 s
-- site_gd_typed_loot_point_test.gd · 2026-10-11 · 21 s
+- site_gd_same_unit_sum_original_point_test.gd · 2026-10-11 · 50 s
+- site_gd_shiprepair_mesh_test.gd · 2026-10-11 · 190 s
+- site_gd_shiprepair_point_test.gd · 2026-10-11 · 58 s
+- site_gd_typed_loot_point_test.gd · 2026-10-11 · 13 s
+- site_gpu_skinning_test.gd · 2026-09-14 · 64 s
+- site_knockout_recovery_test.gd · 2026-10-14 · 15 s
 - site_logistics_ai_acceptance_test.gd · 2026-10-28 · 115 s
+- site_loop_atlas_revalidation_test.gd · 2026-09-18 · 25 s
 - site_loop_prepare_atlas_test.gd · 2026-09-18 · 20 s
-- site_mount_fatigue_test.gd · 2026-09-18 · 16 s
-- site_move_encounter_test.gd · 2026-10-09 · 17 s
+- site_morale_retreat_resolution_test.gd · 2026-12-04 · 23 s
+- site_mount_fatigue_clock_test.gd · 2026-09-18 · 38 s
+- site_mount_fatigue_test.gd · 2026-09-18 · 10 s
+- site_move_encounter_test.gd · 2026-10-09 · 16 s
 - site_movement_input_clock_test.gd · 2026-10-10 · 73 s
 - site_multi_army_realtime_test.gd · 2026-10-09 · 10 s
-- site_npc_combat_orders_test.gd · 2026-10-10 · 45 s
+- site_npc_combat_orders_test.gd · 2026-10-10 · 46 s
 - site_npc_navigation_acceptance_test.gd · 2026-10-28 · 55 s
 - site_opened_food_retention_test.gd · 2026-10-10 · 44 s
-- site_opened_loot_test.gd · 2026-10-22 · 41 s
+- site_opened_loot_test.gd · 2026-10-22 · 40 s
 - site_partial_exit_food_test.gd · 2026-10-14 · 23 s
 - site_persuasion_crowd_test.gd · 2026-10-31 · 10 s
 - site_player_army_test.gd · 2026-10-09 · 49 s
-- site_player_soldier_test.gd · 2026-09-14 · 29 s
-- site_ranged_army_test.gd · 2026-10-09 · 37 s
-- site_ranged_deployment_test.gd · 2026-10-22 · 34 s
-- site_ranged_orders_test.gd · 2026-10-09 · 52 s
+- site_player_soldier_test.gd · 2026-09-14 · 28 s
+- site_ranged_army_test.gd · 2026-10-09 · 35 s
+- site_ranged_deployment_test.gd · 2026-10-22 · 33 s
+- site_ranged_orders_test.gd · 2026-10-09 · 50 s
 - site_resource_contract_test.gd · 2026-10-09 · 25 s
 - site_roster_ui_test.gd · 2026-10-09 · 70 s
-- site_scene_test.gd · 2026-09-12 · 27 s
-- site_ship_build_test.gd · 2026-10-09 · 27 s
-- site_ship_combat_test.gd · 2026-10-21 · 19 s
-- site_ship_naval_lifecycle_test.gd · 2026-10-09 · 130 s
-- site_ship_physical_ranged_test.gd · 2026-10-21 · 19 s
-- site_ship_roster_command_test.gd · 2026-10-15 · 1 s
-- site_ship_water_geometry_test.gd · 2026-10-21 · 190 s
-- site_siege_actor_navigation_test.gd · 2026-10-09 · 27 s
-- site_siege_ballista_contract_test.gd · 2026-10-25 · 100 s
-- site_siege_crew_movement_test.gd · 2026-10-09 · 87 s
-- site_siege_native_workteam_test.gd · 2026-10-30 · 10 s
-- site_siege_ram_compound_test.gd · 2026-10-09 · 24 s
-- site_siege_store_roundtrip_test.gd · 2026-11-06 · 23 s
-- site_siege_tower_movement_test.gd · 2026-10-09 · 28 s
-- site_single_troop_contract_test.gd · 2026-10-09 · 52 s
-- site_soldier_pose_parity_test.gd · 2026-09-14 · 32 s
-- site_stockpile_transport_test.gd · 2026-10-09 · 23 s
-- site_store_army_capacity_test.gd · 2026-10-09 · 32 s
+- site_scene_test.gd · 2026-09-12 · 26 s
+- site_ship_build_test.gd · 2026-10-09 · 26 s
+- site_siege_native_workteam_test.gd · 2026-10-30 · 9 s
 - site_surrender_crowd_test.gd · 2026-10-30 · 9 s
-- site_t6_analysis_public_ui_test.gd · 2026-10-10 · 175 s
-- site_tactical_ai_behavior_test.gd · 2026-10-14 · 20 s
-- site_tactical_ai_retreat_test.gd · 2026-10-14 · 24 s
-- site_team_fatigue_runtime_test.gd · 2026-10-09 · 66 s
+- site_tactical_ai_retreat_test.gd · 2026-10-14 · 23 s
+- site_team_fatigue_runtime_test.gd · 2026-10-09 · 65 s
 - site_team_sustain_slow_frame_test.gd · 2026-10-09 · 32 s
-- site_technology_artisan_g06_f04_gates_test.gd · 2026-10-11 · 191 s
-- site_technology_f11_gd_mesh_work_test.gd · 2026-10-23 · 191 s
-- site_technology_f12_gd_mesh_work_test.gd · 2026-10-23 · 190 s
-- site_third_team_runtime_test.gd · 2026-10-09 · 80 s
-- site_three_armies_test.gd · 2026-10-10 · 25 s
-- site_trial_roles_test.gd · 2026-10-09 · 90 s
-- site_vehicle_morale_retreat_test.gd · 2026-10-09 · 22 s
-- site_vehicle_review_test.gd · 2026-09-18 · 25 s
-- site_vehicle_route_review_test.gd · 2026-09-18 · 41 s
-- site_vehicle_takeover_test.gd · 2026-10-09 · 18 s
+- site_third_team_runtime_test.gd · 2026-10-09 · 79 s
+- site_three_armies_test.gd · 2026-10-10 · 24 s
+- site_trial_roles_test.gd · 2026-10-09 · 89 s
+- site_vehicle_morale_retreat_test.gd · 2026-10-09 · 20 s
+- site_vehicle_route_review_test.gd · 2026-09-18 · 40 s
+- site_vehicle_takeover_test.gd · 2026-10-09 · 16 s
 - site_weapon_groups_atlas_test.gd · 2026-09-18 · 20 s
 - site_weapon_prefix_atlas_test.gd · 2026-09-18 · 20 s
 - site_work_ai_main_test.gd · 2026-09-18 · 120 s
-- site_work_ai_recovery_test.gd · 2026-10-10 · 25 s
-- site_work_team_clock_test.gd · 2026-10-09 · 28 s
-- site_workflow_test.gd · 2026-10-22 · 70 s
+- site_workflow_test.gd · 2026-10-22 · 69 s
 
