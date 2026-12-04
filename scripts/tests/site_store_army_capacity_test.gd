@@ -57,6 +57,9 @@ func _run() -> void:
 	assert(not Store.save(data, SAVE).ok, "The 5001st roster row must be rejected")
 	assert(FileAccess.get_file_as_string(SAVE).sha256_text() == original_checksum)
 	print("SITE_STORE_ARMY_CAPACITY_PASS teams=50 rows=5000 roundtrip=true 51st_team_rejected=true 5001st_row_rejected=true bytes=%d" % FileAccess.get_file_as_bytes(SAVE).size())
+	# Release the shared contact source and let one frame pass before quitting (else "material is null" at exit, 12/05).
+	TerrainArmy.release_contact_source()
+	await process_frame
 	quit(0)
 
 func _team_snapshot(data: TerrainData, identity: int, count: int, cells: Array[Vector2i]) -> Dictionary:

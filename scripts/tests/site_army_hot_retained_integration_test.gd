@@ -365,4 +365,7 @@ func _run() -> void:
 	output.close()
 	print("ARMY_HOT_RETAINED_INTEGRATION_PASS")
 	army.free()
+	# Release the shared contact source and let one frame pass before quitting (else "material is null" at exit, 12/05).
+	TerrainArmy.release_contact_source()
+	await process_frame
 	quit(0)
