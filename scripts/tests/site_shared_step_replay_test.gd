@@ -494,7 +494,9 @@ func _run() -> void:
 	# serialized); the KW21 layout is unchanged.
 	# 12/01 (疲勞 2B、走路路線): World gained fatigue_busy (what keeps a formation from resting) and standing_mask (a host query);
 	# step and query code only, nothing serialized; the KW21 layout is unchanged.
-	if not _require(FileAccess.get_sha256("res://native/crowd10k/src/crowd_core.hpp") == "33d61c693cfc12a68c3f1c27804f7300b11239380604610cca83b82278a2be24", "fixed KW21 serializer crowd_core.hpp for typed byte comparison"): return
+	# 12/05 (群眾音效投射): World gained the audio projection (configure_audio, audio_emit/steps and its readers; presentation
+	# only, never serialized or hashed); the KW21 layout is unchanged.
+	if not _require(FileAccess.get_sha256("res://native/crowd10k/src/crowd_core.hpp") == "91cc2767c011bf38a57c0e1b4d4a511a7e8a9a333d5532979bef63a1b17ee88a", "fixed KW21 serializer crowd_core.hpp for typed byte comparison"): return
 	root.gui_embed_subwindows = true
 	var initial := _initial()
 	if failed: return

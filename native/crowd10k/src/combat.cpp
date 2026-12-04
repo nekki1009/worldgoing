@@ -196,6 +196,18 @@ void World::push_event(EventKind k, int soldier, int other_soldier) {
 		e.fatigue_rest = f.fatigue_rest;
 	}
 	events.push_back(e);
+	if (audio_on_ && soldier >= 0) {
+		if (k == EV_KO || k == EV_DEATH) {
+			audio_emit(AU_DOWN, soldier, -1, px[soldier], py[soldier], 0.0, 0);
+			for (int64_t watched : audio_watch_)
+				if (watched == e.person && e.person > 0 && audio_invalid_.size() < (size_t)AUDIO_LIMIT * 3) {
+					audio_invalid_.push_back(e.person); audio_invalid_.push_back(soldier); audio_invalid_.push_back(++audio_serial_);
+					break;
+				}
+		} else if (k == EV_SHOT && !host_ranged_delegate) { // a host-delegated release already sounds from the Lab's paid flight
+			audio_emit(equip[soldier].family == rules::F_CROSSBOW ? AU_CROSSBOW : AU_BOW, soldier, -1, px[soldier], py[soldier], 0.0, 0);
+		}
+	}
 	if (k==EV_DEATH && work_point_active_) {
 		const auto &p=work_point_pools_[e.formation];
 		work_point_deaths_.push_back({events.size()-1,e.formation,e.person,p.native_charge,e.fatigue,e.fatigue_rest,e.fatigue,e.fatigue_rest});
@@ -224,6 +236,7 @@ bool World::apply_melee_contact(int i, double hp_loss, double stun_add) {
 	    || hp_loss < 0 || stun_add < 0) return false;
 	if (!alive(i)) return true;
 	apply_contact(i, hp_loss, stun_add); // Original revision, interruptions, KO/death and combat marks.
+	if (audio_on_ && hp_loss > 0.0) audio_emit(AU_HURT, i, -1, px[i], py[i], 0.0, 0);
 	if (hp[i] > 0.0 && ko[i] <= 0.0 && getup[i] <= 0.0 && hp_loss > 0.0) {
 		set_visual(i, V_HIT);
 		if (rescue_of[i] >= 0) cancel_actions_involving(i);
@@ -410,6 +423,15 @@ void World::exchange_round_run() {
 		if (all_won) set_visual(i, e.big_wins > 0 ? V_ATTACK_HEAVY : V_ATTACK);
 		else if (e.count == 1 && e.draws == 1) set_visual(i, V_GUARD);
 		else set_visual(i, e.big_losses > 0 || e.knock ? V_KNOCKBACK : V_HIT);
+		if (audio_on_) {
+			// The original exchange sounds (TerrainLab._audio_exchange_snapshot): one contact at the pair's midpoint, a hurt
+			// for each side that loses hp; a single guarded draw behind a shield is a shield knock.
+			const int o2 = e.r_other;
+			if (o2 >= 0 && (i < o2 || ex_acc_[o2].r_other != i))
+				audio_emit(AU_CONTACT, i, person_id[o2], 0.5 * ((double)px[i] + px[o2]), 0.5 * ((double)py[i] + py[o2]), 0.0, 0);
+			if (e.hp > 0.0) audio_emit(AU_HURT, i, o2 >= 0 ? person_id[o2] : -1, px[i], py[i], 0.0, 0);
+			else if (e.count == 1 && e.draws == 1 && equip[i].shield) audio_emit(AU_SHIELD, i, o2 >= 0 ? person_id[o2] : -1, px[i], py[i], 0.0, 0);
+		}
 		striker_person_ = e.r_other >= 0 ? person_id[e.r_other] : -1;
 		apply_contact(i, e.hp, e.stun);
 		striker_person_ = -1;
@@ -566,7 +588,11 @@ void World::projectiles_advance(float dt) {
 			}
 			if (tgt >= 0) break;
 		}
-		if (tgt < 0) { if (blocked) stats.blocked++; else stats.empty++; continue; }
+		if (tgt < 0) {
+			if (blocked) stats.blocked++; else stats.empty++;
+			if (audio_on_) audio_emit(AU_IMPACT, p.shooter, -1, p.target.x + 0.5, p.target.y + 0.5, 0.0, 0);
+			continue;
+		}
 		RangedDefense d;
 		d.moving = vx[tgt] * vx[tgt] + vy[tgt] * vy[tgt] > 0.25f;
 		d.shield = equip[tgt].shield;
@@ -583,6 +609,11 @@ void World::projectiles_advance(float dt) {
 		striker_person_ = p.shooter_id;
 		apply_contact(tgt, r.hp, r.stun);
 		striker_person_ = -1;
+		if (audio_on_) {
+			if (r.hp > 0.0) audio_emit(AU_HURT, tgt, p.shooter_id, px[tgt], py[tgt], 0.0, 0);
+			else if (d.shield) audio_emit(AU_SHIELD, tgt, p.shooter_id, px[tgt], py[tgt], 0.0, 0);
+			else audio_emit(AU_IMPACT, tgt, p.shooter_id, px[tgt], py[tgt], 0.0, 0);
+		}
 		if (alive(tgt) && ko[tgt] <= 0.0 && getup[tgt] <= 0.0 && r.hp > 0.0) {
 			set_visual(tgt, V_HIT);
 			if (rescue_of[tgt] >= 0) cancel_actions_involving(tgt);
@@ -1327,6 +1358,80 @@ void World::cav_settle() {
 		if (sp < 1e-6f) continue;
 		cav_resolve(i, v, sp, cav_cand_vx[i] / sp, cav_cand_vy[i] / sp);
 	}
+}
+
+// ---------------------------------------------------------------- audio projection (presentation only, 2026-12-05)
+void World::configure_audio(bool enabled, int64_t frame, int64_t epoch, int player, int64_t controlled,
+		const std::vector<int32_t> &bases, const std::vector<int64_t> &watch) {
+	audio_events_.clear();
+	audio_invalid_.clear();
+	audio_on_ = enabled;
+	audio_frame_ = frame; audio_epoch_ = epoch; audio_player_ = player; audio_controlled_ = controlled;
+	for (int k = 0; k < 9; ++k) audio_base_[k] = k < (int)bases.size() ? bases[(size_t)k] : 0;
+	audio_watch_ = watch;
+	if (!enabled) audio_stride_.assign(audio_stride_.size(), 0.f); // a silent stretch starts every stride afresh
+}
+
+void World::audio_emit(int kind, int i, int64_t other_person, double x, double y, double duration, int64_t flags) {
+	if (!audio_on_ || kind < 0 || kind > AU_DOWN || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(duration)) return;
+	const int64_t person = i >= 0 && i < soldier_count() ? person_id[i] : -1;
+	if (kind != AU_CONTACT && person <= 0) return; // only a contact may sound without a person of its own
+	const bool mounted_step = kind == AU_STEP && (flags & 4);
+	int64_t score = audio_base_[mounted_step ? 8 : kind];
+	if (person > 0 && person == audio_controlled_) score += 100;
+	else if (kind == AU_CONTACT && other_person > 0 && other_person == audio_controlled_) score += 100;
+	AudioEvent ev{};
+	ev.meta[0] = kind;
+	ev.meta[1] = kind == AU_CONTACT ? 0 : person; // the original contact carries no person (it ranks by the pair's place)
+	ev.meta[2] = other_person > 0 ? other_person : 0;
+	ev.meta[3] = std::max(0, i);
+	ev.meta[4] = (int64_t)tick;
+	ev.meta[5] = ++audio_serial_;
+	ev.meta[6] = flags;
+	ev.meta[7] = score;
+	ev.geom[0] = x; ev.geom[1] = y; ev.geom[2] = 0.0; ev.geom[3] = duration;
+	ev.order = ++audio_order_;
+	if ((int)audio_events_.size() < AUDIO_LIMIT) { audio_events_.push_back(ev); return; }
+	// Full: the new event replaces the weakest (lowest score, then the latest) only when it ranks higher.
+	size_t worst = 0;
+	for (size_t k = 1; k < audio_events_.size(); ++k) {
+		const AudioEvent &a = audio_events_[k], &b = audio_events_[worst];
+		if (a.meta[7] < b.meta[7] || (a.meta[7] == b.meta[7] && a.order > b.order)) worst = k;
+	}
+	if (score > audio_events_[worst].meta[7]) audio_events_[worst] = ev;
+}
+
+void World::audio_steps(double seconds) {
+	if (!audio_on_ || !(seconds > 0.0)) return;
+	const int n = soldier_count();
+	if ((int)audio_stride_.size() < n) audio_stride_.resize((size_t)n, 0.f);
+	for (int i = 0; i < n && i < (int)action_motion.size(); ++i) {
+		if (person_id[i] <= 0 || !alive(i) || ko[i] > 0.0 || is_aboard(i) || knock_t[i] > 0.0) { audio_stride_[i] = 0.f; continue; }
+		const MotionSegment &m = action_motion[(size_t)i];
+		const float dx = m.to_x - m.from_x, dy = m.to_y - m.from_y;
+		const float d = std::sqrt(dx * dx + dy * dy);
+		if (!(d > 1e-4f) || d > 4.f) { audio_stride_[i] = 0.f; continue; } // standing (or a jump that is no walk)
+		audio_stride_[i] += d;
+		if (audio_stride_[i] < AUDIO_STRIDE) continue;
+		audio_stride_[i] = std::fmod(audio_stride_[i], AUDIO_STRIDE);
+		const double speed = (double)d / seconds;
+		const int64_t flags = 1 | (running[i] ? 2 : 0) | (mounted[i] ? 4 : 0);
+		audio_emit(AU_STEP, i, -1, px[i], py[i], (double)AUDIO_STRIDE / speed, flags);
+	}
+}
+
+std::vector<int64_t> World::audio_metadata() const {
+	std::vector<int64_t> out;
+	out.reserve(audio_events_.size() * 8);
+	for (const AudioEvent &ev : audio_events_) out.insert(out.end(), ev.meta, ev.meta + 8);
+	return out;
+}
+
+std::vector<double> World::audio_geometry() const {
+	std::vector<double> out;
+	out.reserve(audio_events_.size() * 4);
+	for (const AudioEvent &ev : audio_events_) out.insert(out.end(), ev.geom, ev.geom + 4);
+	return out;
 }
 
 } // namespace wg

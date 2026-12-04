@@ -2637,6 +2637,7 @@ void World::step_body(float dt, const std::vector<WorkFatigueState> *work_plan) 
 		pt.soldier += ms_since(t); t = Clock::now();
 	}
 	std::fill(housing_attendance_cell.begin(), housing_attendance_cell.end(), -1); // One host attendance reference serves fatigue then original motion, consumed for the next step.
+	if (audio_on_) audio_steps((double)dt * passes); // presentation: footsteps of this step's walking
 
 	build_hash(); // arrivals, exchange and fire read the positions after this step's movement
 	projectiles_advance(dt); // flights already in the air; this step's new shots start next step

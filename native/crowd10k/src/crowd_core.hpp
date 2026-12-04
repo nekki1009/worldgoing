@@ -514,6 +514,32 @@ public:
 	std::vector<double> vis_t0;
 	std::vector<int16_t> kit;
 	std::vector<Event> events;    // drained by the host
+	// Audio projection (2026-12-05; presentation only: never saved, hashed or read by the rules). The host configures it
+	// before each shared step (CrowdSite._audio_native_prepare) and reads it after the step (CrowdSite._audio_native_snapshot):
+	// at most AUDIO_LIMIT events, each 8 int64 (kind, person, other person, soldier, tick, serial > 0, step flags, score) and
+	// 4 doubles (x, y in cells, 0, step duration in action seconds), ranked by the host's base priority per kind (+100 for
+	// the controlled person's own sounds). Kinds: 0 footstep, 1 contact, 2 shield, 3 hurt, 4 bow, 5 crossbow, 6 ground
+	// impact, 7 down. A footstep's flags: 1, +2 running, +4 mounted. audio_invalid_: (person, soldier, serial) of a watched
+	// person (one with a footstep candidate earlier in the same host frame) who went down in this step.
+	static constexpr int AUDIO_LIMIT = 64;
+	static constexpr float AUDIO_STRIDE = 1.0f; // cells walked per footstep: one per cell, as the original cell steps
+	enum AudioKind : uint8_t { AU_STEP = 0, AU_CONTACT, AU_SHIELD, AU_HURT, AU_BOW, AU_CROSSBOW, AU_IMPACT, AU_DOWN };
+	struct AudioEvent { int64_t meta[8]; double geom[4]; int64_t order; };
+	bool audio_on_ = false;
+	int64_t audio_frame_ = 0, audio_epoch_ = 0, audio_controlled_ = 0, audio_serial_ = 0, audio_order_ = 0;
+	int audio_player_ = -1;
+	int32_t audio_base_[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0}; // host ranks of the 8 kinds and of a mounted footstep (hoof)
+	std::vector<int64_t> audio_watch_;
+	std::vector<AudioEvent> audio_events_;
+	std::vector<int64_t> audio_invalid_;
+	std::vector<float> audio_stride_; // cells walked since the soldier's last footstep
+	void configure_audio(bool enabled, int64_t frame, int64_t epoch, int player, int64_t controlled,
+		const std::vector<int32_t> &bases, const std::vector<int64_t> &watch);
+	void audio_emit(int kind, int i, int64_t other_person, double x, double y, double duration, int64_t flags);
+	void audio_steps(double seconds);
+	std::vector<int64_t> audio_metadata() const;
+	std::vector<double> audio_geometry() const;
+	std::vector<int64_t> audio_invalidations() const { return audio_invalid_; }
 	std::vector<Projectile> projectiles;
 	bool host_ranged_delegate=false;
 	int64_t host_last_release_id=0; // Receipt watermark, not a flight owner.
