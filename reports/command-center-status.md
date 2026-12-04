@@ -3,6 +3,12 @@
 更新：2026-12-02 12:55（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
+## 2026-12-04 12:05（台北）現況（給接手者）
+- 推送：PR #3 到 c043ceb3（10:50 Nekki「Push」）；之後本機 fc1008e4（看板）、4f8ebeab（掃描報告併入重跑）、本段看板。推送要 Nekki 本人說。
+- 下一輪全套：FULL_1204B.json（768 項，含 10 支帶參數的群眾顯示測試；輸出標籤已換 hy1204cg／hy1204cn／cc198_hy_1204c＋ca01_hy_1204c，下次再換）。程式碼與 FULL_1204A（757／758）相同，只多天氣音效收尾修正，沒急著跑。
+- 時鐘落差根因（未定）：加儀器的舊版長跑 3 次中 1 次在第 8 天（又是慢的一天，246 秒）出現 2.127e-4 秒落差，但每點結束時的檢查（GAPDIAG，在 consume_region_point 清點前比較 game_end 與 Site 時鐘）一次都沒印 → 落差不是在點內步進產生，而是點與點之間世界時鐘或 Site 時鐘被別的路徑改動（懷疑：重綁／存檔時 Site 的 minute／phase 從存檔重設，或世界時鐘不經玩家 Site 的點前進）。下一步：在 probe 每幀比較時記下第一次跳動前後的 controller 事件（綁定、存檔、region event），或在 Site 的 minute／phase 寫入處加檢查。
+- 舊測試清單：reports/old-test-sweep-20261203.md（重跑後：assertion 44、grid-retired 13、timeout 12、needs-visual 12、stale-api 6、teardown-material 4、無訊息 97）。可再退役的格子測試要先確認沒有活測試繼承（這次 5 支就是基底）。
+
 ## 2026-12-04 00:05 – 05:40（台北）FULL_1203E 744＋1；世界在分鐘邊界停住（遊戲碼 c1ea35e6）
 - FULL_1203E（745）：744 平行過；scenario_existing_person_longrun_probe --role=head --index=5 --days=10 --save-daily 平行時第 8 天停住（3600 秒逾時），單獨重跑 1053 秒過。
 - 原因：玩家 Site 的分鐘時鐘在第 6 天（慢的一天、很多綁定）突然落後世界 2.13e-4 遊戲秒並一直留著；它的步驟於是結束在世界分鐘之後，冷 Site 重播那段日誌區間（687632 → 687660.000214）時以 REGION_OWNER_UNCLIPPED_ENDPOINT 拒絕、每幀重試，世界永遠停住。冷 Site 本來就在每個原生 frame 把時鐘對齊區間終點。從存下的世界（evidence/LONGRUN_STALL_1204）續跑 7 分鐘內重現；用 --patch（不改檔）印出 _region_owner_action_limit 各項，確認是分鐘相位上限（phase 0.5333 → 28 秒，區間 28.000214 秒）。
