@@ -125,6 +125,10 @@ func _run() -> void:
 	var last_day := first_day
 	var last_clock := float(slot.control.logical_game_seconds)
 	var max_lag := 0.0
+	var gap_trace := "--gap-trace" in OS.get_cmdline_user_args()
+	var last_gap := 0.0
+	var gap_clock := 0.0
+	var gap_terrain := 0
 	var still := 0
 	var started_ms := Time.get_ticks_msec()
 	var day_ms := started_ms
@@ -159,6 +163,14 @@ func _run() -> void:
 		if lab._region_point_pending.is_empty(): # between points the Site clock should read the world's
 			var frame_lag := clock - (float(lab.terrain.site.get("minute", 0)) + float(lab.terrain.site.get("phase", 0.0))) * 60.0
 			if absf(frame_lag) > absf(max_lag): max_lag = frame_lag
+			# `--gap-trace` (diagnostic): the frame where the gap moves by more than 10 us, and what that frame did.
+			if gap_trace and absf(frame_lag - last_gap) > 0.00001:
+				print("LONGRUN_GAP frame %d clock %.9f (was %.9f) gap %.9f (was %.9f) terrain %s (was %s) minute %s phase %.12f save_due %d events %d message %s refused %s" % [frame, clock, gap_clock, frame_lag, last_gap,
+					str(lab.terrain.get_instance_id()), str(gap_terrain), str(lab.terrain.site.get("minute")), float(lab.terrain.site.get("phase", 0.0)), save_due, slot.pending_region_events().size(),
+					str(controller.message.text).left(160) if controller.message != null else "", str(lab.get_meta(&"last_refused_result", {})).left(200)])
+			last_gap = frame_lag
+			gap_clock = clock
+			gap_terrain = lab.terrain.get_instance_id()
 		if clock > last_clock:
 			last_clock = clock
 			still = 0
