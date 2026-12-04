@@ -156,6 +156,8 @@ func _run() -> void:
 	var resumed := _new_actual_scene()
 	if not _selected_check(resumed != null, "Actual original scene exists for selected Party restore"): _finish_selected(); return
 	var restored := resumed.bind_selected_region_party(live_token, stored.party, reopened, stored.proof)
+	if not restored.get("ok", false): # failure detail only: what the bind itself said
+		print("PARTY_LIFE_DIAG bind receipt %s last refused %s" % [str(resumed._region_bind_receipt_value).left(1500), str(resumed.get_meta(&"last_refused_result", {})).left(600)])
 	_freeze_scene(resumed)
 	if not _selected_check(restored.ok and restored.complete and restored.owners_restored and _controlled_hp(resumed) == hp - 3.0
 			and resumed.controlled_person_id() == identity and str(resumed.terrain.site.id) == "travel:" + live_token
