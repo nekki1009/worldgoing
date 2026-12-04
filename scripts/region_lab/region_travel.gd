@@ -2031,14 +2031,16 @@ static func _sea_arrival(content: Dictionary, destination: Dictionary, nav: Terr
 	return {"ok": true, "leader_cell": leader_cell}
 
 ## The disabled command row a live owner writes before it has fired (terrain_lab fire capture), keyed by its team id. Its ammo
-## mode is copied from a row the destination already holds, so the arrival uses the destination's own convention.
+## mode is copied from a row the destination already holds, so the arrival uses the destination's own convention; with no
+## row it is the live owner's default NORMAL (2026-12-04: an empty mode made the fire validator refuse a reopened party's
+## bind as CORRUPT_FIRE_ORDER, and the scene silently kept its old Site).
 static func _crowd_fire_placeholder(destination: Dictionary, team_id: int) -> Dictionary:
-	var mode := ""
+	var mode := "NORMAL"
 	var transport: Variant = destination.get("fire_transport", {})
 	if transport is Dictionary and not transport.is_empty():
 		for row: Variant in wire_transport(transport).get("orders", []):
 			if row is Dictionary:
-				mode = str(row.get("mode", ""))
+				if str(row.get("mode", "")) in ["NORMAL", "FIRE_ARROW"]: mode = str(row.mode)
 				break
 	return {"group": team_id, "serial": 0, "issuer_id": 0, "enabled": false, "mode": mode,
 		"target": {}, "release_ids": [], "ranged_fire_policy": {}}

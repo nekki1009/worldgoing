@@ -262,6 +262,16 @@ func _actual_live_down_prefix(original: TerrainLab, actual_slot: RegionSaveSlot)
 		"Actual life handler produces HP0/original down duration at zero time on SAME live Party body", applied): return false
 	var effect: Dictionary = _live_event().payload.effect_receipt.duplicate(true)
 	var permitted := actual_slot._region_player_down_settlement()
+	if permitted.is_empty(): # failure detail only: which permit condition is missing
+		var owner_key := "travel:" + live_token
+		var mode_row: Dictionary = actual_slot.region_registry().modes.get(owner_key, {})
+		var current := actual_slot._region_life_current_party(live_token)
+		print("PARTY_LIFE_DIAG permit mode %s/%s complete %s gen %d marker %d consumer %s clock %s/%s vs %s/%s crowd %s bound %s receipt %s paused %s/%s upkeep %s/%s current %s" % [
+			str(mode_row.get("mode")), str(mode_row.get("backend")), str(mode_row.get("activation", {}).get("complete")), int(mode_row.get("generation", -1)), int(actual_slot._marker.get("generation", 0)),
+			str(mode_row.get("consumer")), str(mode_row.get("game_seconds")), str(mode_row.get("action_seconds")), str(actual_slot.control.logical_game_seconds), str(actual_slot.control.fire_clock.action_seconds),
+			str(original.crowd_site != null and original.crowd_site.active), str(original._region_bound_data == original.terrain), str(original._region_bind_receipt_value).left(200),
+			str(original.get_tree().paused), str(original.terrain.site.get("paused", false)),
+			str(current.get("party", {}).get("upkeep", {}).get("at")), str(current.get("party", {}).get("upkeep", {}).get("owner_action_seconds")), str(current.get("ok")) + " " + str(current.get("code", ""))])
 	if not _selected_check(not permitted.is_empty() and permitted.lab == original and not permitted.point_pending
 			and permitted.event_ids.has(life_event_id) and absf(float(permitted.remaining_action_seconds) - original_duration) <= EPS,
 		"Only actual current Party dead body/accepted receipt supplies the restricted positive permit", permitted): return false

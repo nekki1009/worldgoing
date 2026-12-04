@@ -7592,7 +7592,10 @@ func _region_player_down_settlement() -> Dictionary:
 	elif region_owner_lab.is_valid():
 		var candidate: Object = region_owner_lab.get_object()
 		if candidate is TerrainLab: original = candidate
-	if not is_instance_valid(original) or original.restore_only or original.site_controller == null or original.site_controller.region_slot != self or original.terrain == null or str(original.terrain.site.id) != owner or original._region_bound_data != original.terrain or original._region_bind_receipt_value.get("complete") != true or original._region_bind_receipt_value.get("owners_restored") != true or original.crowd_site != null and original.crowd_site.active:
+	# An active crowd owns the bodies since the 11/02 switch; refusing it (a pre-crowd rule) left a travelling party whose
+	# controlled person died of supply loss without any permit, so the World stood still with the down timer never paid
+	# (2026-12-04, region_party_life_original).
+	if not is_instance_valid(original) or original.restore_only or original.site_controller == null or original.site_controller.region_slot != self or original.terrain == null or str(original.terrain.site.id) != owner or original._region_bound_data != original.terrain or original._region_bind_receipt_value.get("complete") != true or original._region_bind_receipt_value.get("owners_restored") != true:
 		return {}
 	var bind: Dictionary = original.region_bind_receipt(original.terrain)
 	if bind.get("ok") != true or bind.get("complete") != true or str(bind.get("owner", "")) != owner or int(bind.get("generation", -1)) != int(_marker.get("generation", 0)): return {}
@@ -7651,6 +7654,7 @@ func _region_player_committed_close_action(person: Dictionary) -> float:
 		var actor: TerrainTestCharacter = person.owner
 		if not actor.is_moving() or actor.data == null or not actor.data.contains(actor.terrain_cell) or not actor.data.contains(actor.movement_from_cell) or not is_finite(actor._movement_duration) or not is_finite(actor._movement_elapsed): return 0.0
 		return maxf(0.0, actor._movement_duration - actor._movement_elapsed)
+	if not person.owner is TerrainArmy: return 0.0 # A crowd body down on the ground has no committed GD cell step to finish.
 	var team: TerrainArmy = person.owner
 	var unit := int(person.unit)
 	if unit < 0 or unit >= team.moving_to.size() or not team._reserved_cells.has(team.moving_to[unit]) or int(team._reserved_cells[team.moving_to[unit]]) != unit: return 0.0
