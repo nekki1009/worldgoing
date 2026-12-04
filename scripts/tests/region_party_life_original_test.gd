@@ -76,7 +76,10 @@ func _run() -> void:
 				and int(live_slot.control.fire_clock.sequence) == sequence + index + 1
 				and absf(float(live_slot.control.logical_game_seconds) - game) <= EPS
 				and absf(float(live_slot.control.fire_clock.action_seconds) - action) <= EPS,
-			"Two consecutive steps retain SAME original body/holder and publish one shared World sequence each", proof):
+			"Two consecutive steps retain SAME original body/holder and publish one shared World sequence each: " + str({"proof_ok": proof.ok, "same_lab": proof.get("lab") == lab,
+				"same_data": lab.terrain == live_data, "live_body": _holds_live_body(lab), "owner_data": live_owner.data == live_data, "same_holder": is_same(_live_row().item_state, holder),
+				"sequence": [int(live_slot.control.fire_clock.sequence), sequence + index + 1], "game": [float(live_slot.control.logical_game_seconds), game],
+				"action": [float(live_slot.control.fire_clock.action_seconds), action]}), proof):
 			_finish_selected(); return
 	var saved := live_slot.checkpoint_region_travel()
 	if not _selected_check(saved.ok, "Real original graph checkpoint saves the current Party without body rebind", saved): _finish_selected(); return
@@ -172,6 +175,10 @@ func _bind_live_body(scene: TerrainLab) -> void:
 
 func _holds_live_body(scene: TerrainLab) -> bool:
 	var target: Dictionary = scene._original_person_target(live_identity)
+	if target.get("owner") is CrowdPersonOwner:
+		# Crowd (the default since 11/02): the native owner holds the SAME original row the fixture took from its army.
+		var crowd_owner: CrowdPersonOwner = target.owner
+		return crowd_owner.combat_units.has(int(target.unit)) and is_same(crowd_owner.combat_units[int(target.unit)], _live_row())
 	return is_same(target.get("owner"), live_owner) and int(target.get("unit", -2)) == live_unit
 
 func _live_row() -> Dictionary:
