@@ -5,6 +5,15 @@ extends SceneTree
 const Helper = preload("res://scripts/tests/fixtures/combat_movement_test_helper.gd")
 const DEADLINE_SECONDS := 20.0
 
+## The live loop asks the controller between quanta whether a ground crossing or a Region operation holds the clock;
+## here neither exists. tick runs only while the tree is paused (the pause cases count no steps).
+class GateController extends SiteController:
+	func ground_crossing_blocks_clock() -> bool: return false
+	func region_operation_pending() -> bool: return false
+	func tick(_delta: float, _accepted_game_seconds: float = -1.0) -> void: pass
+	func finish_tick() -> void: pass
+	func show_result(_result: Dictionary) -> void: pass
+
 class InputLab extends TerrainLab:
 	var samples: Array[Dictionary] = []
 	var stepped_seconds := 0.0
@@ -19,6 +28,10 @@ class InputLab extends TerrainLab:
 	func _ready() -> void:
 		process_mode = Node.PROCESS_MODE_ALWAYS
 		pause_when_unfocused = false
+		site_controller = GateController.new() # never entered into the tree: no UI is built
+
+	func _exit_tree() -> void:
+		if is_instance_valid(site_controller) and not site_controller.is_inside_tree(): site_controller.free()
 
 	func _action_elapsed_input(delta: float) -> float:
 		last_input = super._action_elapsed_input(delta)
@@ -54,6 +67,13 @@ class InputLab extends TerrainLab:
 			costly_steps_completed += 1
 		stepped_seconds += delta
 		steps += 1
+
+	# The 30/120 Hz loops (_advance_action_time) stay real. Since 10/09 each quantum goes through the original shared step,
+	# which needs a bound Site and SiteController (else NO_SITE and nothing is ever stepped); this fixture has neither, so
+	# the shared step is the counted seam, as _advance_combat was before.
+	func _advance_original_shared_step(elapsed: float, _replay_target: float = -1.0, _fire_replay_interval: Dictionary = {}, _formula_interval: bool = false) -> Dictionary:
+		_advance_combat(elapsed)
+		return {"ok": true, "completed": true, "action_seconds": elapsed, "game_seconds": SiteRuntime.game_seconds(elapsed) * simulation_speed}
 
 	func _advance_movement_input() -> void:
 		pass
