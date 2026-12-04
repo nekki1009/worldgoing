@@ -3,6 +3,13 @@
 更新：2026-12-02 12:55（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
+## 2026-12-04 21:15（台北）舊契約測試逐支看（STALE1204A）
+- region_slot_control_lossless_codec：已修（2f011171，抓到真問題）。
+- region_controlled_death_restriction：自身 _run 用玩家單人旅行抽出（team_id 0、actor_key player），11/03 S4 起群眾 actor 不能單獨出發 → 單獨跑必失敗；但它是 4 支活測試的基底（region_live_family_handover、region_n08_civil_original_ui、region_siege_center_original、site_ecology_region_owner），保留。
+- region_joint_departure_cold_checkpoint：期望出發被「冷 Site 欠帳」拒絕（UNSETTLED_SITE），現在更早被「群眾中 actor 出發未支援」拒絕（UNSUPPORTED）；契約要整隊出發才測得到，屬設計已變。
+- site_barracks_types_legacy_crowd：要求「上一版正式 DLL」的歷史驗收，已無意義。
+- 待看：region_owner_source_residue（CC154 戰鬥 ACTION 換算殘差，分鐘制改過）、region_party_life_original（兩步共用 World sequence）、site_action_elapsed_input（即時幀預算／小數 tick）。
+
 ## 2026-12-04 20:30（台北）時鐘落差來源查清
 - 長跑探針加 --gap-trace（每幀落差變動超過 10 微秒就印出那一幀做了什麼）。舊版（不含 c1ea35e6）再跑 6 次：2 次在「慢的那一天」（170／150 秒）累積到 6.4e-5 秒，之後就留著；一次都沒有單幀跳超過 10 微秒 → 不是某個事件一次改掉時鐘，而是那一天裡大量很小的步進窗口，各自在 SiteRuntime.advance 結尾被 1e-8 分鐘的地板丟掉零頭（每次最多 6e-7 秒），累積起來。慢的日子有很多 NPC 綁定與原生窗口切割，窗口特別碎。前一次的 2.1e-4 秒同理。
 - 結論：c1ea35e6 每點對齊世界時鐘就是對症的解（每點最多丟幾個零頭就被收回）；不再追。11/28 試過「每個窗口都計入」會留下吃不掉的碎片而撤回，所以不動地板本身。
