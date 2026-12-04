@@ -1,7 +1,31 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-02 12:55（台北）
-CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
+更新：2026-12-04 22:40（台北）
+CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
+
+## 2026-12-05 07:28（台北）FULL_1205A 777＋1
+- FULL_1205A（778，HEAD 4d25c127，音效 DLL 1b5ac96e）04:35–07:27：777 平行過；site_battle_log_live --band 平行時失敗（94 秒：匪徒削到 4 血後戰鬥先結束、沒再挨打），單獨重跑 44 秒過。看戰鬥機率／負載，之後若再犯就印出戰鬥結束的原因（逃走、士氣、脫離）。
+- 下一輪全套沿用 FULL_1205A.json，換標籤（hy1205ag／hy1205an／cc198_hy_1205a＋ca01_hy_1205a、cvf1205a_* 已用過）。
+
+## 2026-12-05 04:35（台北）音效投射上線、全套 FULL_1205A 起跑
+- FULL_1204D（773，HEAD 3f6fa516 舊 DLL）00:14–04:24 **773／773 平行全過**。
+- Nekki 01:30「A」（補原生音效）。全套後：audio_pin_edit.py 套上（音效版 hpp＋雜湊釘 91cc2767…）、從 D 樹重編（evidence/AUDIO_native/build/20261205_042425_509，原生測試全過）、發佈 DLL：舊 741eb44a…（備份 evidence/AUDIO_native/previous.crowd10k.windows.x86_64.dll）→ 新 1b5ac96e…。site_crowd_footstep_audio_test 15 項過（走 3 格 3 聲；站著、放開後、靜音都 0；取消靜音又響）。提交 52765429。
+- 4 支 teardown-material 舊測試補收尾（release_contact_source＋等一幀），單獨跑全過無錯誤：4d25c127。
+- FULL_1205A.json（778＝FULL_1204D＋腳步聲＋4 支收尾；標籤 hy1205ag／hy1205an／cc198_hy_1205a＋ca01_hy_1205a、cvf1205a_*）04:35 起。若 CA-01 因 DLL 變了而不過，看是否只是基準 DLL 比對（模擬應不變；音效只在音效面板開著時運作）。
+- 本機未推送：686091f0..4d25c127（含遊戲碼 66fc8ab7、52765429 原生）。推送要 Nekki 本人說。PR #3 說明草稿：scratchpad/pr3_edit4.py（參數填 FULL_1205A 結果）。
+- 倒地許可的 Site 分支（mode backend 要 gd，群眾 Site 是 native）：只有旅隊帶著未結的玩家倒地事件抵達時才會用到（_region_arrival_queue_mapping 改寫 destination_site）；但有玩家事件時出發／抵達先被 PENDING_EVENT 擋，且旅途那支修好後倒地計時幾秒就結，群眾下實際碰不到 → 不改，沒有測試前不放寬。
+
+## 2026-12-05 00:30（台北）群眾模式沒有人物音效：補原生音效投射
+- 23:50–00:10 舊契約測試收尾：66fc8ab7（旅隊重開＋旅途倒地，SAVE1204B 211／211）、8ce1fe6f（Nekki 23:18「A」退役 2 支）、e0885709（residue／ballista／elapsed_input 跟上分鐘制與共用步進）、3f6fa516（site_audio_actual_party_flow 依 11/14 A 規則退役：格子單格步伐＋GD audio_step_sink 前提）。
+- 寫群眾腳步聲新測試 site_crowd_footstep_audio_test（新世界、玩家是群眾 host、按住方向鍵走 3 格）時，音效面板 offered 0：crowd10k DLL 根本沒有 configure_audio_projection／audio_metadata／audio_geometry／audio_step_invalidations。9f5cad5e（10/10）從 epoch 搬音效只搬了 GDScript 半邊（CrowdSite._audio_native_prepare/_snapshot/_deliver 都用 has_method 守著，靜默跳過），C++ 半邊從沒存在（本機兩個 checkout、clones 都沒有）。→ 11/02 群眾成預設後，人物腳步、近戰碰撞、盾、受傷、倒地都不響；弓弩（host 代管的出手走 Lab 的 shot:<id>）與 P3 工作聲仍有。
+- 已在串上給 Nekki A／B（A 建議：補原生），先照 A 做：World 加 configure_audio／audio_emit／audio_steps 與讀取（只表現，不存檔不雜湊）；腳步每走 1 格一聲（時長＝1 格／速度，flags 1＋跑 2＋騎 4），交換：每對一聲 contact（中點、無本人）＋失血方 hurt＋單次格擋有盾 shield；push_event 的 KO／DEATH → down（被看守的腳步候選人倒下 → invalidation）；非代管射擊 → bow／crossbow；原生箭落空 → impact。64 筆上限，玩家本人 +100。新 C++ 情境測試 [audio]（scenario_tests 57782 項 0 失敗），C2/C3、車隊、fuzz 全過。DLL 在 evidence/AUDIO_native/build/20261205_002310_852（暫存樹建置：全套跑時 crowd_core.hpp 先還原，免得 site_shared_step_replay 的雜湊釘失敗）。
+- 全套跑完後：套 scratchpad/audio_pin_edit.py（換回音效版 hpp＋更新雜湊釘）、發佈 DLL（舊的備份到 evidence）、跑 site_crowd_footstep_audio＋群眾家族＋CA-01（模擬不變應過）。
+
+## 2026-12-04 22:40（台北）旅隊重開與旅途倒地：兩個真問題（遊戲碼，未提交，回歸中）
+- region_party_life_original 整圖重開 COMMITTED_UNBOUND 的根因：旅隊的 domain view 幫每個群眾隊補一列「尚未開火」的火攻指令佔位（RegionPartyTravel._crowd_fire_placeholder），彈藥模式抄目的地已有的列；沒有列時是空字串，火攻驗證（mode 只收 NORMAL／FIRE_ARROW）回 CORRUPT_FIRE_ORDER → 准入不可信 → _region_bind_original_terrain 的 fire_event_guard 失敗後直接 return（不顯示），畫面留在原地圖。修：預設 NORMAL（活 owner 的預設），抄來的值不合法也不採用。
+- 修完往下走到旅途倒地：玩家帶隊旅行因補給不足倒下（region_travel.gd 1191 的 supply_damage 死亡，真遊戲會發生），_region_player_down_settlement 拒絕「群眾啟動中」（10/09 群眾化以前的規則），沒有許可 → 每步都 PLAYER_BARRIER、倒地計時永遠 2.875 秒 → 世界永遠停住（探針實測 40 步不動）。修：拿掉群眾拒絕；_region_player_committed_close_action 遇到群眾 owner 回 0（倒地的人沒有 GD 格步要收尾）。整支 50 項通過。
+- 沒動：Site 分支（玩家在 Site 上因區域事件死亡）還要求 mode backend 是 gd，群眾 Site 的 backend 是 native → 同樣會被拒絕；沒有活測試覆蓋，先記下，之後用 region_controlled_death_restriction 的基底寫群眾版再放寬。
+- 同族回歸 SAVE1204B（SAVE1204 的 210 支＋party_life）22:35 起三路平行。
 
 ## 2026-12-04 21:15（台北）舊契約測試逐支看（STALE1204A）
 - region_slot_control_lossless_codec：已修（2f011171，抓到真問題）。
@@ -10,7 +34,7 @@ CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/
 - site_barracks_types_legacy_crowd：要求「上一版正式 DLL」的歷史驗收，已無意義。
 - region_party_life_original：兩步檢查原本要求人物查詢的 owner 是夾具的 GD 軍隊；群眾下是原生 owner 拿著同一列 → 改成接受（提交）。之後卡在整圖重開「COMMITTED_UNBOUND（選定的原隊伍圖仍是唯一可續的本體）」：bind_selected_region_party 內 bind_terrain 之後，receipt 仍是場景初始化那份（backend gd、generation 0、ok），所以是 terrain／_region_bound_data 沒換成派對資料或 generation 變了；隊伍資料帶群眾區段，_region_party_crowd_admission 走 prepare_crowd_load，懷疑在新場景裡沒同步綁上。再印後：綁完 resumed.terrain 仍是場景原本的 Site（site-…，不是 travel:<token>）、群眾未啟動、沒有拒絕訊息、控制器訊息是預設「地圖已就緒」→ bind_terrain 收到群眾准入後沒有同步綁上派對資料（群眾載入可能要等幀／先回 PENDING），測試卻立刻檢查。屬群眾化後的夾具流程差異，要改成等綁定完成；先停在這裡。
 - 待看：region_owner_source_residue（CC154 戰鬥 ACTION 換算殘差，分鐘制改過）、site_action_elapsed_input（即時幀預算／小數 tick）。
-- region_joint_departure_cold_checkpoint、site_barracks_types_legacy_crowd 退役：已在串上問 Nekki（協調者 21:12 說照 A，但刪檔權限要 Nekki 本人同意）。
+- region_joint_departure_cold_checkpoint、site_barracks_types_legacy_crowd 退役：Nekki 23:18「A」→ 8ce1fe6f 退役（沒有活測試繼承、不在任何清單）。
 
 ## 2026-12-04 20:30（台北）時鐘落差來源查清
 - 長跑探針加 --gap-trace（每幀落差變動超過 10 微秒就印出那一幀做了什麼）。舊版（不含 c1ea35e6）再跑 6 次：2 次在「慢的那一天」（170／150 秒）累積到 6.4e-5 秒，之後就留著；一次都沒有單幀跳超過 10 微秒 → 不是某個事件一次改掉時鐘，而是那一天裡大量很小的步進窗口，各自在 SiteRuntime.advance 結尾被 1e-8 分鐘的地板丟掉零頭（每次最多 6e-7 秒），累積起來。慢的日子有很多 NPC 綁定與原生窗口切割，窗口特別碎。前一次的 2.1e-4 秒同理。
