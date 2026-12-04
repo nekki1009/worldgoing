@@ -6,7 +6,7 @@ CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/
 ## 2026-12-04 15:10 – 16:53（台北）存檔槽重用已知提交要先比對 sha256（遊戲碼 2f011171）
 - region_slot_control_lossless_codec_test（全套外）抓到：2ce2e0db 之後，存檔槽重用「自己剛寫的提交」只看檔案存在、沒有下一份，磁碟上被改寫的提交會被執行中的 live recovery 當成有效（重新開檔仍會拒絕）。2f011171：已知提交帶著檔案 sha256（寫完或讀完時取），重用前比對（約 10 毫秒／4 MB），不符就照舊整份讀檔驗證。測試的時鐘夾具改成分鐘制（1/60 行動秒 → 遊戲 1.0）。該測試 357 項、22 個損壞案例全過；存檔／區域／重播／冷 Site／旅行／山賊家族 SAVE1204 210 支：209 平行過＋剿匪全程單獨過（它的戰鬥看機率）。
 - 想放寬「執行中 recovery 要拒絕損壞」那條斷言被權限檢查擋下（削弱安全檢查），所以改成修遊戲碼，這也是對的做法。
-- FULL_1204C.json（769 項＝FULL_1204B＋codec 測試；輸出標籤 hy1204dg／hy1204dn／cc198_hy_1204d＋ca01_hy_1204d、群眾顯示 id cvf1204d_*）16:58 開跑。
+- FULL_1204C.json（769 項＝FULL_1204B＋codec 測試；輸出標籤 hy1204dg／hy1204dn／cc198_hy_1204d＋ca01_hy_1204d、群眾顯示 id cvf1204d_*）16:55–19:59：**769／769 平行全過**（HEAD 464ea395，含 2f011171）。下一輪換標籤後沿用此清單。
 - 下一批要看的舊契約測試（STALE1204A，都早於分鐘制／群眾化）：region_party_life_original（兩步共用 World sequence 檢查）、region_controlled_death_restriction（夾具 Travel 拿不到對象 NO_TARGET）、site_action_elapsed_input（共同時鐘的小數 tick 剩餘）、region_joint_departure_cold_checkpoint（群眾中 actor 出發 UNSUPPORTED）、region_owner_source_residue（CC154 戰鬥 ACTION 換算殘差）。codec 那支證明這類測試可能抓到真問題，逐支看。
 
 ## 2026-12-04 15:08（台北）FULL_1204B 768／768
