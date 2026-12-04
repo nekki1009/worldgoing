@@ -814,7 +814,12 @@ func _recover_control_from_files() -> Dictionary:
 	var scope := _faction_cache_context()
 	var known: Dictionary = _recover_known_commit.get(folder, {})
 	var commits_path := folder.path_join("commits")
-	if not known.is_empty() and known.get("scope") == scope and FileAccess.file_exists(commits_path.path_join(str(known.name))) \
+	# The known commit is reused only while its file still holds the bytes it was validated with (2026-12-04: a commit
+	# rewritten on disk after this slot wrote it was taken as valid by the live recovery; a sha256 of the ~4 MB file costs
+	# about 10 ms, the full re-read 0.35 s).
+	var known_intact: bool = not known.is_empty() and FileAccess.file_exists(commits_path.path_join(str(known.name))) \
+		and FileAccess.get_sha256(commits_path.path_join(str(known.name))) == str(known.get("sha256", ""))
+	if known_intact and known.get("scope") == scope \
 			and not FileAccess.file_exists(commits_path.path_join("%020d.json" % (int(known.generation) + 1))):
 		# The live owner of this same generation equals the validated record: the full
 		# path below would keep the live control (same generation) and the RAM marker
@@ -823,7 +828,7 @@ func _recover_control_from_files() -> Dictionary:
 			_marker = live_marker
 			control = live_control
 			return {"ok": true}
-	if not known.is_empty() and not bool(known.get("written", false)) and known.get("scope") == scope and FileAccess.file_exists(commits_path.path_join(str(known.name))) \
+	if known_intact and not bool(known.get("written", false)) and known.get("scope") == scope \
 			and not FileAccess.file_exists(commits_path.path_join("%020d.json" % (int(known.generation) + 1))):
 		recorded = known.recorded.duplicate(true)
 	else:
@@ -834,7 +839,8 @@ func _recover_control_from_files() -> Dictionary:
 		if not read.ok: return read
 		if read.get("empty", false): return {"ok": true}
 		recorded = read.recorded
-		_recover_known_commit[folder] = {"name": str(read.name), "generation": int(recorded.generation), "recorded": recorded.duplicate(true), "scope": scope}
+		_recover_known_commit[folder] = {"name": str(read.name), "generation": int(recorded.generation), "recorded": recorded.duplicate(true), "scope": scope,
+			"sha256": FileAccess.get_sha256(commits_path.path_join(str(read.name)))}
 	var clock: Dictionary = recorded.control
 	_marker = recorded
 	# The live control is kept exactly when it is ahead of, or of the same generation
@@ -985,7 +991,7 @@ func _publish(sites: Dictionary, clock: Dictionary, transfer_token: String = "",
 	# copied shallowly: nothing changes the marker's nested values in place, and a deep copy of its 3 MB control cost
 	# about 40 ms a save; a field of the marker set anew (as a test's generation) still differs.
 	_recover_known_commit[folder] = {"name": "%020d.json" % generation, "generation": generation, "recorded": record.duplicate(false),
-		"scope": _faction_cache_context(), "written": true}
+		"scope": _faction_cache_context(), "written": true, "sha256": FileAccess.get_sha256(commit_path)}
 	_prune_commits(generation)
 	return {"ok": true, "generation": generation}
 
