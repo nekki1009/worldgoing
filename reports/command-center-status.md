@@ -3,6 +3,11 @@
 更新：2026-12-02 12:55（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
+## 2026-12-04 15:10 – 16:53（台北）存檔槽重用已知提交要先比對 sha256（遊戲碼 2f011171）
+- region_slot_control_lossless_codec_test（全套外）抓到：2ce2e0db 之後，存檔槽重用「自己剛寫的提交」只看檔案存在、沒有下一份，磁碟上被改寫的提交會被執行中的 live recovery 當成有效（重新開檔仍會拒絕）。2f011171：已知提交帶著檔案 sha256（寫完或讀完時取），重用前比對（約 10 毫秒／4 MB），不符就照舊整份讀檔驗證。測試的時鐘夾具改成分鐘制（1/60 行動秒 → 遊戲 1.0）。該測試 357 項、22 個損壞案例全過；存檔／區域／重播／冷 Site／旅行／山賊家族 SAVE1204 210 支：209 平行過＋剿匪全程單獨過（它的戰鬥看機率）。
+- 想放寬「執行中 recovery 要拒絕損壞」那條斷言被權限檢查擋下（削弱安全檢查），所以改成修遊戲碼，這也是對的做法。
+- 下一輪全套：FULL_1204C.json（769 項＝FULL_1204B＋codec 測試；輸出標籤 hy1204dg／hy1204dn／cc198_hy_1204d＋ca01_hy_1204d、群眾顯示 id cvf1204d_*）。
+
 ## 2026-12-04 15:08（台北）FULL_1204B 768／768
 - FULL_1204B（768 項，HEAD 14ee2e9a：時鐘修正、天氣音效收尾、10 支帶參數的群眾顯示測試）12:01–15:08 **平行全過**。下一輪全套用 FULL_1204B，記得換輸出標籤（hy1204cg／hy1204cn／cc198_hy_1204c＋ca01_hy_1204c 已用過）與那 10 支的 --crowd-test id（cvf1204c_*）。
 
