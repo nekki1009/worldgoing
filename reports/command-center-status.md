@@ -8,7 +8,9 @@ CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/
 - region_controlled_death_restriction：自身 _run 用玩家單人旅行抽出（team_id 0、actor_key player），11/03 S4 起群眾 actor 不能單獨出發 → 單獨跑必失敗；但它是 4 支活測試的基底（region_live_family_handover、region_n08_civil_original_ui、region_siege_center_original、site_ecology_region_owner），保留。
 - region_joint_departure_cold_checkpoint：期望出發被「冷 Site 欠帳」拒絕（UNSETTLED_SITE），現在更早被「群眾中 actor 出發未支援」拒絕（UNSUPPORTED）；契約要整隊出發才測得到，屬設計已變。
 - site_barracks_types_legacy_crowd：要求「上一版正式 DLL」的歷史驗收，已無意義。
-- 待看：region_owner_source_residue（CC154 戰鬥 ACTION 換算殘差，分鐘制改過）、region_party_life_original（兩步共用 World sequence）、site_action_elapsed_input（即時幀預算／小數 tick）。
+- region_party_life_original：兩步檢查原本要求人物查詢的 owner 是夾具的 GD 軍隊；群眾下是原生 owner 拿著同一列 → 改成接受（提交）。之後卡在整圖重開「COMMITTED_UNBOUND（選定的原隊伍圖仍是唯一可續的本體）」，待查是重開流程在群眾下不同，還是真問題。
+- 待看：region_owner_source_residue（CC154 戰鬥 ACTION 換算殘差，分鐘制改過）、site_action_elapsed_input（即時幀預算／小數 tick）。
+- region_joint_departure_cold_checkpoint、site_barracks_types_legacy_crowd 退役：已在串上問 Nekki（協調者 21:12 說照 A，但刪檔權限要 Nekki 本人同意）。
 
 ## 2026-12-04 20:30（台北）時鐘落差來源查清
 - 長跑探針加 --gap-trace（每幀落差變動超過 10 微秒就印出那一幀做了什麼）。舊版（不含 c1ea35e6）再跑 6 次：2 次在「慢的那一天」（170／150 秒）累積到 6.4e-5 秒，之後就留著；一次都沒有單幀跳超過 10 微秒 → 不是某個事件一次改掉時鐘，而是那一天裡大量很小的步進窗口，各自在 SiteRuntime.advance 結尾被 1e-8 分鐘的地板丟掉零頭（每次最多 6e-7 秒），累積起來。慢的日子有很多 NPC 綁定與原生窗口切割，窗口特別碎。前一次的 2.1e-4 秒同理。
