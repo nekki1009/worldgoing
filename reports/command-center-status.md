@@ -8,7 +8,7 @@ CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/
 - region_controlled_death_restriction：自身 _run 用玩家單人旅行抽出（team_id 0、actor_key player），11/03 S4 起群眾 actor 不能單獨出發 → 單獨跑必失敗；但它是 4 支活測試的基底（region_live_family_handover、region_n08_civil_original_ui、region_siege_center_original、site_ecology_region_owner），保留。
 - region_joint_departure_cold_checkpoint：期望出發被「冷 Site 欠帳」拒絕（UNSETTLED_SITE），現在更早被「群眾中 actor 出發未支援」拒絕（UNSUPPORTED）；契約要整隊出發才測得到，屬設計已變。
 - site_barracks_types_legacy_crowd：要求「上一版正式 DLL」的歷史驗收，已無意義。
-- region_party_life_original：兩步檢查原本要求人物查詢的 owner 是夾具的 GD 軍隊；群眾下是原生 owner 拿著同一列 → 改成接受（提交）。之後卡在整圖重開「COMMITTED_UNBOUND（選定的原隊伍圖仍是唯一可續的本體）」：bind_selected_region_party 內 bind_terrain 之後，receipt 仍是場景初始化那份（backend gd、generation 0、ok），所以是 terrain／_region_bound_data 沒換成派對資料或 generation 變了；隊伍資料帶群眾區段，_region_party_crowd_admission 走 prepare_crowd_load，懷疑在新場景裡沒同步綁上。下一步印 terrain==target、_region_bound_data、generation 三項。
+- region_party_life_original：兩步檢查原本要求人物查詢的 owner 是夾具的 GD 軍隊；群眾下是原生 owner 拿著同一列 → 改成接受（提交）。之後卡在整圖重開「COMMITTED_UNBOUND（選定的原隊伍圖仍是唯一可續的本體）」：bind_selected_region_party 內 bind_terrain 之後，receipt 仍是場景初始化那份（backend gd、generation 0、ok），所以是 terrain／_region_bound_data 沒換成派對資料或 generation 變了；隊伍資料帶群眾區段，_region_party_crowd_admission 走 prepare_crowd_load，懷疑在新場景裡沒同步綁上。再印後：綁完 resumed.terrain 仍是場景原本的 Site（site-…，不是 travel:<token>）、群眾未啟動、沒有拒絕訊息、控制器訊息是預設「地圖已就緒」→ bind_terrain 收到群眾准入後沒有同步綁上派對資料（群眾載入可能要等幀／先回 PENDING），測試卻立刻檢查。屬群眾化後的夾具流程差異，要改成等綁定完成；先停在這裡。
 - 待看：region_owner_source_residue（CC154 戰鬥 ACTION 換算殘差，分鐘制改過）、site_action_elapsed_input（即時幀預算／小數 tick）。
 - region_joint_departure_cold_checkpoint、site_barracks_types_legacy_crowd 退役：已在串上問 Nekki（協調者 21:12 說照 A，但刪檔權限要 Nekki 本人同意）。
 

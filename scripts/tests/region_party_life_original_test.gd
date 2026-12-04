@@ -157,7 +157,10 @@ func _run() -> void:
 	if not _selected_check(resumed != null, "Actual original scene exists for selected Party restore"): _finish_selected(); return
 	var restored := resumed.bind_selected_region_party(live_token, stored.party, reopened, stored.proof)
 	if not restored.get("ok", false): # failure detail only: what the bind itself said
-		print("PARTY_LIFE_DIAG bind receipt %s last refused %s" % [str(resumed._region_bind_receipt_value).left(1500), str(resumed.get_meta(&"last_refused_result", {})).left(600)])
+		print("PARTY_LIFE_DIAG bind receipt %s last refused %s site %s bound_is_terrain %s generation %d live %d crowd %s" % [str(resumed._region_bind_receipt_value).left(600), str(resumed.get_meta(&"last_refused_result", {})).left(400),
+			str(resumed.terrain.site.get("id")) if resumed.terrain != null else "-", str(resumed._region_bound_data == resumed.terrain), int(reopened._marker.generation), int(live_slot._marker.generation),
+			str(resumed.crowd_site != null and resumed.crowd_site.active)])
+		print("PARTY_LIFE_DIAG message %s" % (str(resumed.site_controller.message.text) if resumed.site_controller != null and resumed.site_controller.message != null else "-"))
 	_freeze_scene(resumed)
 	if not _selected_check(restored.ok and restored.complete and restored.owners_restored and _controlled_hp(resumed) == hp - 3.0
 			and resumed.controlled_person_id() == identity and str(resumed.terrain.site.id) == "travel:" + live_token
