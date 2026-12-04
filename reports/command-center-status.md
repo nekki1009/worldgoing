@@ -3,6 +3,9 @@
 更新：2026-12-02 12:55（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
+## 2026-12-04 15:08（台北）FULL_1204B 768／768
+- FULL_1204B（768 項，HEAD 14ee2e9a：時鐘修正、天氣音效收尾、10 支帶參數的群眾顯示測試）12:01–15:08 **平行全過**。下一輪全套用 FULL_1204B，記得換輸出標籤（hy1204cg／hy1204cn／cc198_hy_1204c＋ca01_hy_1204c 已用過）與那 10 支的 --crowd-test id（cvf1204c_*）。
+
 ## 2026-12-04 12:05（台北）現況（給接手者）
 - 推送：PR #3 到 c043ceb3（10:50 Nekki「Push」）；之後本機 fc1008e4（看板）、4f8ebeab（掃描報告併入重跑）、本段看板。推送要 Nekki 本人說。
 - 下一輪全套：FULL_1204B.json（768 項，含 10 支帶參數的群眾顯示測試；輸出標籤已換 hy1204cg／hy1204cn／cc198_hy_1204c＋ca01_hy_1204c，下次再換）。程式碼與 FULL_1204A（757／758）相同，只多天氣音效收尾修正，沒急著跑。
