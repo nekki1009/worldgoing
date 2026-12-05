@@ -7579,7 +7579,12 @@ func _region_player_down_settlement() -> Dictionary:
 		if not _safe_part(token): return {}
 		owner = "travel:" + token
 	var mode: Dictionary = region_registry().modes.get(owner, {})
-	if mode.get("mode") != "live" or mode.get("backend") != "gd" or mode.get("activation", {}).get("complete") != true or int(mode.get("generation", -1)) != int(_marker.get("generation", 0)):
+	# A live crowd Site's mode is "native" (TerrainLab.region_backend_expected); the Site branch admits the backend its bound
+	# original Lab reports, checked below. A party owner's mode stays "gd" (region_sync_crowd_mode skips party Labs). Before
+	# 2026-12-06 only "gd" passed: a controlled person's mapped Region death on a live crowd Site got no permit and the
+	# World stood still (PLAYER_BARRIER at every step; region_crowd_controlled_death_test).
+	var backend := str(mode.get("backend", ""))
+	if mode.get("mode") != "live" or not (backend == "gd" or backend == "native" and not party_owner) or mode.get("activation", {}).get("complete") != true or int(mode.get("generation", -1)) != int(_marker.get("generation", 0)):
 		return {}
 	if not GameplayClock.validate_mode(mode, owner, float(control.logical_game_seconds)).ok or float(mode.game_seconds) != float(control.logical_game_seconds) or float(mode.action_seconds) != float(control.fire_clock.action_seconds) or int(mode.activation.get("generation", -1)) != int(_marker.get("generation", 0)) or str(mode.consumer) != ("original_party" if party_owner else "original_site"): return {}
 	var original: TerrainLab
@@ -7597,6 +7602,7 @@ func _region_player_down_settlement() -> Dictionary:
 	# (2026-12-04, region_party_life_original).
 	if not is_instance_valid(original) or original.restore_only or original.site_controller == null or original.site_controller.region_slot != self or original.terrain == null or str(original.terrain.site.id) != owner or original._region_bound_data != original.terrain or original._region_bind_receipt_value.get("complete") != true or original._region_bind_receipt_value.get("owners_restored") != true:
 		return {}
+	if not party_owner and backend != original.region_backend_expected(): return {}
 	var bind: Dictionary = original.region_bind_receipt(original.terrain)
 	if bind.get("ok") != true or bind.get("complete") != true or str(bind.get("owner", "")) != owner or int(bind.get("generation", -1)) != int(_marker.get("generation", 0)): return {}
 	if original.get_tree().paused or bool(original.terrain.site.get("paused", false)): return {}

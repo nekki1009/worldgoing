@@ -52,11 +52,9 @@
 
 ## 3. 建議退役（請 Nekki 一次批准）
 
-依 Nekki 11/14 A 的規則：只測 GD 軍隊或格子戰鬥的測試退役。
-
-標 ★ 的檔案是其他通過中測試的父類別，所以只停止單獨執行，檔案保留，並在檔頭註明。其餘直接刪檔。
-
 依 Nekki 11/14 A 的規則：只測 GD 軍隊或格子戰鬥的測試退役。這些測試都不在 FULL 裡，刪掉不影響 FULL。
+
+3.2 的檔案是其他通過中測試的父類別，所以只停止單獨執行，檔案保留，並在檔頭註明。3.1 的直接刪檔。
 
 ### 3.1 直接刪檔（61 支）
 
@@ -124,3 +122,22 @@
 2. 3.2 的 20 支在檔頭加註。
 3. 跑 site_actor_loop_prepare、site_army_cape_query、site_wagon_cloth、terrain_army_recipe_bake_plan 這幾支父類使用者，確認沒有被打壞。
 4. 刪檔要等 FULL_1206A 跑完再動，避免批次中途改到載入中的檔案。
+
+## 6. 套用結果（12/06 05:43–06:01）
+
+- **FULL_1206A**：895 支 02:20–05:43 全數通過（3 工平行）。
+- **退役**：Nekki 03:15 批准，FULL 跑完後套用（46e462ca）。刪 61 支連同 `.uid`，3.2 的 20 支檔頭加註。
+- **父類使用者**（VERIFY1206R）全過：site_actor_loop_prepare、site_army_cape_query、site_wagon_cloth、site_army_mechanism_gate、site_contact_hit_cull、site_rigid_hull_dedup、terrain_army_recipe_bake_plan。
+
+### 6.1 region_controlled_death_restriction 移植
+
+- 新測試 **region_crowd_controlled_death**（跑法：`--crowd --crowd-test <新 id>`，無頭）。
+  - 新世界的第一個 Site 是活的群眾 Site，受控人物是中立一人隊的隊長。
+  - 情境：Region 事件判受控人物死亡，目的地就是這個 Site。
+  - 檢查：真的玩家事件消費者給 HP0 和倒地計時，倒地期間每一步都推進世界時鐘，事件保持不變；倒地完留下唯一遺體，家族視窗暫停世界；暫停後不再前進，重算也不重複留遺體。
+- **重現**：沒修正時在「死亡許可」那一步失敗。模式 backend 是 `native`，`_region_player_down_settlement` 只收 `gd`，所以每一步都是 PLAYER_BARRIER，世界停住。
+- **修正**（region_save_slot.gd）：Site 的模式收 `native`，但必須和綁定的 Lab 回報的 `region_backend_expected()` 一致。旅隊（party）仍只收 `gd`，因為旅隊 Lab 的模式不跟群眾切換。
+- 修正後 855 項檢查全過：倒地 2.875 秒分 87 步付完（172.5 遊戲秒），遺體收走 6 件裝備。
+- 相關回歸全過：region_party_life_original、region_gameplay_clock／ai／battle、region_siege_original_phase、region_siege_cancellable_departure、region_bandit_toll_road 三種、region_crowd_bind。
+- **舊檔保留為父類**：原本要刪 region_controlled_death_restriction，套用時發現有 4 支 FULL 測試繼承它（region_live_family_handover、region_n08_civil_original_ui、region_siege_center_original、site_ecology_region_owner）。所以改成和 3.2 一樣只加註、不單獨跑。這 4 支在修正後重跑也全過（VERIFY1206S）。
+- 下一輪全套 FULL_1206B.json：896 支＝FULL_1206A 換 id 1206b，加上這支新測試。
