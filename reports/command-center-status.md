@@ -1,7 +1,15 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-06 02:25（台北）
+更新：2026-12-06 06:05（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-06 06:05（台北）FULL_1206A 895／895；退役已套用；群眾 Site 死亡許可修好
+- FULL_1206A 02:20–05:43 **895／895 平行全過**。
+- 退役（Nekki 03:15「批准」）已套用 46e462ca：刪 61 支連同 .uid，20 支父類檔頭加註。父類使用者重跑全過（VERIFY1206R）。
+- a012871f：活的群眾 Site 上，受控人物因 Region 事件死亡時拿得到倒地許可了（以前只收 backend gd，世界會停住）。Site 收 native，但要和綁定 Lab 的 region_backend_expected() 一致；旅隊仍只收 gd。新測試 region_crowd_controlled_death（`--crowd --crowd-test <id>`）沒修正時重現卡死，修正後 855 項全過；相關 Region 回歸 18＋4 支全過。
+- region_controlled_death_restriction 原本要刪，但有 4 支 FULL 測試繼承它，改成只加註當父類。
+- 下一輪全套：FULL_1206B.json（896＝1206A 換 id 1206b＋新死亡測試）。1206b 跑過一次就要再換。
+- 本機未推送：c8d3cace..a012871f 與本段。推送要 Nekki 本人說。報告：reports/old-test-sweep-20261206.md §6。
 
 ## 2026-12-06 02:25（台北）舊測試第二輪清掃完成，FULL_1206A 開跑
 - 報告：reports/old-test-sweep-20261206.md（修好清單、帶參數清單、退役名單、要移植的一支）。
