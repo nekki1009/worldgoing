@@ -15746,7 +15746,16 @@ func _prepare_native_begin_shared_window_body(maximum: float, combat_begin: floa
 	var ranged: Dictionary = prepare_native_begin_ranged(float(window.action_seconds))
 	if not ranged.ok: return ranged
 	nb = _combat_profile_stage("nb_ranged", nb)
-	var accepted: Dictionary = _native_begin_bound(original_requests, float(window.action_seconds), combat_begin, ranged.prepared.preview)
+	# Perf (2026-12-05): _native_begin_bound is a pure read of the Site for (requests, maximum, combat_begin, preview). When
+	# the window is the uncut maximum and the shot preview is the one already bounded above, that bound is this one: a
+	# peaceful step asked the same question twice (溪前鎮 captain, one game day: nb_bound 13 -> 6.4 s, 5470 reuses).
+	var accepted: Dictionary
+	if float(window.action_seconds) == maximum and ranged.prepared.preview == without_query.prepared.preview:
+		accepted = without
+	elif float(window.action_seconds) == maximum and not is_same(with_query, without_query) and ranged.prepared.preview == with_query.prepared.preview:
+		accepted = with_pulse
+	else:
+		accepted = _native_begin_bound(original_requests, float(window.action_seconds), combat_begin, ranged.prepared.preview)
 	if not accepted.ok: return accepted
 	nb = _combat_profile_stage("nb_bound", nb)
 	# No looping/reselection. A mismatch is rejected before the first shot cost.
