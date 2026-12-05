@@ -98,7 +98,7 @@ func _native_retained_check(army: TerrainArmy) -> void:
 	view.retained_enabled = true
 	view.mechanism_enabled = true
 	for index in range(6):
-		army.combat_units.append({"person_id": index + 1, "age": 0.0, "pose": "idle", "visual_role": "male_atlas"})
+		army.combat_units.append({"person_id": index + 1, "age": 0.0, "pose": "idle", "visual_role": "male_atlas", "hp": 100.0}) # Living rows: the fire visual reads hp.
 		army.cells.append(Vector2i(index + 10, 10))
 		army.moving_to.append(TerrainArmy.INVALID_CELL)
 		army.facing.append(Vector2i.DOWN)
@@ -136,6 +136,7 @@ func _native_retained_check(army: TerrainArmy) -> void:
 func _run() -> void:
 	_write_result("RUNNING")
 	var army := TerrainArmy.new()
+	army.data = TerrainData.new() # The batch view lifts sprites by data.surface_visual_offset_at: flat empty ground here.
 	root.add_child(army)
 	army.set_process(false)
 	assert(TerrainArmy.load_combat_bake() and army._load_baked_soldier())
