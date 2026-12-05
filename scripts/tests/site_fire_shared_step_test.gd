@@ -94,9 +94,11 @@ func _clock_matrix() -> bool:
 		var action_start := lab.fire_action_cursor
 		if not _shared(lab, 6): return false
 		var unit: Dictionary = data.site.fire.units["resource:" + key]
+		# TCM minute clock (Nekki 11/15 M2/M3 A): the calendar runs at GAME_RATE in a fire's combat too; only tactical
+		# mechanics stay 1:1. Before TCM these six combat steps moved the calendar 0.2 s x speed.
 		if not _check_fire(is_equal_approx(lab.fire_action_cursor - action_start, 0.2)
-			and is_equal_approx(Runtime.now(data) * 60.0 - game_start, 0.2 * speed),
-			"TM-01 shared action interval stays0.2 while original game seconds retain simulation multiplier"): return false
+			and is_equal_approx(Runtime.now(data) * 60.0 - game_start, Runtime.game_seconds(0.2) * speed),
+			"TM-01 shared action interval stays 0.2 while original game seconds retain the minute clock and simulation multiplier: %.6f" % (Runtime.now(data) * 60.0 - game_start)): return false
 		# Derived for TIMBER over six 1/30 s steps (see NOTES.md): 4096 - 51 = 4045 q, heat 100 + 3.304375.
 		if not _check_fire(Env.resource(data, key).remaining == 3 and unit.fuel_remainder_q == 973
 			and is_equal_approx(float(unit.heat), 103.304375) and str(data.site.manual.target) == key and float(data.site.manual.progress) > earned
