@@ -16,6 +16,7 @@ func _run() -> void:
 		batch._sequence.resize(count)
 		batch._frames.resize(count)
 		batch._palette.resize(count)
+		batch._fire_visual.resize(count) # Later per-row fire code read by both packers; zero (no fire) here.
 		var members: Array = []
 		for i in range(count):
 			batch._positions[i] = Vector2(rng.randf_range(-6543, 8654), rng.randf_range(-192, 7240))
