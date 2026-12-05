@@ -1,0 +1,370 @@
+{
+	"admission": {
+		"admitted_count": 1,
+		"code": "",
+		"ok": true,
+		"optional_missing": [],
+		"required_failed": [],
+		"source_hash_calls": {
+			"bundle_fingerprints": 1,
+			"extra_sources": 2
+		},
+		"unique_count": 1
+	},
+	"baseline": true,
+	"cases": [],
+	"checks": 743,
+	"native_build": "d6b9bc5e7ea37a7582eeb1036a43e31c519cc795c0356c282e8ea0f1cc64b417",
+	"profile_contract": {
+		"actions": [
+			{
+				"duration": -1.0,
+				"id": "idle",
+				"loop": true,
+				"phase1": true,
+				"samples": 4
+			},
+			{
+				"duration": -1.0,
+				"id": "walk",
+				"loop": true,
+				"phase1": true,
+				"samples": 8
+			},
+			{
+				"duration": -1.0,
+				"id": "run",
+				"loop": true,
+				"phase1": true,
+				"samples": 8
+			},
+			{
+				"duration": 1.0,
+				"id": "civilian_carry",
+				"loop": true,
+				"phase1": false,
+				"samples": 8
+			},
+			{
+				"duration": 1.6,
+				"id": "civilian_lift",
+				"loop": false,
+				"phase1": false,
+				"reverse_reuse": true,
+				"samples": 12
+			},
+			{
+				"duration": 1.2,
+				"hold_last": true,
+				"id": "civilian_sit",
+				"loop": false,
+				"phase1": false,
+				"reverse_reuse": true,
+				"samples": 8
+			},
+			{
+				"duration": 2.4,
+				"id": "civilian_fetch_water",
+				"loop": false,
+				"phase1": false,
+				"samples": 12
+			},
+			{
+				"duration": -1.0,
+				"id": "hit",
+				"loop": false,
+				"phase1": true,
+				"samples": 8
+			},
+			{
+				"duration": -1.0,
+				"id": "knockback",
+				"loop": false,
+				"phase1": true,
+				"samples": 8
+			},
+			{
+				"duration": -1.0,
+				"id": "down",
+				"loop": false,
+				"phase1": true,
+				"samples": 12
+			},
+			{
+				"duration": -1.0,
+				"id": "unconscious",
+				"loop": true,
+				"phase1": true,
+				"samples": 4
+			},
+			{
+				"duration": -1.0,
+				"id": "get_up",
+				"loop": false,
+				"phase1": true,
+				"samples": 12
+			}
+		],
+		"catalog": [
+			{
+				"appearance": {
+					"body": 0,
+					"coat": "bay",
+					"equipment_dyes": {
+						"armor": "396fbbff",
+						"outfit": "d8dce3ff"
+					},
+					"hair_dye": "9b775dff",
+					"hair_dyed": false,
+					"hair_mask": "auto",
+					"mounted": false,
+					"parts": {
+						"armor": "outfit_medieval_chinese_01",
+						"boots": "boots_civilian_straw_01",
+						"cape": "none",
+						"face": "face_standard_01",
+						"hair": "hair_male_01",
+						"helmet": "none",
+						"outfit": "outfit_underlayer_01",
+						"shield": "none",
+						"weapon": "none"
+					},
+					"tack": true
+				},
+				"id": "CIV-M01",
+				"palette_preset": "blue",
+				"profile": "civilian_v1",
+				"publication": "UNPUBLISHED",
+				"required_new_parts": [
+					"boots_civilian_straw_01"
+				]
+			},
+			{
+				"appearance": {
+					"body": 0,
+					"coat": "bay",
+					"equipment_dyes": {
+						"armor": "825438ff",
+						"outfit": "84966aff"
+					},
+					"hair_dye": "9b775dff",
+					"hair_dyed": false,
+					"hair_mask": "auto",
+					"mounted": false,
+					"parts": {
+						"armor": "outfit_medieval_chinese_01",
+						"boots": "boots_civilian_straw_01",
+						"cape": "none",
+						"face": "face_standard_01",
+						"hair": "hair_male_01",
+						"helmet": "helmet_civilian_straw_01",
+						"outfit": "outfit_underlayer_01",
+						"shield": "none",
+						"weapon": "none"
+					},
+					"tack": true
+				},
+				"id": "CIV-M02",
+				"palette_preset": "brown",
+				"profile": "civilian_v1",
+				"publication": "UNPUBLISHED",
+				"required_new_parts": [
+					"boots_civilian_straw_01",
+					"helmet_civilian_straw_01"
+				]
+			},
+			{
+				"appearance": {
+					"body": 1,
+					"coat": "bay",
+					"equipment_dyes": {
+						"armor": "396fbbff",
+						"outfit": "d8dce3ff"
+					},
+					"hair_dye": "9b775dff",
+					"hair_dyed": false,
+					"hair_mask": "auto",
+					"mounted": false,
+					"parts": {
+						"armor": "outfit_medieval_chinese_01",
+						"boots": "boots_civilian_straw_01",
+						"cape": "none",
+						"face": "face_standard_01",
+						"hair": "hair_female_01",
+						"helmet": "none",
+						"outfit": "outfit_underlayer_01",
+						"shield": "none",
+						"weapon": "none"
+					},
+					"tack": true
+				},
+				"id": "CIV-F01",
+				"palette_preset": "blue",
+				"profile": "civilian_v1",
+				"publication": "UNPUBLISHED",
+				"required_new_parts": [
+					"boots_civilian_straw_01"
+				]
+			},
+			{
+				"appearance": {
+					"body": 1,
+					"coat": "bay",
+					"equipment_dyes": {
+						"armor": "825438ff",
+						"outfit": "84966aff"
+					},
+					"hair_dye": "9b775dff",
+					"hair_dyed": false,
+					"hair_mask": "auto",
+					"mounted": false,
+					"parts": {
+						"armor": "outfit_medieval_chinese_01",
+						"boots": "boots_civilian_straw_01",
+						"cape": "none",
+						"face": "face_standard_01",
+						"hair": "hair_female_01",
+						"helmet": "helmet_civilian_straw_01",
+						"outfit": "outfit_underlayer_01",
+						"shield": "none",
+						"weapon": "none"
+					},
+					"tack": true
+				},
+				"id": "CIV-F02",
+				"palette_preset": "brown",
+				"profile": "civilian_v1",
+				"publication": "UNPUBLISHED",
+				"required_new_parts": [
+					"boots_civilian_straw_01",
+					"helmet_civilian_straw_01"
+				]
+			}
+		],
+		"directions": [
+			"down",
+			"left",
+			"up",
+			"right"
+		],
+		"frames_per_recipe": 416,
+		"geometry_recipes": 4,
+		"native_directions": [
+			"up",
+			"right",
+			"down",
+			"left"
+		],
+		"new_work_choice": "carry_lift_not_hoe",
+		"palette_only_no_extra_pages": true,
+		"phase1_actions": [
+			{
+				"duration": -1.0,
+				"id": "idle",
+				"loop": true,
+				"phase1": true,
+				"samples": 4
+			},
+			{
+				"duration": -1.0,
+				"id": "walk",
+				"loop": true,
+				"phase1": true,
+				"samples": 8
+			},
+			{
+				"duration": -1.0,
+				"id": "run",
+				"loop": true,
+				"phase1": true,
+				"samples": 8
+			},
+			{
+				"duration": -1.0,
+				"id": "hit",
+				"loop": false,
+				"phase1": true,
+				"samples": 8
+			},
+			{
+				"duration": -1.0,
+				"id": "knockback",
+				"loop": false,
+				"phase1": true,
+				"samples": 8
+			},
+			{
+				"duration": -1.0,
+				"id": "down",
+				"loop": false,
+				"phase1": true,
+				"samples": 12
+			},
+			{
+				"duration": -1.0,
+				"id": "unconscious",
+				"loop": true,
+				"phase1": true,
+				"samples": 4
+			},
+			{
+				"duration": -1.0,
+				"id": "get_up",
+				"loop": false,
+				"phase1": true,
+				"samples": 12
+			}
+		],
+		"phase1_frames_per_recipe": 256,
+		"profile": "civilian_v1",
+		"source_sha256": {
+			"res://assets/characters/human/q35/standard_anime_female_character_pack.glb": "44f65731a499fc513a5958d8e397a0ab203cfd166d271bc3db587945ea5d6352",
+			"res://assets/characters/human/q35/standard_anime_male_character_pack.glb": "61246f2168b6aa1e693b7ca7323ef3fb6179ec359120265a07ffb9f6fedc319e",
+			"res://assets/characters/terrain_lab_army/standard_soldier/standard_soldier_atlas.json": "250f04ec1d9d37327b7beb0523fdd82170f473c657941bbd8d8858e5b6bc6aac",
+			"res://native/crowd10k/godot/crowd10k_gdext.cpp": "a4e529179d01337138c9f68a184982da3b50a787c07b53c7429bfe57809ab3d4",
+			"res://native/crowd10k/src/crowd_core.hpp": "33d61c693cfc12a68c3f1c27804f7300b11239380604610cca83b82278a2be24",
+			"res://native/crowd10k/src/render.cpp": "3fa95c35d194e489d9281fd01f312e41d31e758f1e2a6e350fe6dd25e82315db",
+			"res://scripts/terrain_lab/terrain_army_batch_view.gd": "cfc8d5cb2a52c03ca7badd7c9e202c3604c1fec7e17fcfaa9cf442ac4f199cca",
+			"res://scripts/terrain_lab/terrain_army_civilian_atlas.gd": "5fdc75dab0d9ede7ec1134495787368f56b69233faf7462da9961e3ad27fd0ad",
+			"res://scripts/terrain_lab/terrain_army_equipment_atlas.gd": "94d52d7a5887dc82c81ea436579c52eadd54fef4033f0244b63db1c95c925557",
+			"res://scripts/ui/equipment_dye.gd": "11878729ce075bf001c1291ee455721b938efffa3c394ed92a6cbb8dea73f076",
+			"res://scripts/ui/human_character_3d_editor.gd": "ea63d9bfc569d6706b5f548f1039e830fb9a902a6a335688c17d9dbc15a6e803"
+		},
+		"status": "CONTRACT_ONLY_UNPUBLISHED",
+		"version": 1
+	},
+	"samples": [
+		{
+			"name": "step_000",
+			"native_state_hash": "1662818648482560068",
+			"packet_sha256": "f7ccacdf57f2c6f87f44c764e609ae9b8611b66b15808a335bff9583dfbc0b3f",
+			"save_sha256": "36819d4f36ad19b4be5e7d0264b29339ada7120bdcc9e10d6d6d17fcb968c467"
+		},
+		{
+			"name": "step_001",
+			"native_state_hash": "-1821938671070204331",
+			"packet_sha256": "186aa301a889363c7f3f50844e19b8d4e305811001557c34756531507634389f",
+			"save_sha256": "bf3c2e4674f7a2323168428b8cf2de1a48406f5584d04f81580e54e63ff0d11b"
+		},
+		{
+			"name": "step_015",
+			"native_state_hash": "7704576106803324488",
+			"packet_sha256": "38a6cdc8d39a811297c5cc0e9f87260cc74f55ff2e9daacc1049324edeee9538",
+			"save_sha256": "1a641873cca7b4f151fbd63e63b6f3cc4234a25d782edc28af4bf53104caf523"
+		},
+		{
+			"name": "step_060",
+			"native_state_hash": "8862543361611349043",
+			"packet_sha256": "f7d4224b2215118cfce0a6e096467a187b35f5d484b11f94a778e7aec1c5edba",
+			"save_sha256": "aade332b92b18d255ec6d6b5db52ea6c84bbce0dfc766699b902880925942bb8"
+		},
+		{
+			"name": "step_120",
+			"native_state_hash": "876226254372992543",
+			"packet_sha256": "5f779fcf8bf30ac81459464410cb2d424ef3bb862ebbaaeea93e7adde82cf041",
+			"save_sha256": "a488890c2d359b28519b48a1b2a85b3942b1094f60fb9c2a509b7ecdb872d5d7"
+		}
+	],
+	"scope": "CA-01 native headless sampling only; actual admitted source page; no new art, resident owner, GPU or FPS claim",
+	"status": "PASS"
+}

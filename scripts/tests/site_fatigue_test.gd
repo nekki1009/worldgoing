@@ -27,7 +27,10 @@ func run() -> void:
 	near(PersonFatigue.advance(50, 0, 3630, 0, true)[0], 30)
 	near(PersonFatigue.advance(50, 29, 10, 0, false)[1], 0)
 	near(PersonFatigue.advance(0.01, 30, 60, 0, true)[0], 0)
-	near(SiteRuntime.game_seconds(2, 0.5), 90.5)
+	# TCM (Nekki 2026-11-15): the world clock runs every real second at GAME_RATE; combat mechanics keep the pre-TCM
+	# tactical clock (combat 1:1, the rest at the rate), which this line checked before the minute clock.
+	near(SiteRuntime.game_seconds(2, 0.5), 120.0)
+	near(SiteRuntime.tactical_seconds(2, 0.5), 90.5)
 	var timing_cases := 0
 	for clip: StringName in Timings.ATTACKS:
 		var event := Timings.events(clip)

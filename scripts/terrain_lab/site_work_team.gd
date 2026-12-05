@@ -35,6 +35,8 @@ var _consuming_work_plan: Dictionary = {} # Only the synchronous original advanc
 
 func discard_prepared_interval() -> void:
 	discard_checked_work_prefix()
+	var due := _cancel_due.duplicate()
+	_cancel_due.clear()
 	# Original interval closures may capture this RefCounted owner. Drop them
 	# after endpoint settlement, failed preflight and Lab teardown, retaining
 	# real assignment/tasks/routes/retry balances owned across intervals.
@@ -46,6 +48,18 @@ func discard_prepared_interval() -> void:
 	_work_consumed = true
 	_ladders_consumed = true
 	_consuming_work_plan.clear()
+	for identity: int in due:
+		if is_assigned(identity): cancel(identity)
+
+## A cancel asked inside a step whose work requests are captured (the resident schedule's checks run there) waits for the
+## step's end, discard_prepared_interval: a captured task must not change under the step (STALE_SHARED_WORK, found
+## 2026-11-26 once a field's batch outlasted a working shift and the worker went home for lunch mid-step).
+var _cancel_due: Array[int] = []
+func cancel_after_step(identity: int) -> void:
+	if _prepared_seconds < 0.0:
+		cancel(identity)
+	elif not _cancel_due.has(identity):
+		_cancel_due.append(identity)
 
 func init(context: Variant) -> void:
 	discard_checked_work_prefix()
@@ -112,10 +126,20 @@ func _vehicle_task_ended(task: Dictionary) -> bool:
 	var field := "build" if str(task.get("action", "")) == "construct" else "repair"
 	return vehicle.is_empty() or float(vehicle.get("hp", 0.0)) <= 0.0 or vehicle.get(field, {}).is_empty()
 
+## A native worker's own row (the row _person returns for him), read without building his person view; {} for anyone
+## else. The refreshes below skip a worker whose row shows nothing to refresh: _person would give that same row or none,
+## and either way nothing changes (2026-11-27, town frame time).
+func _native_work_row(identity: int) -> Dictionary:
+	if not _native_active() or not lab.crowd_site.contains_person(identity): return {}
+	var owner_ref: Variant = lab.crowd_site.person_owner(identity)
+	return owner_ref.records.get(int(lab.crowd_site._index_by_id.get(identity, -1)), {}) if owner_ref != null else {}
+
 func refresh_vehicle_tasks() -> void:
 	# Workers share the original job. Completion in this slice clears every
 	# participant's reference before a same-frame save can see a finished job.
 	for identity: int in active_ids():
+		var row := _native_work_row(identity)
+		if not row.is_empty() and not _vehicle_task_ended(row.get("work_task", {})): continue
 		var person := _person(identity)
 		if person.is_empty(): continue
 		var task: Dictionary = person.row.get("work_task", {})
@@ -132,6 +156,8 @@ func refresh_vehicle_tasks() -> void:
 
 func refresh_ship_tasks() -> void:
 	for identity: int in active_ids():
+		var row := _native_work_row(identity)
+		if not row.is_empty() and (str(row.get("work_task", {}).get("action", "")) != "operate" or not str(row.get("work_task", {}).get("target", "")).begins_with("feature:")): continue
 		var person := _person(identity)
 		if person.is_empty(): continue
 		var task: Dictionary = person.row.get("work_task", {})
@@ -396,13 +422,15 @@ func _advance_selected(seconds: float, prepare_only: bool = false) -> Dictionary
 			if not _work_retry_ready(identity, person, seconds, prepare_only):
 				continue
 			var selected := SiteRuntime.fail("NO_TARGET")
+			# One selection is one search: the vehicle and the zone choices read the same unchanged Site.
+			var searched := _search_occupied(team, index, threats)
 			if SiteRuntime.inventory_size(row.cargo) == 0:
-				selected = _choose_vehicle_task(team, person.cell, occupied, claims)
+				selected = _choose_vehicle_task(team, person.cell, searched, claims)
 			if not bool(selected.ok):
 				var excluded: Dictionary = claims
 				var job_excluded := ResidentWork.excluded_for(lab.terrain.site, identity)
 				if not job_excluded.is_empty(): excluded = claims.merged(job_excluded) # 平民 C2: only the household's job.
-				selected = SiteRuntime.choose_task(lab.terrain, person.cell, occupied, task, row.cargo, excluded, int(team.faction_id))
+				selected = SiteRuntime.choose_task(lab.terrain, person.cell, searched, task, row.cargo, excluded, int(team.faction_id))
 			SiteRuntime.assign_task(lab.terrain, selected, task)
 			if not bool(selected.ok):
 				_retry_left[identity] = RETRY_SECONDS
@@ -424,7 +452,7 @@ func _advance_selected(seconds: float, prepare_only: bool = false) -> Dictionary
 			task["mode"] = "travel"
 			if not _work_retry_ready(identity, person, seconds, prepare_only):
 				continue
-			var next := _next_step(identity, person.cell, destination, occupied)
+			var next := _next_step(identity, person.cell, destination, _search_occupied(team, index, threats))
 			if next == TerrainArmy.INVALID_CELL or not _work_step(person, next):
 				_routes.erase(identity)
 				_retry_left[identity] = RETRY_SECONDS
@@ -522,6 +550,11 @@ func _advance_selected(seconds: float, prepare_only: bool = false) -> Dictionary
 ## This stage never pays materials, advances work, or charges fatigue.
 func prepare_work_requests(seconds: float, action_seconds: float = 0.0, shared_requests: Array = []) -> Array[Dictionary]:
 	discard_checked_work_prefix()
+	# A cancel that waited for a step's end is done before the next step's requests are captured.
+	var due := _cancel_due.duplicate()
+	_cancel_due.clear()
+	for identity: int in due:
+		if is_assigned(identity): cancel(identity)
 	var requests: Array[Dictionary] = []
 	_prepared_work.clear()
 	_prepared_ladders.clear()
@@ -543,6 +576,8 @@ func prepare_work_requests(seconds: float, action_seconds: float = 0.0, shared_r
 		if not checked.ok:
 			entry["blocked"] = str(checked.get("message", "原作業尚未具備施作條件"))
 			continue
+		entry["selection_preflight"] = checked
+		entry["selection_water"] = _water_stamp()
 		var remaining := float(checked.get("remaining", NAN))
 		var productivity := float(checked.get("productivity", 1.0))
 		if not is_finite(remaining) or remaining < 0.0 or not is_finite(productivity) or productivity <= 0.0:
@@ -686,7 +721,7 @@ func _same_work_interval(left: float, right: float) -> bool:
 
 func _work_retry_ready(identity: int, person: Dictionary, seconds: float, prepare_only: bool) -> bool:
 	if not prepare_only:
-		_retry_left[identity] = maxf(0.0, float(_retry_left.get(identity, 0.0)) - seconds)
+		_retry_left[identity] = _wait_left(identity, seconds)
 		return float(_retry_left[identity]) <= 0.0
 	# Observe the interval start; a later retry cannot select work or move now.
 	_prepared_retry[identity] = {"row": person.row, "task": person.row.work_task}
@@ -716,7 +751,14 @@ func _consume_prepared_retry(seconds: float) -> void:
 		var original: Dictionary = _prepared_retry[identity]
 		var person := _person(identity)
 		if person.is_empty() or not is_same(person.row, original.row) or not is_same(person.row.get("work_task", {}), original.task): continue
-		if _retry_left.has(identity): _retry_left[identity] = maxf(0.0, float(_retry_left[identity]) - seconds)
+		if _retry_left.has(identity): _retry_left[identity] = _wait_left(identity, seconds)
+
+## A wait that ends within the person-work tolerance is over: what rounding left of it (1e-12 game seconds) cut the next
+## window to zero action time, and the Site clock stood still (REGION_EVENT_PENDING for ever; found 2026-11-25, residents
+## waiting for a place in their field).
+func _wait_left(identity: int, seconds: float) -> float:
+	var left := maxf(0.0, float(_retry_left.get(identity, 0.0)) - seconds)
+	return left if left > PersonFatigue.WORK_PLAN_EPS else 0.0
 
 func retime_prepared_interval(game_seconds: float, action_seconds: float = 0.0) -> Dictionary:
 	if not is_finite(game_seconds) or game_seconds <= 0.0 or not is_finite(action_seconds) or action_seconds < 0.0 or _prepared_seconds <= 0.0 or _work_consumed or _ladders_consumed:
@@ -841,7 +883,7 @@ func apply_shared_preflight(requests: Array) -> Array[Dictionary]:
 			var updates: Array[Dictionary] = []
 			var remaining := -1.0
 			for entry: Dictionary in entries:
-				var checked := _prepared_context(entry, threats)
+				var checked := _prepared_context(entry, threats, iteration == 0)
 				if not checked.ok or str(checked.get("required_skill", "")) != str(entry.get("required_skill", "")) or bool(checked.get("eligible_master", false)) != bool(entry.get("eligible_master", false)) or not _same_work_skill_facts(entry, checked):
 					_pause_shared_preflight(request, entries, str(checked.get("code", "STALE_SOURCE")) if not checked.ok else "STALE_SOURCE", str(checked.get("message", "原施作資格已變更")))
 					removed = true
@@ -867,7 +909,22 @@ func apply_shared_preflight(requests: Array) -> Array[Dictionary]:
 		if not removed: break
 	return out
 
-func _prepared_context(entry: Dictionary, threats: Dictionary) -> Dictionary:
+## The water a work preflight reads: the environment revision, the operating water revision and the operating slots
+## (SiteRuntime.set_operating_slots replaces that dictionary whenever it changes them or reallocates water).
+func _water_stamp() -> Array:
+	return [lab.terrain.environment_revision, int(lab.terrain.get_meta(&"site_operating_water_revision", -1)), lab.terrain.get_meta(&"site_operating_slots", {})]
+
+func _same_water(stamp: Variant) -> bool:
+	var now := _water_stamp()
+	return stamp is Array and stamp.size() == 3 and int(stamp[0]) == int(now[0]) and int(stamp[1]) == int(now[1]) and is_same(stamp[2], now[2])
+
+## `selection_water` (Nekki 2026-11-28 「C」, town frame): the shared preflight's first pass re-asks every work group
+## after the final operating slots are set. When setting them changed nothing (same slots, no water reallocated, no
+## environment change since the group was selected) and nothing was removed yet, SiteRuntime.work_preflight reads the
+## same site, task, cargo and water as at selection in this same collection, so its selection answer is taken; the
+## person, order, threat, zone and depot checks above it still run. A later pass (after a removal released water), and
+## every other caller, asks again.
+func _prepared_context(entry: Dictionary, threats: Dictionary, selection_water: bool = false) -> Dictionary:
 	var person := _person(int(entry.identity))
 	if person.is_empty() or not is_same(person.row, entry.row) or person.owner != entry.team or not is_same(person.row.get("work_task", {}), entry.task) or not is_same(person.row.get("cargo", {}), entry.cargo) or not is_same(person.row.get("item_state", {}), entry.item_state): return SiteRuntime.fail("STALE_SOURCE")
 	var task: Dictionary = entry.task
@@ -887,6 +944,7 @@ func _prepared_context(entry: Dictionary, threats: Dictionary) -> Dictionary:
 	if str(task.target) == "depot":
 		var depot: Vector2i = lab.terrain.cell_from_index(int(lab.terrain.site.depot_cell))
 		if person.cell != depot and not lab.terrain.can_step(person.cell, depot): return SiteRuntime.fail("UNREACHABLE")
+	if selection_water and entry.get("selection_preflight") is Dictionary and _same_water(entry.get("selection_water")): return entry.selection_preflight
 	return SiteRuntime.work_preflight(lab.terrain, task, person.row.cargo, int(entry.carry_limit), int(team.faction_id), int(entry.identity), entry.occupied)
 
 func _record_planned_work(entry: Dictionary, interval: Dictionary, handled: Dictionary) -> void:
@@ -1093,7 +1151,34 @@ func _person(identity: int) -> Dictionary:
 	person["row"] = person.owner.combat_units[index]
 	return person
 
-func _occupied(cell: Vector2i, requesting_team: Variant, requesting_index: int) -> bool:
+## One search's occupied test (a work selection, a travel route): the same answer as the per-step `occupied` test,
+## `_occupied(cell, team, index) or lab._fatigue_threat(cell, ...)`, for every cell, with _occupied's cell-independent reads
+## made once for the search (see `search` there). Nothing moves during one search; make a new one for each.
+func _search_occupied(team: Variant, index: int, threats: Dictionary) -> Callable:
+	var search := {}
+	return func(cell: Vector2i) -> bool:
+		return _occupied(cell, team, index, search) or bool(lab._fatigue_threat(cell, team.faction_id, team, index, threats))
+
+## `search` (optional): a memo the cells of one search share (_search_occupied). Every read here is pure and nothing moves
+## during a search, so these are read once: the requester's identity, the vehicles' claimed cells (when vehicle_blocked is
+## the vehicles' own blocks_cell), the native siege occupancy mask, the deployment registry and the actors and teams the
+## crowd does not own. A worker whose job was out of reach searched ~9,000 cells at ~11 us each (2026-11-29, 180 ms).
+func _occupied(cell: Vector2i, requesting_team: Variant, requesting_index: int, search: Variant = null) -> bool:
+	if search is Dictionary:
+		if search.is_empty(): _prepare_search_occupied(search, requesting_team, requesting_index)
+		if search.vehicle_cells is Dictionary:
+			if search.vehicle_cells.has(cell): return true
+		elif vehicle_blocked.is_valid() and bool(vehicle_blocked.call(cell)): return true
+		if search.siege is PackedByteArray:
+			if not lab.terrain.contains(cell): return true
+			var mask: PackedByteArray = search.siege
+			if mask.size() != lab.terrain.size.x * lab.terrain.size.y or mask[lab.terrain.index(cell)] != 0: return true
+		if search.registry != null:
+			var leased: Variant = search.registry.slot_owners.get(cell)
+			if leased != null and int(leased.formation_id) != requesting_team.team_id: return true
+		for actor: TerrainTestCharacter in search.actors:
+			if not actor.site_exited and (actor.terrain_cell == cell or actor.is_moving() and actor.movement_from_cell == cell): return true
+		return _teams_occupy(cell, requesting_team, requesting_index, search.teams)
 	if vehicle_blocked.is_valid() and bool(vehicle_blocked.call(cell)):
 		return true
 	if "crowd_site" in lab and lab.crowd_site != null and lab.crowd_site.active:
@@ -1111,8 +1196,22 @@ func _occupied(cell: Vector2i, requesting_team: Variant, requesting_index: int) 
 		if actor.person_id == requesting_team.combat_identity(requesting_index): continue
 		if not actor.site_exited and (actor.terrain_cell == cell or actor.is_moving() and actor.movement_from_cell == cell):
 			return true
-	for team: TerrainArmy in lab.combat_armies:
-		if _native_active() and lab.crowd_site.owns_original_team(team): continue
+	return _teams_occupy(cell, requesting_team, requesting_index, lab.combat_armies, true)
+
+func _prepare_search_occupied(search: Dictionary, requesting_team: Variant, requesting_index: int) -> void:
+	var identity: int = requesting_team.combat_identity(requesting_index)
+	var vehicles: Variant = lab.site_controller.vehicles if lab.get("site_controller") != null else null
+	search["vehicle_cells"] = vehicles.claimed_cells() if vehicles != null and vehicle_blocked.is_valid() and vehicle_blocked == Callable(vehicles, "blocks_cell") else null
+	search["siege"] = lab.crowd_site.siege_people_mask([identity]) if "crowd_site" in lab and lab.crowd_site != null and lab.crowd_site.active else null
+	search["registry"] = lab.combat_movement_coordinator.deployment_registry if "combat_movement_coordinator" in lab and lab.combat_movement_coordinator != null else null
+	var native := _native_active()
+	search["actors"] = lab.combat_actors.filter(func(actor: TerrainTestCharacter) -> bool: return not (native and lab.crowd_site.contains_person(actor.person_id)) and actor.person_id != identity)
+	search["teams"] = lab.combat_armies.filter(func(team: TerrainArmy) -> bool: return not (native and lab.crowd_site.owns_original_team(team)))
+
+## _occupied's team part over `teams`; `check_owned`: skip the crowd-owned ones here (a search passes them pre-filtered).
+func _teams_occupy(cell: Vector2i, requesting_team: Variant, requesting_index: int, teams: Array, check_owned: bool = false) -> bool:
+	for team: TerrainArmy in teams:
+		if check_owned and _native_active() and lab.crowd_site.owns_original_team(team): continue
 		# Actual cells, including settled KO/dead bodies, outlive combat maps.
 		for index in range(team.cells.size()):
 			if team.combat_identity(index) == requesting_team.combat_identity(requesting_index) or bool(team.combat_hot_get(index, &"site_exited", false)) or team._ship_embarked(index): continue
@@ -1629,6 +1728,26 @@ func valid_shared_vehicle_work_request_facts(request: Dictionary, facts: Diction
 	for entry: Dictionary in facts.entries:
 		if not is_same(_checked_work_target(entry), facts.target_ref) or not is_same(_checked_work_unit(entry), facts.work_unit) or not is_same(entry.row.get("work_task"), entry.task) or str(entry.action) != str(facts.action): return false
 	return true
+
+## Which part of valid_shared_vehicle_work_request_facts no longer holds ("" when all do): for the refusal's message.
+func shared_vehicle_request_facts_change(request: Dictionary, facts: Dictionary) -> String:
+	if facts.get("owner") != self: return "owner"
+	if not is_same(facts.get("request"), request): return "request"
+	if not is_same(facts.get("site"), lab.terrain.site): return "site"
+	if not is_same(facts.get("participants"), request.get("participants")): return "participants"
+	if request != facts.get("values"):
+		var changed: Array = []
+		for field: Variant in request:
+			if not facts.get("values", {}).has(field) or request[field] != facts.values[field]: changed.append(str(field))
+		return "request values " + ",".join(changed)
+	if _shared_vehicle_participant_values(request) != facts.get("participant_values"): return "participant values"
+	if not is_same(_shared_vehicle_request_facts.get(str(request.key)), facts): return "facts replaced"
+	for entry: Dictionary in facts.entries:
+		if not is_same(_checked_work_target(entry), facts.target_ref): return "target of %d" % int(entry.identity)
+		if not is_same(_checked_work_unit(entry), facts.work_unit): return "work unit of %d" % int(entry.identity)
+		if not is_same(entry.row.get("work_task"), entry.task): return "task of %d (%s)" % [int(entry.identity), JSON.stringify(entry.row.get("work_task", {})).left(160)]
+		if str(entry.action) != str(facts.action): return "action of %d" % int(entry.identity)
+	return ""
 
 func validate_gd_contact_work_segment(segment: Dictionary) -> Dictionary:
 	if not is_same(segment, _gd_contact_work_segment) or bool(segment.get("published", true)) or not segment.get("runtime", []).is_empty() or not is_same(segment.get("plan"), lab.gd_mesh_work_segment_plan()) or not is_same(segment.get("priors"), lab.gd_mesh_work_segment_priors()): return SiteRuntime.fail("STALE_WORK_PREFIX")

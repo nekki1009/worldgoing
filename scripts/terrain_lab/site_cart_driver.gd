@@ -55,7 +55,7 @@ static func _face_reachable(lab: Variant, vehicles: Variant, cart: Dictionary, f
 		var place: Vector2i = vehicles.operator_cell(cart)
 		if not lab.terrain.contains(place) or not lab.terrain.is_walkable(place): continue
 		if place == from: return
-		var route: Array[Vector2i] = lab.terrain.path_between(from, place, func(step: Vector2i) -> bool: return lab.site_controller.person_actions.prison_blocked(step, [driver]))
+		var route: Array[Vector2i] = lab.terrain.path_between(from, place, lab.site_controller.person_actions.prison_route_blocker([driver]))
 		if not route.is_empty(): return
 	cart["facing"] = original
 

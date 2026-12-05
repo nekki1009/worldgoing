@@ -998,10 +998,17 @@ static void aboard_formal_commander_resumes_command() {
 }
 
 static void held_siege_step_saves_and_loads() {
-	test_case = "G10: an arrived (held) siege step saves and loads; a pending housing step is still unsaveable (KW21: a pending siege step saves)";
+	test_case = "G10: an arrived (held) siege step saves and loads; a pending housing step saves as a body without the step (2026-11-26; KW21: a pending siege step saves)";
 	World w(1); setup(w);
 	w.escort_mode[2] = 3; w.escort_goal[2] = w.cell[2]; // pending housing step: a goal is set
-	REQUIRE(w.save().empty());
+	{
+		const std::vector<uint8_t> walking = w.save();
+		REQUIRE(!walking.empty());
+		World stands(1); setup(stands);
+		REQUIRE(stands.load(walking));
+		REQUIRE(stands.escort_mode[2] == 0 && stands.escort_goal[2] == -1 && stands.px[2] == w.px[2] && stands.py[2] == w.py[2]);
+		REQUIRE(w.escort_mode[2] == 3 && w.escort_goal[2] == w.cell[2]); // the live one walks on
+	}
 	w.escort_mode[2] = 5; w.escort_goal[2] = -1; // arrived and held
 	const std::vector<uint8_t> blob = w.save();
 	REQUIRE(!blob.empty());
@@ -1233,12 +1240,54 @@ static void absent_refusals() {
 	REQUIRE(v.validate());
 }
 
+static void walking_does_not_block_fatigue_rest() {
+	test_case = "fatigue rest: a member walking back to his place does not keep his formation from resting (2B)";
+	World w(1); setup(w);
+	for (int k = 0; k < 60; ++k) step(w); // everyone on his place
+	auto &f = w.formations[0];
+	f.fatigue = 20; f.fatigue_rest = 0; w.combat_left = 0;
+	place(w, 2, 30.5f, 18.5f); // far from his place: he walks back all through the forty game seconds below
+	bool walked = true;
+	for (int k = 0; k < 4; ++k) {
+		REQUIRE(w.step_clock(DT, 10, 0));
+		walked = walked && w.vx[2] * w.vx[2] + w.vy[2] * w.vy[2] > 0.09f;
+	}
+	REQUIRE(walked);
+	REQUIRE(f.fatigue_rest == 30 && f.fatigue < 20);
+}
+
 static void absent_soldier_is_inert() {
 	test_case = "an absent soldier does not move, is not targeted or blocked; roster and fatigue keep its place";
 	World w(1); setup(w);
 	place(w, 2, 30.5f, 27.5f); // straight ahead of the formation's march north
 	REQUIRE(w.site_person_absent(2, 1));
 	REQUIRE(w.is_absent(2) && !w.alive(2) && w.hp[2] == 100.0 && w.slot[2] == -1);
+	{ // An absent soldier holds no cell of the host's route mask: residents inside their houses walled off their
+	  // neighbours' doors, each with the 3x3 cells around his own door (2026-12-01).
+		World m(1); setup(m);
+		const int at = m.terrain.idx(10, 10);
+		REQUIRE(m.occupancy_mask({})[at] == 0);
+		place(m, 2, 10.5f, 10.5f);
+		REQUIRE(m.occupancy_mask({})[at] == 1 && m.occupancy_mask({1003})[at] == 0);
+		REQUIRE(m.site_person_absent(2, 5));
+		REQUIRE(m.occupancy_mask({})[at] == 0);
+		REQUIRE(m.site_person_return(2, m.form[2], m.px[2], m.py[2]) && m.occupancy_mask({})[at] == 1);
+	}
+	{ // The standing mask: his own cell and no neighbour's while he stands at the centre; off the centre, the
+	  // neighbour whose centre is within two radii; an absent person none. The careful mask boxes all nine cells.
+		World s(1); setup(s);
+		place(s, 2, 10.5f, 10.5f);
+		auto tight = s.standing_mask({}), careful = s.occupancy_mask({});
+		REQUIRE(tight[s.terrain.idx(10, 10)] == 1 && tight[s.terrain.idx(11, 10)] == 0 && tight[s.terrain.idx(10, 9)] == 0 && tight[s.terrain.idx(11, 11)] == 0);
+		REQUIRE(careful[s.terrain.idx(11, 10)] == 1 && careful[s.terrain.idx(10, 9)] == 1 && careful[s.terrain.idx(11, 11)] == 1);
+		REQUIRE(s.standing_mask({1003})[s.terrain.idx(10, 10)] == 0);
+		place(s, 2, 10.9f, 10.5f); // 0.6 from the east neighbour's centre: a body there would touch him
+		tight = s.standing_mask({});
+		REQUIRE(tight[s.terrain.idx(10, 10)] == 1 && tight[s.terrain.idx(11, 10)] == 1 && tight[s.terrain.idx(9, 10)] == 0 && tight[s.terrain.idx(10, 9)] == 0);
+		REQUIRE(s.site_person_absent(2, 5));
+		tight = s.standing_mask({});
+		REQUIRE(tight[s.terrain.idx(10, 10)] == 0 && tight[s.terrain.idx(11, 10)] == 0);
+	}
 	REQUIRE(w.formations[0].roster == 3 && w.formations[0].fatigue_count == 3 && w.formations[0].slot_count == 2);
 	REQUIRE((int)w.formations[0].members.size() == 2);
 	const float bx = w.px[2], by = w.py[2];
@@ -1675,6 +1724,7 @@ int main(int argc, char **argv) {
 	aboard_hash_matches_across_thread_counts();
 	absent_refusals();
 	absent_soldier_is_inert();
+	walking_does_not_block_fatigue_rest();
 	return_refusals_and_return();
 	absent_cell_does_not_block_landing();
 	move_commander_out_reselects();

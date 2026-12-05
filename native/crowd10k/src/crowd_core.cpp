@@ -570,10 +570,39 @@ std::vector<uint8_t> World::occupancy_mask(const std::vector<int64_t> &ignored) 
 	std::vector<uint8_t> result(size_t(terrain.w) * terrain.h, 0);
 	const float radius = cfg.radius + cfg.wall_margin;
 	for (int i = 0; i < soldier_count(); ++i) {
-		if (is_aboard(i) || released[i] || std::find(ignored.begin(), ignored.end(), person_id[i]) != ignored.end()) continue; // aboard: on a deck, not on the ground; released: left the Site
+		if (is_aboard(i) || released[i] || absent[i] || std::find(ignored.begin(), ignored.end(), person_id[i]) != ignored.end()) continue; // aboard: on a deck, not on the ground; released: left the Site; absent: off the field (inside a house, in barracks, detached, off the map)
 		const float end_x = px[i] + vx[i] / 30.f, end_y = py[i] + vy[i] / 30.f;
 		for (int y = std::max(0, int(std::floor(std::min(py[i], end_y) - radius))); y <= std::min(terrain.h - 1, int(std::floor(std::max(py[i], end_y) + radius))); ++y)
 			for (int x = std::max(0, int(std::floor(std::min(px[i], end_x) - radius))); x <= std::min(terrain.w - 1, int(std::floor(std::max(px[i], end_x) + radius))); ++x) result[terrain.idx(x, y)] = 1;
+		if (escort_mode[i] && escort_goal[i] >= 0) result[escort_goal[i]] = 1;
+	}
+	for (const auto &g:siege_compounds) {
+		bool ignored_group=true;
+		for (const auto &m:g.members) if (std::find(ignored.begin(),ignored.end(),m.person)==ignored.end()) { ignored_group=false; break; }
+		if (!ignored_group) for (int c:g.claims) result[c]=1;
+	}
+	return result;
+}
+
+// The cells a body could not stand in, cell centre to cell centre, as a controlled step walks: a living person's own cell
+// (what order_controlled_step refuses), every cell whose centre is nearer than two body radii to him or to where he will
+// be next tick, a controlled step's goal, and siege claims. occupancy_mask keeps a wall margin's box around everyone
+// instead: 3x3 cells for a person standing at a cell's centre, which walls off a door a team stands beside.
+std::vector<uint8_t> World::standing_mask(const std::vector<int64_t> &ignored) const {
+	std::vector<uint8_t> result(size_t(terrain.w) * terrain.h, 0);
+	const float reach = 2.f * cfg.radius, reach2 = reach * reach;
+	for (int i = 0; i < soldier_count(); ++i) {
+		if (!alive(i) || is_aboard(i) || std::find(ignored.begin(), ignored.end(), person_id[i]) != ignored.end()) continue;
+		const float xs[2] = {px[i], px[i] + vx[i] / 30.f}, ys[2] = {py[i], py[i] + vy[i] / 30.f};
+		for (int k = 0; k < 2; ++k) {
+			const int fx = int(std::floor(xs[k])), fy = int(std::floor(ys[k]));
+			if (terrain.contains(fx, fy)) result[terrain.idx(fx, fy)] = 1;
+			for (int y = std::max(0, int(std::floor(ys[k] - reach))); y <= std::min(terrain.h - 1, int(std::floor(ys[k] + reach))); ++y)
+				for (int x = std::max(0, int(std::floor(xs[k] - reach))); x <= std::min(terrain.w - 1, int(std::floor(xs[k] + reach))); ++x) {
+					const float dx = float(x) + .5f - xs[k], dy = float(y) + .5f - ys[k];
+					if (dx * dx + dy * dy < reach2) result[terrain.idx(x, y)] = 1;
+				}
+		}
 		if (escort_mode[i] && escort_goal[i] >= 0) result[escort_goal[i]] = 1;
 	}
 	for (const auto &g:siege_compounds) {
@@ -2486,6 +2515,27 @@ double World::tactical_dt(float dt, double gdt) const {
 	return gdt * (c + ((double)dt - c) * 60.0) / ((double)dt * 60.0);
 }
 
+// How far each slot follower stands from his slot after a motion pass; formation_stage turns it into the formation's lag.
+void World::accumulate_slot_lag() {
+	const int n = soldier_count();
+	for (int i = 0; i < n; ++i) {
+		if (state[i] != S_SLOT || slot[i] < 0 || is_convoy_crew(i)) continue; // convoy crew are not formation slot followers
+		// CAV-4a: a rider of a CHARGE cycle with an enemy within its engage radius is in the press, not a follower the
+		// formation waits for (the centre leads the form-up and rally walks out, and the riders work free and follow)
+		if (mounted[i] && target[i] >= 0 && formations[form[i]].order == Order::CHARGE) continue;
+		float dx = slot_tx_[i] - px[i], dy = slot_ty_[i] - py[i];
+		lag_acc_[form[i]] += std::sqrt(dx * dx + dy * dy);
+		lag_cnt_[form[i]]++;
+	}
+}
+
+int World::motion_passes(float dt, double gdt) const {
+	if (step_combat_start > 0.0 || !(dt > 0.0f) || !(gdt > 0.0)) return 1;
+	const double ratio = gdt / ((double)dt * 60.0);
+	if (!std::isfinite(ratio) || ratio < 1.5) return 1;
+	return (int)std::min((double)MAX_MOTION_PASSES, std::round(ratio));
+}
+
 bool World::step(float dt) {
 	if (work_point_active_ || !valid_action_dt(dt)) return false;
 	external_clock = false;
@@ -2544,34 +2594,50 @@ void World::step_body(float dt, const std::vector<WorkFatigueState> *work_plan) 
 	}
 	pt.ai = ms_since(t); t = Clock::now();
 
-	formation_stage(dt);
-	pt.formation = ms_since(t); t = Clock::now();
+	// Nekki 2026-11-27 (A): a fast-forward step out of combat makes one motion pass per x of its speed (motion_passes),
+	// each exactly the x1 motion of this action dt; pass 0 is the original step order, so a single-pass step is unchanged.
+	// Later passes repeat only the motion: slot lag, positions hash, formations, contacts, movement. Timers, rescue and
+	// bleed run once; the host's housing attendance is consumed after the last pass.
+	const int passes = motion_passes(dt, gdt);
+	for (int pass = 0; pass < passes; ++pass) {
+		if (pass > 0) {
+			accumulate_slot_lag();
+			build_hash();
+		}
+		formation_stage(dt);
+		pt.formation += ms_since(t); t = Clock::now();
 
-	pool_.run(chunks_, [&](int ch) { timers_stage(dt, tdt, ch); });
-	for (int ch = 0; ch < chunks_; ++ch) {
-		for (int i : wake_buf_[ch]) { stats.wakes++; formations[form[i]].command_dirty = true; push_event(EV_WAKE, i, -1); }
-		for (int i : getup_buf_[ch]) formations[form[i]].command_dirty = true;
+		if (pass == 0) {
+			pool_.run(chunks_, [&](int ch) { timers_stage(dt, tdt, ch); });
+			for (int ch = 0; ch < chunks_; ++ch) {
+				for (int i : wake_buf_[ch]) { stats.wakes++; formations[form[i]].command_dirty = true; push_event(EV_WAKE, i, -1); }
+				for (int i : getup_buf_[ch]) formations[form[i]].command_dirty = true;
+			}
+			rescue_stage(dt);
+			bleed_stage(tdt);
+			pt.timers = ms_since(t); t = Clock::now();
+		}
+
+		pool_.run(chunks_, [&](int ch) { contact_stage(ch); });
+		pt.contact += ms_since(t); t = Clock::now();
+
+		if (pass == 0) {
+			action_motion.resize(n);
+			cav_cand.resize(n, -1); cav_cand_vx.resize(n, 0.f); cav_cand_vy.resize(n, 0.f); // CAV-1 derived per-step buffers
+			for (int i = 0; i < n; ++i) action_motion[i] = {px[i], py[i], px[i], py[i]};
+		}
+		advance_siege_compounds(dt);
+		convoy_stage(dt); // convoy anchors advance before the crew are steered to their slots
+		plan_captive_follow(dt); // serial: captive wishes from start-of-step positions and captor headings
+		pool_.run(chunks_, [&](int ch) { soldier_stage(dt, ch); });
+		std::swap(px, nx); std::swap(py, ny);
+		capture_work_point_runners(); // Same ORIGINAL motion phase; before projectile/exchange death.
+		cav_settle(); // CAV-1 charge outcomes, serial in rider index order, after this step's motion
+		for (int i = 0; i < n; ++i) { action_motion[i].to_x = px[i]; action_motion[i].to_y = py[i]; }
+		pt.soldier += ms_since(t); t = Clock::now();
 	}
-	rescue_stage(dt);
-	bleed_stage(tdt);
-	pt.timers = ms_since(t); t = Clock::now();
-
-	pool_.run(chunks_, [&](int ch) { contact_stage(ch); });
-	pt.contact = ms_since(t); t = Clock::now();
-
-	action_motion.resize(n);
-	cav_cand.resize(n, -1); cav_cand_vx.resize(n, 0.f); cav_cand_vy.resize(n, 0.f); // CAV-1 derived per-step buffers
-	for (int i = 0; i < n; ++i) action_motion[i] = {px[i], py[i], px[i], py[i]};
-	advance_siege_compounds(dt);
-	convoy_stage(dt); // convoy anchors advance before the crew are steered to their slots
-	plan_captive_follow(dt); // serial: captive wishes from start-of-step positions and captor headings
-	pool_.run(chunks_, [&](int ch) { soldier_stage(dt, ch); });
-	std::swap(px, nx); std::swap(py, ny);
-	capture_work_point_runners(); // Same ORIGINAL motion phase; before projectile/exchange death.
-	cav_settle(); // CAV-1 charge outcomes, serial in rider index order, after this step's motion
-	for (int i = 0; i < n; ++i) { action_motion[i].to_x = px[i]; action_motion[i].to_y = py[i]; }
 	std::fill(housing_attendance_cell.begin(), housing_attendance_cell.end(), -1); // One host attendance reference serves fatigue then original motion, consumed for the next step.
-	pt.soldier = ms_since(t); t = Clock::now();
+	if (audio_on_) audio_steps((double)dt * passes); // presentation: footsteps of this step's walking
 
 	build_hash(); // arrivals, exchange and fire read the positions after this step's movement
 	projectiles_advance(dt); // flights already in the air; this step's new shots start next step
@@ -2589,15 +2655,7 @@ void World::step_body(float dt, const std::vector<WorkFatigueState> *work_plan) 
 	command_stage(dt); // settle_combat_command
 	pt.command = ms_since(t); t = Clock::now();
 
-	for (int i = 0; i < n; ++i) {
-		if (state[i] != S_SLOT || slot[i] < 0 || is_convoy_crew(i)) continue; // convoy crew are not formation slot followers
-		// CAV-4a: a rider of a CHARGE cycle with an enemy within its engage radius is in the press, not a follower the
-		// formation waits for (the centre leads the form-up and rally walks out, and the riders work free and follow)
-		if (mounted[i] && target[i] >= 0 && formations[form[i]].order == Order::CHARGE) continue;
-		float dx = slot_tx_[i] - px[i], dy = slot_ty_[i] - py[i];
-		lag_acc_[form[i]] += std::sqrt(dx * dx + dy * dy);
-		lag_cnt_[form[i]]++;
-	}
+	accumulate_slot_lag();
 	for (size_t fi = 0; fi < formations.size(); ++fi) {
 		Formation &f = formations[fi];
 		f.compact_t -= dt;

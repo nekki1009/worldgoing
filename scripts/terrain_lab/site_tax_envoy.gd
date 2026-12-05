@@ -269,20 +269,28 @@ static func _room(lab: Variant, controller: Variant, team_id: int) -> int:
 static func _move(lab: Variant, controller: Variant, team_id: int, stock: Dictionary, goods: Dictionary, to_people: bool) -> Dictionary:
 	var left := goods.duplicate()
 	var moved := {}
+	# Into the treasury only what it has room for; the rest stays on the carts and people (a store past its capacity
+	# makes every later save of the Site refused, found 2026-12-02 with a caravan).
+	var store_room := -1 if to_people else SiteStockpiles.room_of(lab.terrain, stock.holder, stock.cargo)
 	for cart: Dictionary in _carts(lab, team_id):
 		var load := {}
 		var space := SiteVehicleTransport.capacity_of(cart) - Runtime.carried_size(cart.cargo, cart.holder)
 		for item: String in left.keys():
 			var n := mini(int(left[item]), space) if to_people else mini(int(left[item]), int(cart.cargo.get(item, 0)))
+			if store_room >= 0: n = mini(n, store_room)
 			if n <= 0: continue
 			load[item] = n
 			if to_people: space -= n
+			if store_room >= 0: store_room -= n
 		if load.is_empty(): continue
 		var capacity := SiteVehicleTransport.capacity_of(cart)
 		var shipped: Dictionary
 		if to_people: shipped = Runtime.transfer_items(lab.terrain, stock.holder, stock.cargo, cart.holder, cart.cargo, load, [], int(stock.holder.version), int(cart.holder.version), capacity)
 		else: shipped = Runtime.transfer_items(lab.terrain, cart.holder, cart.cargo, stock.holder, stock.cargo, load, [], int(cart.holder.version), int(stock.holder.version), 2000000000)
-		if not shipped.ok: continue
+		if not shipped.ok:
+			if store_room >= 0:
+				for item: String in load: store_room += int(load[item])
+			continue
 		for item: String in load:
 			moved[item] = int(moved.get(item, 0)) + int(load[item])
 			left[item] = int(left[item]) - int(load[item])
@@ -296,14 +304,19 @@ static func _move(lab: Variant, controller: Variant, team_id: int, stock: Dictio
 			var room := CARRY - Runtime.carried_size(body.cargo, body.holder)
 			for item: String in left.keys():
 				var n := mini(int(left[item]), room) if to_people else mini(int(left[item]), int(body.cargo.get(item, 0)))
+				if store_room >= 0: n = mini(n, store_room)
 				if n <= 0: continue
 				share[item] = n
 				if to_people: room -= n
+				if store_room >= 0: store_room -= n
 			if share.is_empty(): continue
 			var done: Dictionary
 			if to_people: done = Runtime.transfer_items(lab.terrain, stock.holder, stock.cargo, body.holder, body.cargo, share, [], int(stock.holder.version), int(body.holder.version))
 			else: done = Runtime.transfer_items(lab.terrain, body.holder, body.cargo, stock.holder, stock.cargo, share, [], int(body.holder.version), int(stock.holder.version), 2000000000)
-			if not done.ok: continue
+			if not done.ok:
+				if store_room >= 0:
+					for item: String in share: store_room += int(share[item])
+				continue
 			for item: String in share:
 				moved[item] = int(moved.get(item, 0)) + int(share[item])
 				left[item] = int(left[item]) - int(share[item])

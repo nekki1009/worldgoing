@@ -1,0 +1,219 @@
+extends SceneTree
+## 躲起來就被搬 (Nekki 2026-12-02 「A」): a band raiding a settlement whose people have all gone indoors carries off the
+## stores at once and leaves; won with nothing to carry off, it stays away from that settlement all the same.
+## Found by a 30-day run as a village head: the villagers went indoors on the alarm, nobody could be fought, the raid was
+## neither won nor lost, the band stood in the village for eighteen days and nobody farmed (the grain went 147 -> 0).
+## A small generated scenario world opens on its empty start Site, and the nearest village is bound as a cold owner, as
+## a raid's arrival binds it. The village's militia (a captain and a soldier) is turned to a band from another Site;
+## everybody else of the village's faction defends. With the world standing still, the raid watch
+## (SiteBanditRaidField.watch, the active Site's controller saving) is called directly:
+## - with residents in the open the raid goes on and nothing is plundered (an order, when the band's commander is seated,
+##   is aimed at a resident outside);
+## - with all but one indoors the raid goes on (an order goes to the one still outside, never to a man indoors);
+## - with all of them indoors the band wins at once: the stores go into its hoard (seed and tools stay), the raid is
+##   done, the settlement is noted as raided today, so the band stays away for RAID_AGAIN_DAYS;
+## - a won raid with nothing to carry off is noted all the same (SiteBanditAftermath.apply), and the hoard is unchanged.
+## `-- --patch=<res script>|<file>` (repeatable) runs those scripts with other sources (the code as it was) in this
+## process only.
+## Output: SITE_BANDIT_RAID_SHELTER_PASS on success; quit(1) on any failure or the deadline.
+const SITE := "res://scenes/terrain_lab/TerrainLab.tscn"
+const RegionEntry = preload("res://scripts/region_lab/region_entry.gd")
+const Generator = preload("res://scripts/scenarios/demo_a_generator.gd")
+const Bandit = preload("res://scripts/region_lab/region_bandit.gd")
+const Settlement = preload("res://scripts/terrain_lab/site_settlement.gd")
+const Attacked = preload("res://scripts/terrain_lab/site_bandit_attacked.gd")
+const Aftermath = preload("res://scripts/terrain_lab/site_bandit_aftermath.gd")
+const RaidField = preload("res://scripts/terrain_lab/site_bandit_raid_field.gd")
+
+var checks := 0
+var _finished := false
+
+func _initialize() -> void:
+	create_timer(1200.0).timeout.connect(func() -> void: _fail("1200-second deadline"))
+	_run.call_deferred()
+
+func _fail(message: String, detail: Variant = null) -> bool:
+	if _finished: return false
+	_finished = true
+	push_error("SITE_BANDIT_RAID_SHELTER_FAIL: %s %s" % [message, str(detail)])
+	quit(1)
+	return false
+
+func _ok(condition: bool, message: String, detail: Variant = null) -> bool:
+	checks += 1
+	if condition:
+		print("SITE_BANDIT_RAID_SHELTER OK ", checks, ": ", message)
+		return true
+	return _fail(message, detail)
+
+func _food(stock: Dictionary) -> int:
+	var total := 0
+	for item: String in ["grain", "wild_food", "fish", "meat"]: total += int(stock.get(item, 0))
+	return total
+
+## One look of the raid watch, as the Site at rest gives it once a game minute.
+func _watch(controller: SiteController, band: int, saver: SiteController) -> Dictionary:
+	controller.remove_meta(&"bandit_raid_at")
+	controller.remove_meta(&"bandit_raid_ordered")
+	for row: Dictionary in RaidField.watch(controller, saver):
+		if int(row.band) == band: return row
+	return {}
+
+func _run() -> void:
+	for argument: String in OS.get_cmdline_user_args():
+		if not argument.begins_with("--patch="): continue
+		var pair := argument.trim_prefix("--patch=").split("|")
+		var patched := load(pair[0]) as GDScript if pair.size() == 2 else null
+		var candidate := FileAccess.get_file_as_string(pair[1]) if pair.size() == 2 else ""
+		if not _ok(patched != null and not candidate.is_empty(), "the patch is read: %s" % argument): return
+		patched.source_code = candidate
+		if not _ok(patched.reload(true) == OK, "the patched script compiles: %s" % pair[0]): return
+	var folder := "user://raid_shelter_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	if not _ok(DirAccess.make_dir_recursive_absolute(folder.path_join("demo_a")) == OK, "scratch folder"): return
+	var natural := RegionData.new()
+	if not _ok(bool(natural.load_manifest(RegionData.DEFAULT_MANIFEST).ok), "the Taiwan source loads"): return
+	var built: Dictionary = Generator.generate(natural, folder.path_join("demo_a"), "demo_a.json", 6, 3, 1, 20261122)
+	if not _ok(built.get("ok", false), "the generator builds a small world", built): return
+	if not _ok(RegionEntry.request_new_world(built.start, {}, "躲起來", "", str(built.path)), "a new world is requested", RegionEntry.menu_message): return
+	change_scene_to_file(SITE)
+	var lab: TerrainLab = null
+	var open_deadline := Time.get_ticks_msec() + 900000
+	while Time.get_ticks_msec() < open_deadline:
+		await process_frame
+		if _finished: return
+		var scene := current_scene as TerrainLab
+		if scene != null and scene.site_controller != null and scene.site_controller.region_slot != null and scene.site_controller._boot_request.is_empty() and scene.crowd_site != null and scene.crowd_site.active:
+			lab = scene
+			break
+		if not str(RegionEntry.menu_message).is_empty():
+			_fail("the world was refused", RegionEntry.menu_message)
+			return
+	if not _ok(lab != null, "the world is born and opens"): return
+	for _frame: int in range(5): await process_frame
+	lab.set_process(false) # the world stands still: only the raid watch acts
+	var saver: SiteController = lab.site_controller
+	var slot: RegionSaveSlot = saver.region_slot
+	var here := str(lab.terrain.site.id)
+	# The village: the nearest settlement Site with no garrison; bound as a cold owner, as a raid's arrival binds it.
+	var village := ""
+	for site: Variant in slot._marker.sites:
+		var parts: PackedStringArray = str(site).split(":")
+		if parts.size() != 2: continue
+		var id := "%s:%s:%s" % [str(slot.pin.atlas_id), parts[0], parts[1]]
+		if id == here: continue
+		var loaded: Dictionary = slot._load_checked(slot.folder.path_join(str(slot._marker.sites[site].path)), Vector2i(int(parts[0]), int(parts[1])))
+		if not loaded.ok or not Settlement.record(loaded.data).has("owner_faction"): continue
+		var soldiers := 0
+		for army: Variant in loaded.data.site.get("armies", []):
+			if army is Dictionary: soldiers += army.get("units", []).size()
+		if soldiers >= 30: continue # a market town's garrison (the residents are rows of the armies too)
+		if village.is_empty() or Bandit.site_distance(here, id) < Bandit.site_distance(here, village): village = id
+	if not _ok(not village.is_empty(), "a village %s" % village): return
+	var bound: Dictionary = {}
+	for attempt: int in range(6000):
+		bound = lab._region_gameplay_owner_lab(village, "cold_exact")
+		if bound.get("ok", false) or str(bound.get("code", "")) != "PENDING": break
+		await process_frame
+	if not _ok(bound.get("ok", false), "the village is bound as a cold owner", bound): return
+	var field: TerrainLab = slot._region_original_labs[village]
+	var controller: SiteController = field.site_controller
+	var owner := int(Settlement.record(field.terrain).get("owner_faction", -1))
+	var registry: Dictionary = slot.control.faction_registry
+	var band := -1
+	for key: Variant in registry.entries:
+		var entry: Dictionary = registry.entries[key]
+		if entry.get("status") == "active" and RegionFactionQuery.is_bandit(registry, int(entry.faction_id)) and (band < 0 or int(entry.faction_id) < band): band = int(entry.faction_id)
+	if not _ok(owner > 0 and band > 0 and str(RegionFactionQuery.bandit_of(registry, band).lair.site_id) != village, "a village of faction %d, band %d from another Site" % [owner, band]): return
+	# The band: the village's militia (a captain and a soldier) turned to the band, the soldier first; everybody else of
+	# the settlement's faction defends.
+	var soldier := -1
+	var captain := -1
+	for team: Dictionary in field.crowd_site.teams:
+		if bool(team.get("departed", false)) or int(team.get("faction", -1)) != owner: continue
+		var members: Array = team.get("person_ids", [])
+		if members.size() != 2 or soldier > 0: continue
+		captain = int(controller.team_captain_of_team(int(team.team_id)))
+		for member: Variant in members:
+			if int(member) != captain: soldier = int(member)
+	if not _ok(soldier > 0 and captain > 0, "the village has a militia of two"): return
+	var apart: Dictionary = field.crowd_site.detach_to_new_team(soldier, band)
+	if not _ok(apart.get("ok", false), "the soldier stands apart as the band's", apart): return
+	var joined: Dictionary = field.crowd_site.join_team(captain, int(apart.team_id), true)
+	if not _ok(joined.get("ok", false), "his captain joins him", joined): return
+	# A few steps of the world: the native seats the band team's captain (an order needs a commander in place).
+	var live: TerrainLab = lab
+	for _frame: int in range(20):
+		await process_frame
+		if _finished: return
+		live._process(1.0 / 30.0)
+		saver.person_actions.settle_after_contacts()
+		if not saver._original_step_fault.is_empty(): _fail("a step fault", saver._original_step_fault); return
+	var residents: Array[int] = []
+	for team: Dictionary in field.crowd_site.teams:
+		if bool(team.get("departed", false)) or int(team.get("faction", -1)) != owner: continue
+		for member: Variant in team.get("person_ids", []): residents.append(int(member))
+	if not _ok(residents.size() >= 3 and not residents.has(soldier) and not residents.has(captain), "%d people of the village defend" % residents.size()): return
+	for resident: int in residents:
+		if field.crowd_site.is_at_home(resident): field.crowd_site.home_leave(resident)
+	var outside := residents.filter(func(id: int) -> bool: return not field.crowd_site.is_at_home(id))
+	if not _ok(outside.size() == residents.size(), "every resident stands outside", [outside.size(), residents.size()]): return
+	here = village
+	lab = field
+	var today: int = Attacked.today_of(controller)
+	Attacked.note_raid(controller, band, here, today)
+	var stock_before: Dictionary = Aftermath.stock_of(lab.terrain.site, owner)
+	var hoard_before: Dictionary = RegionFactionQuery.bandit_of(slot.control.faction_registry, band).get("hoard", {}).duplicate()
+	if not _ok(_food(stock_before) > 0, "the settlement's stores hold food", stock_before): return
+
+	# Residents in the open: the band is ordered to attack one of them; nothing is taken.
+	var first: Dictionary = _watch(controller, band, saver)
+	if not _ok(not first.has("outcome") and first.get("plundered", {}).is_empty(), "with the residents outside the raid goes on and nothing is taken", first): return
+	# (An order needs the band team's commander seated, which the native does on its own steps: when one is given, it is
+	# aimed at a resident outside.)
+	print("SITE_BANDIT_RAID_SHELTER orders with everyone outside: %s" % JSON.stringify(first.get("orders", [])))
+	for order: Dictionary in first.get("orders", []):
+		if not _ok(residents.has(int(order.target)), "the order is aimed at a resident", order): return
+
+	# All but one indoors: the order goes to the one still outside; the raid goes on.
+	var last := int(residents[residents.size() - 1])
+	for resident: int in residents:
+		if resident != last and not lab.crowd_site.home_enter(resident): _fail("resident #%d goes indoors" % resident); return
+	var second: Dictionary = _watch(controller, band, saver)
+	if not _ok(not second.has("outcome") and second.get("plundered", {}).is_empty(), "with one resident outside the raid goes on", second): return
+	print("SITE_BANDIT_RAID_SHELTER orders with one outside: %s" % JSON.stringify(second.get("orders", [])))
+	for order: Dictionary in second.get("orders", []):
+		if not _ok(int(order.target) == last, "the order goes to the one outside, never to a man indoors", order): return
+
+	# All of them indoors: the band carries off the stores at once.
+	if not _ok(lab.crowd_site.home_enter(last), "the last resident goes indoors"): return
+	var third: Dictionary = _watch(controller, band, saver)
+	var plundered: Dictionary = third.get("plundered", {})
+	if not _ok(bool(third.get("outcome", {}).get("won", false)) and bool(third.get("outcome", {}).get("sheltered", false)) and _food(plundered) > 0, "with everyone indoors the band wins at once and carries off food", third): return
+	if not _ok(not plundered.has("seeds") and not plundered.has("tools"), "seed and tools stay", plundered): return
+	var stock_after: Dictionary = Aftermath.stock_of(lab.terrain.site, owner)
+	var table: Dictionary = RegionFactionQuery.bandit_of(slot.control.faction_registry, band)
+	for item: String in plundered:
+		if not _ok(int(stock_after.get(item, 0)) == int(stock_before.get(item, 0)) - int(plundered[item]) and int(table.get("hoard", {}).get(item, 0)) == int(hoard_before.get(item, 0)) + int(plundered[item]),
+			"%d %s went from the stores into the hoard" % [int(plundered[item]), item], [stock_before, stock_after, hoard_before, table.get("hoard", {})]): return
+	if not _ok(not Attacked.raid_open(controller, band), "the raid is done"): return
+	if not _ok(int(table.get("raided", {}).get(here, {}).get("day", -1)) == today and Bandit.raided_lately(table, here, today + Bandit.RAID_AGAIN_DAYS - 1) and not Bandit.raided_lately(table, here, today + Bandit.RAID_AGAIN_DAYS),
+		"the settlement is noted as raided today: the band stays away %d days" % Bandit.RAID_AGAIN_DAYS, table.get("raided", {})): return
+
+	# A won raid with nothing to carry off is noted all the same.
+	var cleared := Bandit._with_table(slot.control.faction_registry, band, func(row: Dictionary) -> void:
+		var rows: Dictionary = row.get("raided", {})
+		rows.erase(here)
+		if rows.is_empty(): row.erase("raided")
+		else: row["raided"] = rows, float(slot.control.logical_game_seconds))
+	if not _ok(cleared.ok and saver._commit_diplomacy(cleared, "").ok and not Bandit.raided_lately(RegionFactionQuery.bandit_of(slot.control.faction_registry, band), here, today), "the note is taken back", cleared): return
+	var hoard_now: Dictionary = RegionFactionQuery.bandit_of(slot.control.faction_registry, band).get("hoard", {}).duplicate()
+	var empty: Dictionary = Aftermath.apply(controller, {"band": band, "owner": owner, "taken": {}}, saver)
+	table = RegionFactionQuery.bandit_of(slot.control.faction_registry, band)
+	if not _ok(empty.get("ok", false) and empty.get("taken", {"x": 1}).is_empty() and int(table.get("raided", {}).get(here, {}).get("day", -1)) == today and table.get("hoard", {}) == hoard_now,
+		"a won raid with nothing to carry off is noted, and the hoard is unchanged", [empty, table.get("raided", {})]): return
+	if not _ok(RegionFactionQuery.validate(slot.control.faction_registry, float(slot.control.logical_game_seconds)).ok, "the registry is valid"): return
+	_finished = true
+	TerrainArmy.release_contact_source()
+	await process_frame
+	print("SITE_BANDIT_RAID_SHELTER_PASS: ", checks, " checks")
+	quit(0)

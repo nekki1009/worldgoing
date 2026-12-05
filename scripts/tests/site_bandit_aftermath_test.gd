@@ -6,7 +6,8 @@ extends SceneTree
 ## - plunder takes CARRY per standing bandit, food first, then the rest by name;
 ## - while 乙國 still has someone standing nothing is taken; when the battle closes with 乙國 down and the band
 ##   standing, the band's lair hoard gains the plunder and the Site's stock loses it, with a notice;
-## - the band's next day sends the chief's team home toward the lair (the player's team is never sent).
+## - the band's next day sends the chief's team home toward the lair (the player's team is never sent), though the team
+##   is still under an order then (a raid's order outlives the raid; found 2026-12-02: such a team never left).
 ## Output: SITE_BANDIT_AFTERMATH_PASS on success; quit(1) on any failure or the deadline.
 
 const SITE := "res://scenes/terrain_lab/TerrainLab.tscn"
@@ -130,6 +131,15 @@ func _run() -> void:
 		if ready: break
 		await process_frame
 	for _frame: int in range(10): await process_frame # the native seats the chief as captain on its next step
+	# The team is still under an order (as after a raid whose defenders went indoors): going home takes it back first.
+	var ordered_team: Dictionary = _team_of(lab, chief)
+	var chief_at: Vector2i = lab.crowd_site.combat_target(chief).cell
+	var order_goal := Vector2i(-1, -1)
+	for reach: int in range(2, 12):
+		for offset: Vector2i in [Vector2i(reach, 0), Vector2i(-reach, 0), Vector2i(0, reach), Vector2i(0, -reach)]:
+			if order_goal.x < 0 and lab.terrain.contains(chief_at + offset) and lab.terrain.is_walkable(chief_at + offset): order_goal = chief_at + offset
+	var ordered: Dictionary = lab.crowd_site.issue_order(int(ordered_team.team_id), TerrainArmy.CombatOrder.MOVE, order_goal, -1, "bandit_raid")
+	if not _check(ordered.get("ok", false) and int(lab.crowd_site.formation_state(int(ordered_team.formation)).get("order", 0)) != 0, "the chief's team is under an order", [ordered, order_goal]): return
 	var day: Dictionary = BanditDay.run(controller, 41)
 	var row: Dictionary = {}
 	for action: Dictionary in day.actions:

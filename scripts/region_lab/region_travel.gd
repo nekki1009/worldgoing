@@ -1219,6 +1219,12 @@ static func advance_upkeep(party: Dictionary, to_game_seconds: float, options: D
 				people[person].fatigue_rest = advanced[1]
 		upkeep.at = end
 		if not events.is_empty(): break # Original death/action cleanup, never another loop's travel.
+	# What is left to the asked end is under EPS (the loop takes no piece that short): the party's clock alone moves to it.
+	# A joint interval of 4.3e-8 game s (a work retry ending a residue after a minute) left a travelling band's clock at the
+	# interval's beginning, and the Region step that checks it against the interval's end to 1e-8 failed CLOCK_CONTRACT
+	# (found 2026-11-29, the 6th head's village, day 4-5). Nothing is eaten, walked or tired over such a remainder, and an
+	# event stop keeps its own clock.
+	if events.is_empty() and float(upkeep.at) < to_game_seconds: upkeep.at = to_game_seconds
 	var final_pools := _pools(content)
 	for pool: Dictionary in final_pools:
 		if float(pool.state.get("fatigue", 0.0)) >= Fatigue.WORK_REST_AT - EPS: upkeep.resting = true
@@ -1347,7 +1353,7 @@ static func _detach_row(origin: Dictionary, person_id: int) -> Dictionary:
 		solo.formal_commander = 0 # Current stays -1 while it travels (not present); arrival seats it again.
 		solo.needs_attack_order = true # No present commander yet: the team holds until its captain is seated.
 		solo.combat_attacking = false
-		solo.offices = SiteOffices.default_offices("team", person_id, false)
+		solo.offices = SiteOffices.default_offices("team", -1, false) # Its head is the formal commander (index 0), never stored.
 	solo.erase("team_fatigue")
 	if solo.has("tactical_ai"): solo.tactical_ai.enabled = false
 	_settle_team(solo, Vector2i(int(row.cell[0]), int(row.cell[1])))
@@ -1861,6 +1867,14 @@ static func extract(state: Dictionary, spec: Dictionary, token: String) -> Dicti
 		if content.get("family", {}).get("offices") is Dictionary:
 			var local := Family.member_ids(content.family, "travel:" + token)
 			SiteOffices.vacate_unless(content.family.offices, func(holder: int) -> bool: return local.has(holder))
+	# A paid batch whose payer leaves stays with the Site: whoever works the place next finishes it (found 2026-11-26: an
+	# emigrating farmer left his field's paid batch naming him, and every Site state left behind was refused on save as
+	# CORRUPT_TECHNOLOGY). A named trial keeps its person; its worker is not let go (person_actions.is_busy).
+	for holder: String in ["features", "vehicles"]:
+		for key: Variant in origin.get(holder, {}):
+			var target: Variant = origin[holder][key]
+			if not target is Dictionary or not target.get("tech_batch") is Dictionary or not target.get("tech_trial", {}).is_empty(): continue
+			if movers.has(int(target.tech_batch.get("operator_id", 0))): target.tech_batch["operator_id"] = 0
 	var people: Array = movers.keys()
 	people.sort()
 	var vehicles: Array = moving_vehicles.keys()
@@ -2017,14 +2031,16 @@ static func _sea_arrival(content: Dictionary, destination: Dictionary, nav: Terr
 	return {"ok": true, "leader_cell": leader_cell}
 
 ## The disabled command row a live owner writes before it has fired (terrain_lab fire capture), keyed by its team id. Its ammo
-## mode is copied from a row the destination already holds, so the arrival uses the destination's own convention.
+## mode is copied from a row the destination already holds, so the arrival uses the destination's own convention; with no
+## row it is the live owner's default NORMAL (2026-12-04: an empty mode made the fire validator refuse a reopened party's
+## bind as CORRUPT_FIRE_ORDER, and the scene silently kept its old Site).
 static func _crowd_fire_placeholder(destination: Dictionary, team_id: int) -> Dictionary:
-	var mode := ""
+	var mode := "NORMAL"
 	var transport: Variant = destination.get("fire_transport", {})
 	if transport is Dictionary and not transport.is_empty():
 		for row: Variant in wire_transport(transport).get("orders", []):
 			if row is Dictionary:
-				mode = str(row.get("mode", ""))
+				if str(row.get("mode", "")) in ["NORMAL", "FIRE_ARROW"]: mode = str(row.mode)
 				break
 	return {"group": team_id, "serial": 0, "issuer_id": 0, "enabled": false, "mode": mode,
 		"target": {}, "release_ids": [], "ranged_fire_policy": {}}
@@ -2218,7 +2234,8 @@ static func _crowd_arrival_teams(destination: Dictionary, nav: TerrainData, armi
 			var person_troop := 1 if (packed & 255) == 7 else 2 if (packed & 255) == 8 else 0
 			if first_troop < 0: first_troop = person_troop
 			var is_officer := index == formal or index == acting or index == current or officers.has(index)
-			row["military_role"] = "officer" if is_officer else "soldier"
+			# A civilian who travels arrives a civilian (2026-11-25: a household that left one settlement stood armed in the next).
+			if str(row.get("military_role", "")) != "civilian": row["military_role"] = "officer" if is_officer else "soldier"
 			row["cell"] = [cell.x, cell.y]
 			row["slot"] = [cell.x, cell.y]
 			row["destination"] = [-1, -1]
@@ -2249,7 +2266,15 @@ static func _crowd_arrival_teams(destination: Dictionary, nav: TerrainData, armi
 		if revived.has(team_id): # the team takes back the native formation its tombstone kept
 			formation = int(revived[team_id].formation)
 			if not bool(native.call("site_formation_reuse", formation, native_faction, float(team_leader.x) + 0.5, float(team_leader.y) + 0.5, 0.0, cols, 1.0, troop, training)):
-				return fail("NATIVE_REFUSED", "原生群眾拒絕重新啟用離隊隊伍的陣列")
+				# What the native saw is in the message (a 15-day long run met this twice with nothing to go on, 2026-12-01).
+				var in_formation: Array = [] # [person id, listed as away by a team entry, arriving now] of every native slot in it
+				var slots: PackedInt32Array = native.call("memberships") if native.has_method("memberships") else PackedInt32Array()
+				var slot_ids: PackedInt64Array = native.call("person_ids")
+				for soldier: int in range(mini(slot_ids.size(), slots.size() / 3)):
+					if int(slots[soldier * 3]) == formation: in_formation.append([int(slot_ids[soldier]), held.has(int(slot_ids[soldier])), returned.has(int(slot_ids[soldier]))])
+				return fail("NATIVE_REFUSED", "原生群眾拒絕重新啟用離隊隊伍的陣列（team %d formation %d faction slot %d; info %s; slots in it %s; work point %s; tombstone %s; arriving %d）" % [team_id, formation, native_faction,
+					str(native.call("formation_info", formation)) if native.has_method("formation_info") else "?", str(in_formation).left(700),
+					str(native.call("work_point_state")) if native.has_method("work_point_state") else "?", JSON.stringify(revived[team_id]).left(400), units.size()])
 		else:
 			formation = int(native.call("add_formation", native_faction, float(team_leader.x) + 0.5, float(team_leader.y) + 0.5, 0.0, cols, 1.0, troop, training))
 		if formation < 0: return fail("INVALID", "原隊伍無法加入群眾")
@@ -2282,7 +2307,7 @@ static func _crowd_arrival_teams(destination: Dictionary, nav: TerrainData, armi
 			var cell: Vector2i = row_cells[offset]
 			var index := int(indices[offset])
 			var identity := int(row_ids[offset])
-			if not bool(native.call("set_military_role", index, 1 if row.military_role == "officer" else 0)) \
+			if not bool(native.call("set_military_role", index, CrowdSiteScript.military_role_code(str(row.military_role)))) \
 					or not bool(native.call("set_post_holder", index, int(holders.has(identity)))):
 				return fail("INVALID_ROLE", "原人物軍官資格匯入失敗")
 			var values: PackedFloat64Array = native.call("get_soldier_state", index)
@@ -2382,6 +2407,20 @@ static func _crowd_packed_equip(appearance: Dictionary) -> int:
 
 ## Merge the party into a destination state at `entry` (a local edge cell).
 ## `nav` is the destination TerrainData (with its buildings) used for placement.
+## A plain roster is commanded by officers only (TerrainArmy.valid_combat_state); a crowd team may stand under a civilian (a
+## household that leaves walks under one of its own). Arriving where no crowd is, such a team keeps its people and has no
+## commander (2026-11-25: refused CORRUPT_SAVE, and the world stopped).
+static func _without_civilian_command(army: Dictionary) -> void:
+	var units: Array = army.get("units", [])
+	var civilian := func(index: int) -> bool: return index >= 0 and index < units.size() and str(units[index].get("military_role", "")) == "civilian"
+	for field: String in ["officers", "officer_service"]:
+		if army.get(field) is Array: army[field] = army[field].filter(func(index: Variant) -> bool: return not civilian.call(int(index)))
+	if not ["formal_commander", "acting_commander", "current_commander"].any(func(field: String) -> bool: return civilian.call(int(army.get(field, -1)))): return
+	for field: String in ["formal_commander", "acting_commander", "current_commander"]: army[field] = -1
+	army["needs_attack_order"] = true
+	army["combat_attacking"] = false
+	army["combat_order"] = TerrainArmy.CombatOrder.HOLD
+
 static func insert(destination_state: Dictionary, party: Dictionary, nav: TerrainData, entry: Vector2i,
 		destination_path: String, departure_seconds: float, arrival_seconds: float, options: Dictionary = {}) -> Dictionary:
 	var boarding_guard_0: Dictionary = boarding_travel_guard(party.get("content", {}))
@@ -2419,6 +2458,7 @@ static func insert(destination_state: Dictionary, party: Dictionary, nav: Terrai
 	# (live or cold owner) convert every grid team to a native crowd team; the bind clears it only on success.
 	if not destination.has("crowd") and not content.get("armies", []).is_empty():
 		destination["crowd_convert_pending"] = true
+		for army: Dictionary in content.armies: _without_civilian_command(army)
 	destination.actor_presence_version = 1
 	Runtime.initialize_item_storage(destination)
 	for field: String in CONTENT_DICTS + ["captivity", "escort_orders"]:

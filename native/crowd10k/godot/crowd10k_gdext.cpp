@@ -154,6 +154,17 @@ void m_occupancy_mask(CALL_ARGS) {
 	packed_resize(resize_bytes, buf, (int64_t)data.size());
 	if (!data.empty()) std::memcpy(bytes_write(buf, 0), data.data(), data.size());
 }
+void m_standing_mask(CALL_ARGS) {
+	SELF; NEED(1); WORLD;
+	void *p = arg_packed(a[0], LONGS);
+	if (!p) return bad_args(e, 0);
+	std::vector<int64_t> ignored;
+	for (int64_t k = 0; k < packed_size(size_longs, p); ++k) ignored.push_back(*longs_read(p, k));
+	auto data = w.standing_mask(ignored);
+	reset(r, BYTES); void *buf = internal[BYTES](r);
+	packed_resize(resize_bytes, buf, (int64_t)data.size());
+	if (!data.empty()) std::memcpy(bytes_write(buf, 0), data.data(), data.size());
+}
 void m_charge_custody_work(CALL_ARGS) {
 	SELF; NEED(2); WORLD; int64_t i; double seconds;
 	if (!arg_int(a[0], i) || !arg_num(a[1], seconds)) return bad_args(e, 0);
@@ -925,6 +936,25 @@ void m_work_fatigue_state(CALL_ARGS) {
 	if (!arg_int(a[0],f) || f<0 || f>=(int64_t)w.formations.size()) { return_doubles(r,{}); return; }
 	return_doubles(r,w.work_fatigue_state((int)f));
 }
+// Audio projection (2026-12-05; presentation only). configure_audio_projection(enabled, frame, epoch, player_soldier,
+// controlled_person, bases: PackedInt32Array of 9 host ranks, watch: PackedInt64Array of persons with a footstep candidate
+// in this host frame) clears the previous events; audio_metadata / audio_geometry / audio_step_invalidations read the
+// events of the steps since (see World::AUDIO_LIMIT for the layout).
+void m_configure_audio_projection(CALL_ARGS) {
+	SELF; NEED(7); WORLD; int64_t enabled, frame, epoch, player, controlled;
+	if (!arg_int(a[0], enabled) || !arg_int(a[1], frame) || !arg_int(a[2], epoch) || !arg_int(a[3], player) || !arg_int(a[4], controlled)) return bad_args(e, 0);
+	void *bases = arg_packed(a[5], INTS), *watch = arg_packed(a[6], LONGS);
+	if (!bases || !watch) return bad_args(e, 5);
+	std::vector<int32_t> ranks;
+	for (int64_t k = 0; k < packed_size(size_ints, bases); ++k) ranks.push_back(*ints_read(bases, k));
+	std::vector<int64_t> watched;
+	for (int64_t k = 0; k < packed_size(size_longs, watch) && k < 4096; ++k) watched.push_back(*longs_read(watch, k));
+	w.configure_audio(enabled != 0, frame, epoch, (int)player, controlled, ranks, watched);
+	ret_bool(r, true);
+}
+void m_audio_metadata(CALL_ARGS) { SELF; NEED(0); WORLD; return_longs(r, w.audio_metadata()); }
+void m_audio_geometry(CALL_ARGS) { SELF; NEED(0); WORLD; return_doubles(r, w.audio_geometry()); }
+void m_audio_step_invalidations(CALL_ARGS) { SELF; NEED(0); WORLD; return_longs(r, w.audio_invalidations()); }
 void m_work_fatigue_runners(CALL_ARGS) {
 	SELF; NEED(1); WORLD; int64_t f;
 	if (!arg_int(a[0],f) || f<0 || f>=(int64_t)w.formations.size()) { return_longs(r,{}); return; }
@@ -1532,6 +1562,7 @@ void initialize(void *, GDExtensionInitializationLevel level) {
 	add_method("set_natural_heights", m_set_natural_heights, {{BYTES, "heights"}}, BOOL);
 	add_method("terrain_state", m_terrain_state, {}, BYTES);
 	add_method("get_occupancy_mask", m_occupancy_mask, {{LONGS, "ignored_person_ids"}}, BYTES);
+	add_method("get_standing_mask", m_standing_mask, {{LONGS, "ignored_person_ids"}}, BYTES);
 	add_method("charge_custody_work", m_charge_custody_work, {{INT, "soldier"}, {FLOAT, "game_seconds"}}, BOOL);
 	add_method("begin_structure_strike", m_begin_structure_strike, {{INT, "soldier"}, {INT, "target_cell"}}, BOOL);
 	add_method("add_soldiers", m_add_soldiers, {{INT, "formation"}, {LONGS, "person_ids"}, {INTS, "equip"}, {BYTES, "roles"}, {INTS, "ammo"}}, INT);
@@ -1554,6 +1585,10 @@ void initialize(void *, GDExtensionInitializationLevel level) {
 	add_method("prepare_work_point_training_plan", m_prepare_work_point_training_plan, {{INT,"expected_begin_tick"},{DOUBLES,"training"}}, BOOL);
 	add_method("work_fatigue_state", m_work_fatigue_state, {{INT,"formation"}}, DOUBLES);
 	add_method("work_fatigue_runners", m_work_fatigue_runners, {{INT,"formation"}}, LONGS);
+	add_method("configure_audio_projection", m_configure_audio_projection, {{BOOL,"enabled"},{INT,"frame"},{INT,"epoch"},{INT,"player_soldier"},{INT,"controlled_person"},{INTS,"bases"},{LONGS,"watch"}}, BOOL);
+	add_method("audio_metadata", m_audio_metadata, {}, LONGS);
+	add_method("audio_geometry", m_audio_geometry, {}, DOUBLES);
+	add_method("audio_step_invalidations", m_audio_step_invalidations, {}, LONGS);
 	add_method("work_fatigue_rest_limit", m_work_fatigue_rest_limit, {{INT,"formation"},{FLOAT,"target"},{FLOAT,"maximum"},{FLOAT,"combat_left"}}, FLOAT);
 	add_method("step_clock_work_plan", m_step_clock_work_plan, {{FLOAT,"dt"},{FLOAT,"game_seconds"},{FLOAT,"combat_left"},{INT,"expected_tick"},{DOUBLES,"pools"}}, BOOL);
 	add_method("validate_step_clock_work_plan", m_validate_step_clock_work_plan, {{FLOAT,"dt"},{FLOAT,"game_seconds"},{FLOAT,"combat_left"},{INT,"expected_tick"},{DOUBLES,"pools"}}, BOOL);

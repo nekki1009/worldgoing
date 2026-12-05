@@ -514,6 +514,32 @@ public:
 	std::vector<double> vis_t0;
 	std::vector<int16_t> kit;
 	std::vector<Event> events;    // drained by the host
+	// Audio projection (2026-12-05; presentation only: never saved, hashed or read by the rules). The host configures it
+	// before each shared step (CrowdSite._audio_native_prepare) and reads it after the step (CrowdSite._audio_native_snapshot):
+	// at most AUDIO_LIMIT events, each 8 int64 (kind, person, other person, soldier, tick, serial > 0, step flags, score) and
+	// 4 doubles (x, y in cells, 0, step duration in action seconds), ranked by the host's base priority per kind (+100 for
+	// the controlled person's own sounds). Kinds: 0 footstep, 1 contact, 2 shield, 3 hurt, 4 bow, 5 crossbow, 6 ground
+	// impact, 7 down. A footstep's flags: 1, +2 running, +4 mounted. audio_invalid_: (person, soldier, serial) of a watched
+	// person (one with a footstep candidate earlier in the same host frame) who went down in this step.
+	static constexpr int AUDIO_LIMIT = 64;
+	static constexpr float AUDIO_STRIDE = 1.0f; // cells walked per footstep: one per cell, as the original cell steps
+	enum AudioKind : uint8_t { AU_STEP = 0, AU_CONTACT, AU_SHIELD, AU_HURT, AU_BOW, AU_CROSSBOW, AU_IMPACT, AU_DOWN };
+	struct AudioEvent { int64_t meta[8]; double geom[4]; int64_t order; };
+	bool audio_on_ = false;
+	int64_t audio_frame_ = 0, audio_epoch_ = 0, audio_controlled_ = 0, audio_serial_ = 0, audio_order_ = 0;
+	int audio_player_ = -1;
+	int32_t audio_base_[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0}; // host ranks of the 8 kinds and of a mounted footstep (hoof)
+	std::vector<int64_t> audio_watch_;
+	std::vector<AudioEvent> audio_events_;
+	std::vector<int64_t> audio_invalid_;
+	std::vector<float> audio_stride_; // cells walked since the soldier's last footstep
+	void configure_audio(bool enabled, int64_t frame, int64_t epoch, int player, int64_t controlled,
+		const std::vector<int32_t> &bases, const std::vector<int64_t> &watch);
+	void audio_emit(int kind, int i, int64_t other_person, double x, double y, double duration, int64_t flags);
+	void audio_steps(double seconds);
+	std::vector<int64_t> audio_metadata() const;
+	std::vector<double> audio_geometry() const;
+	std::vector<int64_t> audio_invalidations() const { return audio_invalid_; }
 	std::vector<Projectile> projectiles;
 	bool host_ranged_delegate=false;
 	int64_t host_last_release_id=0; // Receipt watermark, not a flight owner.
@@ -536,6 +562,11 @@ public:
 	// from the combat_left the step started with (SiteRuntime.tactical_seconds). Runtime only: set by every step entry.
 	double step_combat_start = 0;
 	double tactical_dt(float dt, double gdt) const;
+	// Nekki 2026-11-27 (A, fast-forward walking): how many motion passes a step makes. A step that starts out of combat
+	// with more game time than one action second's 60 (the Site at x2..x16) moves its people that many passes of the
+	// action dt, so walking keeps pace with the clock; combat and x1 or slower steps keep one pass. Runtime only.
+	int motion_passes(float dt, double gdt) const;
+	static constexpr int MAX_MOTION_PASSES = 16;
 	Stats stats;
 	PhaseTimes last;
 
@@ -568,6 +599,15 @@ public:
 	// A worker's arrived siege station hold (mode 5, no goal left) is standing, not walking or escorting: it does not keep
 	// its formation's shared fatigue pool from resting (2026-11-13, a held camp crafter's team never recovered).
 	bool siege_step_holding(int i) const { return escort_mode[i] == 5 && escort_goal[i] < 0; }
+	// What keeps a formation's shared fatigue from resting, a member at a time (Nekki 2026-12-01, 2B): walking does not.
+	// Fighting and aiming, a rescue or a capture under way, a blow's stagger or knock-down, an escorted captive's step and
+	// a siege step do; a walk home or to a cart (the housing step, modes 3 and 4) is walking. Running charges fatigue
+	// and getting up is added by the callers. Any member walking used to hold all of them: a town's 19 residents
+	// never rested while one of them was out, and stood at fatigue 80 for good.
+	bool fatigue_busy(int i) const {
+		return rescue_of[i] >= 0 || capture_of[i] >= 0 || (escort_mode[i] != 0 && escort_mode[i] != 3 && escort_mode[i] != 4 && !siege_step_holding(i)) ||
+			stagger[i] > 0.0 || knock_t[i] > 0.0 || state[i] == S_FIGHT || state[i] == S_ENGAGE || state[i] == S_ENCIRCLE || state[i] == S_RANGED;
+	}
 	void cancel_housing_step(int person) { cancel_controlled_step(person, ControlledStepKind::Housing); }
 	void cancel_siege_step(int person) { cancel_controlled_step(person, ControlledStepKind::Siege); }
 	bool controlled_step_pending(int person) const { return person >= 0 && person < soldier_count() && escort_mode[person] >= 3 && escort_mode[person] <= 6 && escort_goal[person] >= 0; }
@@ -871,6 +911,7 @@ public:
 	bool update_terrain(Terrain ground);
 	std::vector<uint8_t> terrain_state() const;
 	std::vector<uint8_t> occupancy_mask(const std::vector<int64_t> &ignored) const;
+	std::vector<uint8_t> standing_mask(const std::vector<int64_t> &ignored) const;
 	void measure();
 	int soldier_count() const { return (int)px.size(); }
 
@@ -1007,6 +1048,7 @@ private:
 	void build_field(FlowField &f);
 	void build_hash();
 	void formation_stage(float dt);
+	void accumulate_slot_lag(); // slot followers' distance to their slots after a motion pass (formation lag input)
 	void contact_stage(int ch);
 	void soldier_stage(float dt, int ch);
 	void plan_captive_follow(float dt);

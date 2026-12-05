@@ -687,6 +687,39 @@ static void test_site_clock() {
 	}
 }
 
+// Nekki 2026-11-27 (A): a fast-forward step out of combat moves its people as far as that many x1 steps; combat keeps one pass.
+static void test_fast_forward_motion() {
+	std::printf("[clock] x16 out of combat: one step walks as far as sixteen x1 steps; in combat one pass\n");
+	auto walk = [](double speed, int steps, double combat) {
+		Scene s(1, 64, 48);
+		s.w.combat_left = 0.0;
+		int a = s.formation(0, 10, 24, 0, 1, sword());
+		int b = s.formation(1, 60, 44, 0, 1, sword());
+		s.w.finalize();
+		for (int f : {a, b}) s.w.formations[f].ai_enabled = false;
+		s.w.order_hold(b);
+		s.w.order_move(a, 55.5f, 24.5f, 0); s.w.formations[a].order_delay = 0;
+		for (int k = 0; k < steps; ++k) checked_step_clock(s.w, DT, DT * 60.0 * speed, combat);
+		return std::vector<float>{s.w.px[0], s.w.py[0], (float)s.w.tick};
+	};
+	CHECK(World::MAX_MOTION_PASSES == 16, "sixteen passes at most");
+	const auto start = walk(1.0, 0, 0.0), slow = walk(1.0, 160, 0.0), fast = walk(16.0, 10, 0.0), fought = walk(16.0, 10, 100.0), once = walk(1.0, 10, 0.0);
+	const float slow_d = slow[0] - start[0], fast_d = fast[0] - start[0];
+	CHECK(slow_d > 8.f, "the x1 walk moves (%.2f cells in 160 steps)", slow_d);
+	CHECK(std::fabs(fast_d - slow_d) < 0.3f, "ten x16 steps walk as far as 160 x1 steps (%.2f vs %.2f)", fast_d, slow_d);
+	CHECK((int)fast[2] == 10, "the passes are one step each (tick %d)", (int)fast[2]);
+	CHECK(std::fabs(fought[0] - once[0]) < 0.05f, "in combat a x16 step moves one pass (%.3f vs %.3f)", fought[0], once[0]);
+	{   // the pass count reads the step's game time per action second
+		World w(1);
+		w.step_combat_start = 0.0;
+		CHECK(w.motion_passes(DT, DT * 60.0) == 1 && w.motion_passes(DT, DT * 30.0) == 1, "x1 and x0.5: one pass");
+		CHECK(w.motion_passes(DT, DT * 120.0) == 2 && w.motion_passes(DT, DT * 960.0) == 16, "x2: two passes, x16: sixteen");
+		CHECK(w.motion_passes(DT, DT * 6000.0) == 16, "never more than sixteen");
+		w.step_combat_start = 0.5;
+		CHECK(w.motion_passes(DT, DT * 960.0) == 1, "a step that starts in combat: one pass");
+	}
+}
+
 static void test_game_time_actions() {
 	std::printf("[clock] capture 4 game s, escape 30 game s, fatigue / morale resupply on game time\n");
 	{   // capture in peace completes in 4/60 action s
@@ -2516,6 +2549,94 @@ static void test_formation_shape() {
 	CHECK(!s.w.set_formation_shape(a, wedge), "a garrisoned formation refuses a shape");
 }
 
+// Audio projection (2026-12-05, presentation only): the host's CrowdSite._audio_native_snapshot reads 8 int64 and 4 doubles
+// per event; footsteps once per cell walked, contacts and hurts from exchanges, downs and the watched-step invalidation.
+static int audio_count(const World &w, int kind, int64_t person) {
+	const auto meta = w.audio_metadata();
+	int n = 0;
+	for (size_t k = 0; k + 8 <= meta.size(); k += 8) if (meta[k] == kind && (person < 0 || meta[k + 1] == person)) ++n;
+	return n;
+}
+static void test_audio_projection() {
+	std::printf("[audio] footsteps once per cell walked, none standing or disabled; exchange contact + hurt; down; watched-step invalidation; 64 events at most, the player's kept\n");
+	const std::vector<int32_t> bases{10, 20, 30, 40, 50, 60, 70, 80, 15};
+	{   // walking
+		Scene s(1, 64, 48);
+		s.w.combat_left = 0.0;
+		int a = s.w.add_formation(0, 10, 24, 0, 10, 1.0f, T_MELEE, 0.0);
+		s.w.add_soldier(a, sword(), R_CAPTAIN, 101);
+		int b = s.w.add_formation(1, 60, 44, 0, 10, 1.0f, T_MELEE, 0.0);
+		s.w.add_soldier(b, sword(), R_CAPTAIN, 201);
+		s.w.finalize();
+		for (int f : {a, b}) s.w.formations[f].ai_enabled = false;
+		s.w.order_hold(b);
+		s.w.configure_audio(true, 1, 1, 0, 101, bases, {});
+		for (int k = 0; k < 30; ++k) checked_step_clock(s.w, DT, DT * 60.0, 0.0);
+		CHECK(audio_count(s.w, World::AU_STEP, -1) == 0, "standing: no footstep (%d)", audio_count(s.w, World::AU_STEP, -1));
+		const float x0 = s.w.px[0], y0 = s.w.py[0];
+		s.w.order_move(a, 40.5f, 24.5f, 0); s.w.formations[a].order_delay = 0;
+		for (int k = 0; k < 90; ++k) checked_step_clock(s.w, DT, DT * 60.0, 0.0);
+		const float walked = std::sqrt((s.w.px[0] - x0) * (s.w.px[0] - x0) + (s.w.py[0] - y0) * (s.w.py[0] - y0));
+		const int steps = audio_count(s.w, World::AU_STEP, 101);
+		CHECK(walked > 3.f && steps >= (int)walked - 1 && steps <= (int)walked + 1, "one footstep per cell: %d for %.2f cells", steps, walked);
+		const auto meta = s.w.audio_metadata();
+		const auto geom = s.w.audio_geometry();
+		CHECK(geom.size() * 2 == meta.size(), "4 doubles per 8 ints (%zu / %zu)", geom.size(), meta.size());
+		int64_t serial = 0;
+		bool shaped = true;
+		for (size_t k = 0, g = 0; k + 8 <= meta.size(); k += 8, g += 4) {
+			shaped = shaped && meta[k] == World::AU_STEP && meta[k + 1] == 101 && (meta[k + 6] & 1) && meta[k + 5] > serial && meta[k + 4] >= 0
+				&& meta[k + 7] == 10 + 100 && geom[g + 3] > 0.0 && std::isfinite(geom[g]) && std::isfinite(geom[g + 1]);
+			serial = meta[k + 5];
+		}
+		CHECK(shaped, "each footstep: kind 0, person, flags 1, rising serial, the player's score, positive duration");
+		s.w.configure_audio(true, 2, 1, 0, 101, bases, {});
+		CHECK(s.w.audio_metadata().empty() && s.w.audio_geometry().empty(), "configure clears the previous events");
+		s.w.configure_audio(false, 3, 1, 0, 101, bases, {});
+		s.w.order_move(a, 12.5f, 24.5f, 0); s.w.formations[a].order_delay = 0;
+		for (int k = 0; k < 60; ++k) checked_step_clock(s.w, DT, DT * 60.0, 0.0);
+		CHECK(s.w.audio_metadata().empty(), "disabled: nothing is projected");
+	}
+	{   // exchange, down and the watched-step invalidation
+		Scene s;
+		int a = s.w.add_formation(0, 20, 24, 0, 10, 1.0f, T_MELEE, 0.0);
+		s.w.add_soldier(a, hammer(), R_CAPTAIN, 101);
+		int b = s.w.add_formation(1, 21, 24, kPi, 10, 1.0f, T_MELEE, 0.0);
+		s.w.add_soldier(b, hammer(), R_CAPTAIN, 201);
+		s.w.finalize();
+		s.place(0, 20.0f, 24.5f); s.place(1, 21.0f, 24.5f);
+		s.w.order_attack(a, 1); s.w.formations[a].order_delay = 0;
+		s.w.configure_audio(true, 1, 1, 0, 101, bases, {});
+		s.run(4);
+		CHECK(s.w.stats.pairs > 0, "the two fight");
+		const int contacts = audio_count(s.w, World::AU_CONTACT, -1), hurts = audio_count(s.w, World::AU_HURT, -1);
+		CHECK(contacts > 0 && hurts > 0, "an exchange sounds a contact and a hurt (%d, %d)", contacts, hurts);
+		CHECK(audio_count(s.w, World::AU_CONTACT, 0) == contacts, "a contact carries no person of its own");
+		CHECK(contacts <= (int)s.w.stats.pairs, "one contact per pair at most (%d contacts, %llu pairs)", contacts, (unsigned long long)s.w.stats.pairs);
+		s.w.configure_audio(true, 2, 1, 0, 101, bases, {201});
+		s.w.apply_melee_contact(1, 1000.0, 0.0);
+		CHECK(audio_count(s.w, World::AU_DOWN, 201) == 1 && audio_count(s.w, World::AU_HURT, 201) == 1, "a killing blow sounds one hurt and one down");
+		const auto inv = s.w.audio_invalidations();
+		CHECK(inv.size() == 3 && inv[0] == 201 && inv[1] == 1 && inv[2] > 0, "a watched person who goes down invalidates his footstep candidate (%zu)", inv.size());
+	}
+	{   // 64 events at most; the player's own footstep is kept
+		Scene s(1, 128, 64);
+		s.w.combat_left = 0.0;
+		int a = s.w.add_formation(0, 20, 32, 0, 10, 1.0f, T_MELEE, 0.0);
+		for (int k = 0; k < 100; ++k) s.w.add_soldier(a, sword(), k == 0 ? R_CAPTAIN : R_REGULAR, 1000 + k);
+		int b = s.w.add_formation(1, 120, 60, 0, 10, 1.0f, T_MELEE, 0.0);
+		s.w.add_soldier(b, sword(), R_CAPTAIN, 9000);
+		s.w.finalize();
+		for (int f : {a, b}) s.w.formations[f].ai_enabled = false;
+		s.w.order_hold(b);
+		s.w.configure_audio(true, 1, 1, 50, 1050, bases, {});
+		s.w.order_move(a, 70.5f, 32.5f, 0); s.w.formations[a].order_delay = 0;
+		for (int k = 0; k < 120; ++k) checked_step_clock(s.w, DT, DT * 60.0, 0.0);
+		CHECK(s.w.audio_metadata().size() == (size_t)World::AUDIO_LIMIT * 8, "the projection holds 64 events (%zu)", s.w.audio_metadata().size() / 8);
+		CHECK(audio_count(s.w, World::AU_STEP, 1050) > 0, "the player's own footsteps outrank the crowd's");
+	}
+}
+
 int main() {
 	#ifdef _WIN32
 	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
@@ -2537,6 +2658,7 @@ int main() {
 	test_round_fatigue_before_deaths();
 	test_move_encounter();
 	test_site_clock();
+	test_fast_forward_motion();
 	test_game_time_actions();
 	test_flow_order();
 	test_state_import_export();
@@ -2563,6 +2685,7 @@ int main() {
 	test_cavalry_speed();
 	test_order_serial();
 	test_formation_shape();
+	test_audio_projection();
 	std::printf("\n%d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;
 }

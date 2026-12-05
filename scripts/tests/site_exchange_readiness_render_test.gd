@@ -24,6 +24,8 @@ func run() -> void:
 	_work_readiness()
 	_render_dirty()
 	print("SITE_EXCHANGE_READINESS_RENDER_PASS: original actor/army action locks, no loot/equipment/work during stagger, retained work orders, dirty-only atlas and live captain dispatch, pose/movement/equipment invalidation, legacy dispatch preserved")
+	TerrainArmy.release_contact_source() # Headless teardown (2026-12-03): else shutdown prints 'material is null'.
+	await process_frame
 	quit(0)
 
 func _person_readiness() -> void:

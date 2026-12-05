@@ -254,7 +254,7 @@ func _run() -> void:
 	if not _check(controller.trade_accept(str(offer.offer_id)).ok, "the delivery starts"): return
 	if not _check(await _wait_idle(controller, player), "the delivery completes"): return
 	var done: Dictionary = controller.trade_session.last_results[0] if not controller.trade_session.last_results.is_empty() else {}
-	if not _check(done.get("ok", false) and str(done.message) == "暗盤交易完成" and int(done.get("fence", -1)) == band, "the delivery commits as a fence deal", [done, controller.trade_session.last_results]): return
+	if not _check(done.get("ok", false) and str(done.message) == "暗盤交易完成" and int(done.get("fence", -1)) == band, "the delivery commits as a fence deal", [done, str(done.get("message", "")).to_utf8_buffer().hex_encode(), controller.trade_session.last_results]): return
 	if not _check(int(me.cargo.get("iron", 0)) == 4 and int(me.cargo.get("grain", 0)) == fenced and int(them.cargo.get("grain", 0)) == 14 - fenced and int(them.cargo.get("iron", 0)) == 2,
 		"the goods moved", [me.cargo, them.cargo]): return
 	# The stand-in settlement is never saved, so the heat stays queued here; it is saved at the end, once it is gone.
