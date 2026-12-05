@@ -3,6 +3,13 @@
 更新：2026-12-04 22:40（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
+## 2026-12-05 17:00（台北）FULL_1205C 834／834；bound 沿用提交 7c1e5110
+- FULL_1205C（834）13:50–16:59 **834／834 平行全過**（含 bound 沿用、近戰音效測試）。提交 7c1e5110（本機未推送）。下一輪全套換標籤後沿用 FULL_1205C（hy1205cg／hy1205cn／cc198_hy_1205c＋ca01_hy_1205c、cvf1205c_*、fcc1205c_* 已用過）。
+
+## 2026-12-05 15:31（台北）推送；開步窗口 bound 沿用（全套中）
+- 15:30 Nekki「Push」→ 340abe16..c5403f36（5 筆）推到 PR #3，說明已補。
+- 優化（terrain_lab.gd，未提交）：_prepare_native_begin_shared_window_body 的最後一次 _native_begin_bound 在「窗口＝未切的 maximum、射擊預覽與前面算過的相同」時沿用 without／with_pulse（純函數同參數）。隊長 2 一天：nb_bound 13 → 6.4 秒、沿用 5470 次。FULL_1205C（834）13:50 起驗證，過了再提交。
+
 ## 2026-12-05 13:10（台北）FULL_1205B 833／833；群眾近戰音效測試
 - FULL_1205B（833，HEAD 57887642＋e0ce08e8 退役）09:50–13:00 **833／833 平行全過**（含 54 個群眾情境、site_audio_contract）。
 - site_crowd_melee_audio_test（新，fd6be418）：真的群眾近戰 contact／hurt／shield／down 都由原生投射播出、靜音無聲；兩次跑都過（一次 cadre 4 人倒、他自己沒倒，另一次他倒下 down 有響）。
