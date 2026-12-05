@@ -3,9 +3,13 @@
 更新：2026-12-04 22:40（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
+## 2026-12-05 23:32（台北）FULL_1205D 836／836
+- FULL_1205D（836，HEAD 63547dd6 一帶：開步 bound 沿用、攻城工作隊與工作流程測試入套）20:10–23:32 **836／836 平行全過**。下一輪全套換標籤後沿用 FULL_1205D（hy1205dg／hy1205dn／cc198_hy_1205d＋ca01_hy_1205d、cvf1205d_*、fcc1205d_* 已用過）。
+- 本機未推送：7c1e5110..（bound 沿用、3 支舊測試修正、6 支退役 e1272c76、看板）。
+
 ## 2026-12-05 19:10（台北）現況（給接手者）
 - 推送：PR #3 到 c5403f36（15:30 Nekki「Push」）。本機未推送：7c1e5110（開步 bound 沿用）、7f64c024、9f3f6276、bae47b97、05e15927、814bb6d6 與本段。推送要 Nekki 本人說；PR 說明用 scratchpad 的 pr3_edit*.py 模式（Summary／Verification 前插入一段）。
-- 等 Nekki：6 支格子時代試戰介面測試退役 A／B（問題在串上 18:20 左右）。
+- 6 支格子時代試戰介面測試：Nekki 21:00「A」→ e1272c76 退役。
 - 下一輪全套：FULL_1205D.json（836；換標籤 hy1205dg／hy1205dn／cc198_hy_1205d＋ca01_hy_1205d、cvf1205d_*、fcc1205d_* 已寫在清單裡，跑過一次就要再換）。上次全過：FULL_1205C 834／834。
 - 群眾音效（Nekki 12/05 A）已完成並推送：原生投射 52765429（DLL 1b5ac96e…，舊 741eb44a… 在 evidence/AUDIO_native）、腳步聲與近戰音效測試在全套。
 - 效能：溪前鎮剖析與可做清單在 12/05 09:40、19:00 兩段；計時版腳本用 longrun probe 的 --patch（scratchpad make_*_prof.py）。
