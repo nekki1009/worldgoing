@@ -1,4 +1,5 @@
 extends "res://scripts/tests/site_building_ui_test.gd"
+## 12/06 base only (Nekki approved the old-test retirement): not run on its own; other tests extend or load this file.
 
 const Garrison = preload("res://scripts/terrain_lab/site_garrison.gd")
 

@@ -1,4 +1,5 @@
 extends SceneTree
+## 12/06 base only (Nekki approved the old-test retirement): not run on its own; other tests extend or load this file.
 ## Generated admission evidence. Missing or stale behavioral results remain FAIL.
 
 const Gate = preload("res://scripts/tests/fixtures/site_army_mechanism_gate.gd")

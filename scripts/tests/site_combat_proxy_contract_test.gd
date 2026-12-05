@@ -1,4 +1,5 @@
 extends SceneTree
+## 12/06 base only (Nekki approved the old-test retirement): not run on its own; other tests extend or load this file.
 ## Test-only coarse profile contract, not native mesh equivalence or FPS proof.
 const Proxy = preload("res://scripts/tests/helpers/site_combat_proxy.gd")
 const Geometry = preload("res://scripts/terrain_lab/terrain_weapon_collision.gd")

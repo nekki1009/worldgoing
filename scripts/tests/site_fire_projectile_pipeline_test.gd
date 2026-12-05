@@ -1,4 +1,5 @@
 extends SceneTree
+## 12/06 base only (Nekki approved the old-test retirement): not run on its own; other tests extend or load this file.
 ## P1 original Lab/Controller/Army pipeline. Real admitted Army contact geometry;
 ## no synthetic body, replacement projectile, copied scheduler or alternative clock.
 ## Only fixture genesis writes stock/terrain. Every flight is an original release.

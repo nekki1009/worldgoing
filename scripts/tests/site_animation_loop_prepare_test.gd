@@ -1,4 +1,5 @@
 extends SceneTree
+## 12/06 base only (Nekki approved the old-test retirement): not run on its own; other tests extend or load this file.
 const EDITOR := "res://scripts/ui/human_character_3d_editor.gd"
 const BEFORE := "res://output/site_army_loop_prepare_20260916/before/human_character_3d_editor.gd.txt"
 const PREPARE := "func _prepare_animation_loop_defaults() -> void:\n"

@@ -1,4 +1,5 @@
 extends "res://scripts/tests/site_building_ui_test.gd"
+## 12/06 base only (Nekki approved the old-test retirement): not run on its own; other tests extend or load this file.
 ## CANDIDATE / NOT_RUN. Uses the real Lab tree, original Controller, paid building
 ## completion, original Army WorkTeam task and _advance_original_shared_step.
 ## Direct Runtime contact/genesis occurs only in named arithmetic/clock fixtures;

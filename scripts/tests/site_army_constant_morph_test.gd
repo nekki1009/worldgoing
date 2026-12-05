@@ -1,4 +1,5 @@
 extends "res://scripts/tests/site_army_exact_seek_test.gd"
+## 12/06 base only (Nekki approved the old-test retirement): not run on its own; other tests extend or load this file.
 ## --native: pure native Animation guards/interpolation, internal 23s/helper 25s.
 ## GPU --group=0/1: all-library preservation plus same-source full exact history,
 ## internal 53s/helper 55s. Initialization/key counts are not gameplay/FPS evidence.

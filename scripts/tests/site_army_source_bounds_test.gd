@@ -1,4 +1,5 @@
 extends SceneTree
+## 12/06 base only (Nekki approved the old-test retirement): not run on its own; other tests extend or load this file.
 ## One original Source, no Actor/copy rig. GPU --group=0 or --group=1.
 ## Each group: internal 23 seconds / unchanged canonical visual helper 25.
 ## Samples supplement the continuous native proof; they are not that proof.

@@ -1,4 +1,5 @@
 extends SceneTree
+## 12/06 base only (Nekki approved the old-test retirement): not run on its own; other tests extend or load this file.
 ## Real model / real shared action loop. One bounded weapon/body group per run.
 
 const Timings = preload("res://scripts/terrain_lab/character_combat_timings.gd")

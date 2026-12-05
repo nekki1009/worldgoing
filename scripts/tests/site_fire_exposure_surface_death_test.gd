@@ -1,4 +1,5 @@
 extends "res://scripts/tests/site_fire_exposure_test.gd"
+## 12/06 base only (Nekki approved the old-test retirement): not run on its own; other tests extend or load this file.
 ## OUTPUT_ONLY / NOT_RUN. Genuine original Actor motion, paid building owner,
 ## Army death/loot and presenter paths. Heat/low HP are isolated fixture genesis.
 
