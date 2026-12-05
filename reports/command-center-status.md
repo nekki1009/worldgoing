@@ -3,6 +3,13 @@
 更新：2026-12-04 22:40（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
+## 2026-12-06 00:15（台北）交接（本指揮中心串 context 將滿）
+- HEAD 在本機 master，比 PR #3（c5403f36）多 10 筆：7c1e5110 開步 bound 沿用、9f3f6276／05e15927／bae47b97 舊測試修正、e1272c76 退役 6 支、看板若干。全部經 FULL_1205D 836／836。推送要 Nekki 本人說；PR 說明照 scratchpad pr3_edit5.py 的方式在 Summary／Verification 前插段。
+- 沒有等 Nekki 決定的事項（群眾音效 A 已完成；兩批退役都已照 A 做完）。
+- 下一輪全套：FULL_1205D.json 換標籤（見上段）。腳步聲、近戰音效、54 個群眾情境（每次要新的 fcc 前綴）都在清單裡。
+- 可接的工作：(1) 舊測試 sweep 剩 9 月的格子演員／軍隊外觀測試（GD 時代，多半要退役，需 Nekki 一句話）與 600–900 秒逾時的效能測試；(2) 溪前鎮效能：剩下每項 2–4%，要再快得動「每幀準備＋步後全驗」的結構，先寫計畫給 Nekki；(3) 倒地許可的 Site 分支（backend 要 gd）目前群眾下碰不到，需要時再補測試後放寬。
+- 工具：longrun probe `--patch=<res>|<file>` 換上計時版腳本剖析（scratchpad make_*_prof.py）；`--profile` 印每遊戲日各段秒數。
+
 ## 2026-12-05 23:32（台北）FULL_1205D 836／836
 - FULL_1205D（836，HEAD 63547dd6 一帶：開步 bound 沿用、攻城工作隊與工作流程測試入套）20:10–23:32 **836／836 平行全過**。下一輪全套換標籤後沿用 FULL_1205D（hy1205dg／hy1205dn／cc198_hy_1205d＋ca01_hy_1205d、cvf1205d_*、fcc1205d_* 已用過）。
 - 本機未推送：7c1e5110..（bound 沿用、3 支舊測試修正、6 支退役 e1272c76、看板）。
