@@ -87,11 +87,16 @@ func _run() -> void:
 	window._supervised_form.begin_analysis.pressed.emit()
 	assert(actions.is_busy(executor) and data.site.vehicles.has(context.key) and data.site.inventory == stock)
 	assert(is_equal_approx(float(actions.job_for(executor).duration), 600.0) and str(actions.save_guard().code) == "BUSY")
-	_analysis_point(context, 599.0)
+	# This fixture runs restore_only (cold): an NPC's technology project work there advances at half rate
+	# (SitePersonActions._technology_work_multiplier), so the 600 s analysis needs 1200 s of points.
+	assert(is_equal_approx(actions._technology_work_multiplier(actions.job_for(executor)), 0.5))
+	_analysis_point(context, 1198.0)
 	assert(actions.settle_after_contacts().is_empty() and data.site.vehicles.has(context.key) and row.get("technology", {}).get("analysis", []).is_empty())
-	_analysis_point(context, 1.0)
+	_analysis_point(context, 2.0)
 	var completed := actions.settle_after_contacts()
-	assert(completed.size() == 1 and completed[0].ok and not data.site.vehicles.has(context.key) and data.site.inventory == stock)
+	assert(completed.size() == 1 and completed[0].ok and not data.site.vehicles.has(context.key) and data.site.inventory == stock,
+		"Analysis completes once: %s vehicle_left=%s stock_same=%s job=%s" % [str(completed), str(data.site.vehicles.has(context.key)),
+		str(data.site.inventory == stock), str(actions.job_for(executor))])
 	assert(row.technology.analysis.size() == 1 and not AnalysisTechnology.learned(row.technology, "F11") and not data.site.family.technology.known.has("F11"))
 	var receipt: Dictionary = row.technology.analysis[0]
 	var project := AnalysisTechnology.active_project(data.site.family.technology)
