@@ -1,7 +1,15 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-04 22:40（台北）
-CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
+更新：2026-12-06 02:25（台北）
+CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-06 02:25（台北）舊測試第二輪清掃完成，FULL_1206A 開跑
+- 報告：reports/old-test-sweep-20261206.md（修好清單、帶參數清單、退役名單、要移植的一支）。
+- 測試端修正 20 支已提交（c8d3cace..acfe4b99，本機未推送；遊戲碼沒動）。重點：TCM 分鐘鐘（knockout_recovery、resource_contract、ship_build、fire_exposure_shared_step、building_surface、fire_clock_journal）、收尾 release_contact_source、夾具補欄位（batch_pixels／retained_batch／buffer_pack 要 army.data 與 hp／_fire_visual）。
+- 帶參數就過：`--grid` 8 支、`--grid --site-test-ui` 3 支（camp_faction_ui、trial_roles、three_armies；格子試戰 UI 本身，還能跑就保留）、`--grid --crowd-test <id>` 1 支（building_longplay）、畫面模式 27 支。
+- FULL_1206A.json（895＝FULL_1205D 836＋本輪 59；id 全換 1206a）02:20 起 3 路平行，預計 05:50 前後結束。下一輪全套要再換 id（1206a 已用）。
+- 等 Nekki：退役名單（刪 61 支，另 20 支只停跑留作父類）。批准後等 FULL 跑完才刪檔，刪完跑 actor_loop_prepare、army_cape_query、wagon_cloth、terrain_army_recipe_bake_plan 確認父類使用者沒壞。
+- 要移植不退役：region_controlled_death_restriction（中立一人隊後 Travel 找不到 `player` actor）。改寫成群眾版時，順便補「活群眾 Site 上 Region 事件死亡許可只收 gd」那個缺口的測試。
 
 ## 2026-12-06 00:45（台北）暫停交接（Nekki「要更新了，等等先暫停」）
 - 新指揮中心串 cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。背景工作已全部停止（SWEEP1206A 批次與其 Godot 用 taskkill 結束，沒有其他 Godot 在跑）。
