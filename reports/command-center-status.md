@@ -3,6 +3,14 @@
 更新：2026-12-04 22:40（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
+## 2026-12-06 00:45（台北）暫停交接（Nekki「要更新了，等等先暫停」）
+- 新指揮中心串 cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。背景工作已全部停止（SWEEP1206A 批次與其 Godot 用 taskkill 結束，沒有其他 Godot 在跑）。
+- 已提交（本機未推送）：c8d3cace site_equipment_preparation_jobs 夾具補 site_controller（單獨跑過）。本機比 PR #3 多 12 筆。
+- 未提交、未驗證的測試修改（只動 scripts/tests，遊戲碼沒動）：site_knockout_recovery（KO 走 tactical_seconds）、site_resource_contract（戰鬥 2 秒＝2 分鐘）、site_ship_build（2 秒＝2 遊戲分鐘）、site_fire_exposure_shared_step（日曆走 Runtime.game_seconds）、site_move_encounter（收尾 release_contact_source＋等一幀）、site_fire_transport_persistence 與 site_t6_analysis_public_ui（只加診斷訊息）。接手後逐支單獨跑，過了再提交並加進全套。
+- SWEEP1206A（output/project_command_center/CONTINUOUS_SWITCH/SWEEP1206A.json，116 支：舊測試掃描裡還沒結論的 assertion／stale-api／無訊息）停在 71／116：只有 site_morale_retreat_resolution 過（未在全套，要加）。結果在 SWEEP1206A.w0–w2.log；剩下的 45 支要用新標籤重跑（建議 SWEEP1206B，只放還沒跑到的）。顯示模式 12 支 SWEEP1206V.json 還沒跑（逐支）。
+- 初步分類（待全部跑完再問 Nekki）：用格子試戰介面（StartMeleeTrial／trial_roles）的 site_logistics_ai_acceptance、site_work_ai_main、site_third_team_runtime、site_trial_roles、site_roster_ui 等＝12/05 A 同類，可列退役；GRID_SIMULATION_RETIRED 的 gd_contact_controlled_f11、movement_input_clock、tactical_ai_retreat、ranged_orders、vehicle_takeover 等；9 月的軍隊外觀／morph 測試多半斷言失敗。注意：site_actor_preview_rotation、site_actor_cloth_batch、site_army_exact_seek 等是別支的 extends 基底，退役前先查繼承。
+- 腳本：scratchpad 的 run1.ps1（單支經 canonical verifier）、why.py（印最新一次的第一個錯誤與堆疊）、make_sweep1206.py、sweep_left.py（舊掃描裡還沒結論的清單）；scratchpad 在 C:\Users\Nekki\AppData\Local\Temp\claude\80bb01eb7bf01cea\33cf059a-cc58-448b-a5e2-1cec21bd2e44\scratchpad。
+
 ## 2026-12-06 00:15（台北）交接（本指揮中心串 context 將滿）
 - HEAD 在本機 master，比 PR #3（c5403f36）多 10 筆：7c1e5110 開步 bound 沿用、9f3f6276／05e15927／bae47b97 舊測試修正、e1272c76 退役 6 支、看板若干。全部經 FULL_1205D 836／836。推送要 Nekki 本人說；PR 說明照 scratchpad pr3_edit5.py 的方式在 Summary／Verification 前插段。
 - 沒有等 Nekki 決定的事項（群眾音效 A 已完成；兩批退役都已照 A 做完）。
