@@ -43,7 +43,10 @@ func _run_transport() -> void:
 	if not _check_fire(lab.terrain == loaded.data and restored_actor.ranged_enabled
 		and restored_actor.ranged_order_serial == serial and restored_actor.ranged_target == target
 		and restored_actor.ranged_ammo_mode == "FIRE_ARROW" and restored_actor.ammo_inventory.fire_arrow == 1,
-		"Bind restores the original enabled order, target, generation and unpaid personal ammo"): _finish_transport(false, "Lab restore"); return
+		"Bind restores the original enabled order, target, generation and unpaid personal ammo: %s" % str([lab.terrain == loaded.data,
+			restored_actor.ranged_enabled, restored_actor.ranged_order_serial, serial, restored_actor.ranged_target, target,
+			restored_actor.ranged_ammo_mode, restored_actor.ammo_inventory, restored_actor == actor, restored_actor.person_id,
+			lab.site_controller.message.text if lab.site_controller.get("message") != null else ""])): _finish_transport(false, "Lab restore"); return
 	var launched := false
 	for _tick: int in range(60):
 		if not _shared(lab): _finish_transport(false, "launch shared barrier"); return
