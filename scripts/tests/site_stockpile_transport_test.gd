@@ -252,8 +252,12 @@ func _check_real_courier_cart_and_work() -> void:
 	var active_crowd := CrowdFixture.new()
 	active_crowd.original_identity = f.controlled_person_id()
 	f.crowd_site = active_crowd
+	# Nekki 2026-10-31 (peacetime systems under crowd): a crowd person loads and unloads in peace; only a fight refuses.
+	data.site.combat_left = 5.0
 	snapshot = _live_state(f)
-	assert(_transfer(f, Stocks.identity(first), person, {"wood": 1}).code == "CROWD_ACTIVE" and _live_state(f) == snapshot)
+	var crowd_refused := _transfer(f, Stocks.identity(first), person, {"wood": 1})
+	assert(crowd_refused.code == "CROWD_ACTIVE" and _live_state(f) == snapshot, str(crowd_refused))
+	data.site.combat_left = 0.0
 	f.crowd_site = null
 	f.cargo().wood = 20
 	snapshot = _live_state(f)
