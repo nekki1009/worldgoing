@@ -124,6 +124,10 @@ func _run() -> void:
 	_cleanup()
 	passed = passed and _guard()
 	_finished = true
+	# Headless teardown: release the shared contact source and let a frame pass before quit, or the dummy
+	# renderer reports "material is null" while the static source is freed at exit.
+	TerrainArmy.release_contact_source()
+	await process_frame
 	if passed: print("SITE PARTIAL EXIT FOOD PASS: %d checks; original carrier capacity, shared stock/cohort conservation, in-Site bearer, unchanged death/KO drops" % _checks)
 	quit(0 if passed else 1)
 

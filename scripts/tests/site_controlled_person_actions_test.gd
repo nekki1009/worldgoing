@@ -134,6 +134,12 @@ func _adjacent_destination(lab: TerrainLab, target: Vector2i) -> Vector2i:
 	assert(false, "The natural fixture needs a reachable adjacent cell")
 	return TerrainArmy.INVALID_CELL
 
+func _initialize() -> void:
+	super._initialize()
+	# This leaf runs training/rejoin/exchange checks beyond work_team_clock's own 30 s body (about 35-40 s here,
+	# measured 12/06), so it keeps the canonical site_workflow watchdog of 60 s (Nekki 10/22) instead of 30 s.
+	deadline = Time.get_ticks_msec() + 60000
+
 func _run() -> void:
 	var lab := TerrainLab.new()
 	lab.npc = TerrainTestNPC.new()
