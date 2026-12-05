@@ -3,6 +3,22 @@
 更新：2026-12-04 22:40（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20）。
 
+## 2026-12-05 09:40（台北）現成人物 10 日放置 6 身分全過；溪前鎮無畫面剖析
+- SOAK1205（每天存檔、10 天）：領袖 0／3、匪首 0／2、族長 1、隊長 2 全過，沒有停住、存檔被拒；世界與 Site 時鐘差 ≤ 3.2e-8 秒（c1ea35e6 生效）。隊長 2、領袖 0（都在 1169:13251）每遊戲日 150–190 秒，其他 60–100 秒。
+- 隊長 2 單獨 --profile 2 天（每遊戲日 145 秒、約 2300 幀、每幀 63 ms）：process_total 145；pmi_work 74（原生開步窗口在聯合預覽裡準備：nb_collect_work 36〔工作隊請求 16、跑者與恢復 7.6、補給重試 5、擁有者請求 3、預檢 3〕、nb_bound 13、nb_sustain 9.5、nbb_plan 7.7、nb_capture_prefixes 6.8、nb_ammo 3.7）；advance_combat 35（crowd_site_step 10.6、crowd_inputs 7.7、crowd_ranged_profile 3.4）；life_body_prefixes 15（_finish_native_checked_body_prefixes）；shared_record 12。
+- 用 --patch 換上加計時點的 site_work_team.gd 往下拆（不改檔）：工作隊請求 16 秒裡 _advance_selected 11（約 25 個工人，每幀 4 ms；最大單項是 unavailable 回呼 3.4 秒，_native_siege_work_person_unavailable 每人查 siege_original_person 等），_ladder_context 掃全部設施（約 70）很小。單項收益都在 2% 以下，沒動。真要再快，得處理「每幀把整個開步窗口重準備、步後再全驗」的結構（11/27 已做過預覽沿用、讀取記憶），留給下一輪有目標的效能工作。
+- 計時版腳本：scratchpad/site_work_team_prof.gd（make_wt_prof*.py 產生）。
+
+## 2026-12-05 08:15（台北）群眾時代舊測試補進全套
+- CROWDCASES_1205：騎兵 15、裝備命令 5、平時命令 5、平時日結 14、勸降 13、投降、隊伍改名 = 54 情境（每個要新的 --crowd-test id；全套裡用 fcc1205b_* 前綴，下次換）。51 直接過；日結的 duty_review_peace／duty_review_combat_skips／saveload_duty_review 失敗：試驗隊的軍官（隊長＋2 幹部）都被 P1f 自動入座，沒有可任命的人，隊長只把空缺職務併給現任（assign），夾具補一個晉升為軍官的第四人後過（a0435c38）。
+- FULL_1205B.json（833＝FULL_1205A＋54 情境＋site_audio_contract；標籤 hy1205bg／hy1205bn／cc198_hy_1205b＋ca01_hy_1205b、cvf1205b_*、fcc1205b_*）備好，下個里程碑再跑。
+- OLDCROWD_1205（17 支群眾時代舊測試，預設參數）全失敗，原因：格子模擬已退役 2（opened_loot、encirclement_save）、舊 API 欄位 4（npc_navigation 'friendly'、combat_character_assets '_body_index'、controlled_food_delivery 'fatigue'、siege_native_workteam NativeFixture 缺 combat_profile_enabled）、分鐘制斷言 2（workflow「Production ignored combat rate」、fire_shared_step TM-01）、存讀後多出 act_t（siege_store_roundtrip，群眾投影補的欄位）、GD 試戰夾具（fire_native_admission）、夾具假設（equipment_matrix_live、ranged_deployment）、兵營 crowd 4 支 assertion（230 秒）、building_longplay 要參數。
+- 已在串上問 Nekki：13 支 GRID_SIMULATION_RETIRED 舊測試退役（A）或保留（B）；site_siege_crew_movement、site_work_team_clock 有活測試繼承，保留。
+
+## 2026-12-05 07:30（台北）推送
+- 07:28 Nekki「Push」→ c773bd96..340abe16（15 筆，含 66fc8ab7 旅隊重開／旅途倒地、52765429 群眾音效原生、340abe16 天氣音效 PCM）推到 PR #3，PR 說明已補。
+- 進行中：CROWDCASES_1205（群眾時代多情境舊測試 54 個情境，從沒進全套）。
+
 ## 2026-12-05 07:28（台北）FULL_1205A 777＋1
 - FULL_1205A（778，HEAD 4d25c127，音效 DLL 1b5ac96e）04:35–07:27：777 平行過；site_battle_log_live --band 平行時失敗（94 秒：匪徒削到 4 血後戰鬥先結束、沒再挨打），單獨重跑 44 秒過。看戰鬥機率／負載，之後若再犯就印出戰鬥結束的原因（逃走、士氣、脫離）。
 - 下一輪全套沿用 FULL_1205A.json，換標籤（hy1205ag／hy1205an／cc198_hy_1205a＋ca01_hy_1205a、cvf1205a_* 已用過）。
