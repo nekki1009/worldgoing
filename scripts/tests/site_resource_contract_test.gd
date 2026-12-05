@@ -79,10 +79,12 @@ func _run() -> void:
 	var stone := _first(data, Env.Kind.STONE)
 	Env.change(data, stone, {"remaining": 0})
 	Runtime.advance(data, 10.0)
-	Runtime.mark_combat(data, 120.0)
-	Runtime.advance(data, 120.0)
+	# TCM minute clock (Nekki 11/15 M2/M3 A): a real second in a fight is still one game minute (before TCM 120 combat
+	# seconds made two minutes). The fight still ends exactly with its step and the boundary loses no time: 10 + 2 + 10.
+	Runtime.mark_combat(data, 2.0)
+	Runtime.advance(data, 2.0)
 	Runtime.advance(data, 10.0)
-	assert(int(data.site.minute) == 22 and is_zero_approx(float(data.site.phase)), "Combat rate boundary lost time")
+	assert(int(data.site.minute) == 22 and is_zero_approx(float(data.site.phase)), "Combat rate boundary lost time: minute %s phase %s" % [str(data.site.minute), str(data.site.phase)])
 	assert(int(Env.resource(data, stone).remaining) == 0, "Mineral regenerated")
 	data.site.paused = true
 	Runtime.advance(data, 600.0)

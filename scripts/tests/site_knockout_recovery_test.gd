@@ -105,7 +105,8 @@ func _test_lab_clock() -> bool:
 			actor.visual_state.animation_id = &"unconscious"
 			lab.simulation_speed = speed
 			lab._advance_combat(0.1, combat_clock)
-			var expected := 10000.0 - SiteRuntime.game_seconds(0.1, combat_clock) * speed
+			# TCM M2 A: a knockout runs on the tactical clock (combat seconds 1:1, the rest at the game rate).
+			var expected := 10000.0 - SiteRuntime.tactical_seconds(0.1, combat_clock) * speed
 			if absf(actor.knockout_left - expected) > 0.001:
 				_fail("Lab KO clock differs from Site time: speed=" + str(speed) + " clock=" + str(combat_clock) + " got=" + str(actor.knockout_left))
 				return false

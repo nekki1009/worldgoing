@@ -83,4 +83,7 @@ func _run() -> void:
 	assert(bool(result.get("ok", false)) and army._move_encounters.is_empty(), "Forced HOLD must clear transient MOVE contact")
 	army.free()
 	print("SITE MOVE ENCOUNTER PASS")
+	# Release the shared contact source and let one frame pass before quitting (else "material is null" at exit, 12/05).
+	TerrainArmy.release_contact_source()
+	await process_frame
 	quit(0)
