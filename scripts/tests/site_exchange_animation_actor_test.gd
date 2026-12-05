@@ -137,7 +137,7 @@ func run() -> void:
 		and actor._exchange_visual_left == held_left and actor.hp == 94.0, "Light arrows cannot erase a stronger reaction or become harmless"):
 		return
 	actor.ranged_apply_hit(Vector2i(10, 11), _shot(1.0, 100.0))
-	if not _check(actor.knockout_left == 30.0 and actor.visual_state.animation_id == &"down" and not actor._exchange_visual_active, "Original KO always overrides the short visual"):
+	if not _check(actor.knockout_left == SiteCombatRules.KNOCKOUT_GAME_SECONDS and actor.visual_state.animation_id == &"down" and not actor._exchange_visual_active, "Original KO always overrides the short visual"):
 		return
 	_advance(actor, 0.1)
 	if not _check(actor.visual_state.animation_id == &"down" and is_equal_approx(actor.visual_state.animation_time, 0.1), "KO uses original authored time, never the exchange remap"):
