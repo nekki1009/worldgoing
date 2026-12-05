@@ -14,7 +14,7 @@ CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/
 ## 2026-12-05 19:00（台北）舊測試續修；群眾輸入剖析
 - 修好：site_siege_native_workteam（NativeFixture 補計時欄位；KW21 起攻城步驟／組合進行中可存檔，契約改成期待有存檔，其餘拒絕不變，9f3f6276）、site_workflow（窯在戰鬥中走分鐘制，05e15927）、site_fire_shared_step 的 TM-01（bae47b97；後段 GD 弓隊仍撞格子退役，留在全套外）。前兩支加進 FULL_1205D（836）。
 - 已問 Nekki 6 支格子時代試戰介面測試退役（npc_navigation_acceptance、combat_character_assets、controlled_food_delivery、fire_native_admission、equipment_matrix_live_roundtrip、ranged_deployment）。
-- 群眾輸入剖析（隊長 2、一天，--patch 計時版 crowd_site.gd／site_housing.gd）：crowd_inputs 8 秒＝住宅出席 5.8（attendance_input 每天約 21 萬人次，6.3 萬人在家走完整 _attends 33 µs；_person 17 µs）、住宅恢復倍率 2.0、船舷配對 0.4。attendance_input 每窗口算兩次（恢復輸入預檢一次、步進一次）。可做：在 _person 之前先用 _index_by_id 判斷不在場、_attends 內 formation_state 每次呼叫建字典可在同一輪快取；各約 1–3%，沒動。
+- 群眾輸入剖析（隊長 2、一天，--patch 計時版 crowd_site.gd／site_housing.gd）：crowd_inputs 8 秒＝住宅出席 5.8（attendance_input 每天約 21 萬人次，6.3 萬人在家走完整 _attends 33 µs；_person 17 µs）、住宅恢復倍率 2.0、船舷配對 0.4。attendance_input 每窗口算兩次（恢復輸入預檢一次、步進一次）。可做：在 _person 之前先用 _index_by_id 判斷不在場、_attends 內 formation_state 每次呼叫建字典可在同一輪快取。19:40 試做兩項並量一天：crowd_inputs 8.33 → 8.11 秒（雜訊內），已撤回；成本在 _attends 其餘的逐人檢查（就緒、監禁、工作、車船），不是查人或隊形。
 
 ## 2026-12-05 17:00（台北）FULL_1205C 834／834；bound 沿用提交 7c1e5110
 - FULL_1205C（834）13:50–16:59 **834／834 平行全過**（含 bound 沿用、近戰音效測試）。提交 7c1e5110（本機未推送）。下一輪全套換標籤後沿用 FULL_1205C（hy1205cg／hy1205cn／cc198_hy_1205c＋ca01_hy_1205c、cvf1205c_*、fcc1205c_* 已用過）。
