@@ -963,10 +963,16 @@ func reset_window_positions() -> void:
 		index += 1
 	if is_instance_valid(lab.site_test_window): lab.site_test_window.reset_position()
 
+## Embedded tool windows draw their title bar above `position`; keep the whole frame below the top banner (12/06: the
+## 功能 window's title bar covered the banner's right end, FPS included).
+func _tool_window_top(window: Window) -> int:
+	return ceili(top_banner.position.y + top_banner.size.y) + window.get_theme_constant("title_height")
+
 func _clamp_tool_window(window: Window) -> void:
 	var screen := Vector2i(lab.get_viewport_rect().size)
-	window.size = Vector2i(mini(window.size.x, maxi(250, screen.x - 16)), mini(window.size.y, maxi(220, screen.y - 120)))
-	window.position = Vector2i(clampi(window.position.x, 0, maxi(0, screen.x - window.size.x)), clampi(window.position.y, 104, maxi(104, screen.y - window.size.y)))
+	var top := _tool_window_top(window)
+	window.size = Vector2i(mini(window.size.x, maxi(250, screen.x - 16)), mini(window.size.y, maxi(220, screen.y - top - 16)))
+	window.position = Vector2i(clampi(window.position.x, 0, maxi(0, screen.x - window.size.x)), clampi(window.position.y, top, maxi(top, screen.y - window.size.y)))
 
 func camera_usable_rect() -> Rect2:
 	var screen := lab.get_viewport_rect().size

@@ -99,8 +99,12 @@ func _capture(name: String) -> bool:
 	var text_height := font.get_multiline_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).y
 	var banner: PanelContainer = lab.site_controller.top_banner
 	if not _check(text_height <= label.size.y + 0.5 and banner.get_global_rect().encloses(label.get_global_rect()), "Player banner text height must fit its original panel"): return false
-	if not _check(banner.get_global_rect().end.x <= lab.site_controller.panel.get_global_rect().position.x - 15.0,
-		"Player banner must not overlap the right-hand panel"): return false
+	# The right-hand panel became floating tool windows (功能 and the formal windows); none may cover the banner, title bar included.
+	var banner_bottom := banner.get_global_rect().end.y
+	var tool_windows: Array = [lab.site_controller.launcher_window] + lab.site_controller.formal_windows.values()
+	for tool_window: Window in tool_windows:
+		var title_top := float(tool_window.position.y) - float(tool_window.get_theme_constant("title_height"))
+		if not _check(not tool_window.visible or title_top >= banner_bottom, "Player banner must not be covered by tool window %s (title top %.1f, banner bottom %.1f)" % [tool_window.name, title_top, banner_bottom]): return false
 	if not _check(not label.get_global_rect().intersects(lab.site_controller.clock_label.get_global_rect()), "Player status must not cover the original clock"): return false
 	var image := root.get_texture().get_image()
 	if not _check(image.save_png(run_dir + "/" + name + ".png") == OK, "Could not save original main-scene capture"): return false
