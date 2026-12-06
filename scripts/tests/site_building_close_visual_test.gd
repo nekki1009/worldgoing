@@ -203,6 +203,10 @@ func _summary_windows() -> void:
 	assert(attached.ok, "Original slot attach failed: " + str(attached))
 	var saved_site: Dictionary = slot.save_site(data)
 	assert(saved_site.ok, "Original slot save/readback failed: " + str(saved_site))
+	# P5C-S4 (is_visited): a Site only one generation wrote is configured, not visited. This fixture
+	# has no birth manifest, so commit again, as an entered Site does, before the summary reads it.
+	saved_site = slot.save_site(data)
+	assert(saved_site.ok, "Second slot commit failed: " + str(saved_site))
 	# Saving validates the original fixed source through make_terrain_data.
 	# Begin pure-read checks after that preparation, before any summary read.
 	var original_created: TerrainData = geography.last_created

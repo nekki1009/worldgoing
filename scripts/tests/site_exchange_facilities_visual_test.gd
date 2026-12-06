@@ -25,7 +25,8 @@ func _run() -> void:
 	scene.add_child(view)
 	view.display(data)
 	assert(renderer.layers.size() == 4 and view.rows.size() == data.size.y)
-	assert(view.get_child_count() == data.size.y, "Features stay in row batches, not per-cell scene nodes")
+	# Rows plus the one shared BuildingGround run (building_v2 art, made in _ready); never per-cell feature nodes.
+	assert(view.get_child_count() == data.size.y + (1 if is_instance_valid(view._building_ground) else 0), "Features stay in row batches, not per-cell scene nodes")
 	var camera := Camera2D.new()
 	scene.add_child(camera)
 	camera.position = Vector2(24.5, 22.5) * TerrainRenderer.CELL_PIXELS

@@ -365,8 +365,11 @@ func _completion_fixture() -> TerrainData:
 	data.ramp_edges.resize(16); data.flags.resize(16); data.flags.fill(Terrain.Flag.WALKABLE)
 	data.water_kind.resize(16); data.water_kind[0] = 1
 	data.water_body.resize(16); data.water_body.fill(-1); data.water_body[0] = 0
-	for entry: Array in [["tree", Env.Kind.TIMBER, 4, [4]], ["animal", Env.Kind.WILDLIFE, 5, [5, 9, 13]], ["rock", Env.Kind.STONE, 6, [6]], ["fish", Env.Kind.FISH, 0, [0, 4, 8]]]:
-		data.resource_base[str(entry[0])] = {"kind": int(entry[1]), "cell": int(entry[2]), "cells": entry[3], "capacity": 8, "blocks": false, "variant": 0}
+	# Source rows use the original "<kind>:<cell>" identity and the full validated shape (water, blocks, recover).
+	for entry: Array in [[Env.Kind.TIMBER, 4, [4]], [Env.Kind.WILDLIFE, 5, [5, 9, 13]], [Env.Kind.STONE, 6, [6]], [Env.Kind.FISH, 0, [0, 4, 8]]]:
+		var kind := int(entry[0])
+		data.resource_base["%d:%d" % [kind, int(entry[1])]] = {"kind": kind, "cell": int(entry[1]), "cells": entry[2], "capacity": 8,
+			"blocks": kind in [Env.Kind.TIMBER, Env.Kind.STONE], "variant": 0, "water": int(data.water_body[int(entry[1])]), "recover": int(Env.RECOVERY[kind])}
 	return data
 
 func _environment_projection(data: TerrainData) -> Array:

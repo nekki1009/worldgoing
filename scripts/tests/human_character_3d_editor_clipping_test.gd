@@ -146,7 +146,12 @@ func _capture_configuration(
 	for part_id in enabled_parts:
 		var option := editor.part_options[part_id] as OptionButton
 		assert(option != null and option.item_count >= 2, "%s has no real option" % part_id)
-		var selected_id := StringName(str(option.get_item_metadata(0)))
+		# Options are grouped by material behind separator rows (disabled, no metadata); take the first real one.
+		var selected_id := &"none"
+		for index: int in range(option.item_count):
+			if option.is_item_separator(index) or option.is_item_disabled(index): continue
+			selected_id = StringName(str(option.get_item_metadata(index)))
+			break
 		assert(selected_id != &"none", "%s first option is unexpectedly None" % part_id)
 		assert(editor.select_part_by_id(part_id, selected_id), "%s selection failed" % part_id)
 	assert(editor.select_animation_by_id(animation_id), "%s animation selection failed" % animation_id)

@@ -20,7 +20,8 @@ func _process(_delta: float) -> bool:
 
 func _capture(lab: TerrainLab, label: String, focus: Vector2, zoom: float) -> void:
 	lab.camera.zoom = Vector2.ONE * zoom
-	lab.camera.position = focus + Vector2(lab.site_controller.PANEL_SPACE * 0.5 / zoom, 0)
+	# The fixed right-hand panel (PANEL_SPACE) became floating tool windows; frame the focus in the shared usable map area.
+	lab.camera.position = focus + (lab.get_viewport_rect().size * 0.5 - lab.site_controller.camera_usable_rect().get_center()) / zoom
 	lab.camera.force_update_scroll()
 	await process_frame
 	await RenderingServer.frame_post_draw
