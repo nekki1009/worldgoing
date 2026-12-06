@@ -1,7 +1,15 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-06 19:45（台北）
+更新：2026-12-06 20:25（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-06 20:25（台北）兩項效能修正：大建築施工每幀少 1 ms、正式攻城 GPU 效能關卡通過
+- `site_military_building_visual` 平行超時：生態檢查在每個施工片段掃整個占地（50×50 兵營每片段 1.39 ms，實際遊玩每幀都付）。ca432826 改成答案相同的快速掃描，片段 1.49→0.47 ms，測試單跑 88→62 秒；VERIFY1206AX 8 項全過。
+- `site_siege_formal_gpu_performance`：弩箭／衝車每次掃描都取樣全場約 100 人的姿勢。3590e0dd 先用既有 256 像素身體範圍粗篩，p50 39→27 ms、p95 74→44 ms，單跑通過；VERIFY1206AY 攻城 41 項全過。餘裕約 6 ms，FULL 裡靠單獨重跑判定。
+- 下一輪 FULL 要加：`site_loot_lifecycle`（群眾、`--grid`）、`site_building_economy_ui`、`site_building_occlusion_recheck`、`site_siege_formal_gpu_performance`；id 和群眾輸出標籤要換新。
+- 還開著：`site_siege_direction_calibration_visual`（攻城梯朝下圖著地點寬 3 像素，美術校正）。
+- 下一步：剖析剩下的攻城每幀成本（原生開步準備約 10 ms／幀，100 人）。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a、a5c21d62、f37ff1f7、8b3331a7、330a7407、ca432826、3590e0dd 與本段。推送要 Nekki 本人說。
 
 ## 2026-12-06 19:45（台北）FULL_1206E 1081 項全過；Nekki 19:06「都照建議」，§4 三件都套用
 - FULL1206EV（visual 116 項，螢幕 60 fps）19:01–19:31：115 平行過，`site_military_building_visual` 平行時超過自己的時限、單跑過。連同 headless 965，**FULL_1206E 1081 項全過**。
