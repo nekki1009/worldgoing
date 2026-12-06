@@ -7,7 +7,22 @@ const ResidentMood = preload("res://scripts/terrain_lab/site_resident_mood.gd") 
 const Housing = preload("res://scripts/terrain_lab/site_housing.gd")
 const ResidentWork = preload("res://scripts/terrain_lab/site_resident_work.gd")
 const PersonSkills = preload("res://scripts/terrain_lab/person_skills.gd") # 技能 K1a: work trains the task's line.
-const RETRY_SECONDS := 30.0
+## A worker who found no work (or whose route was blocked) tries again at the next whole game minute (2026-12-07; was
+## 30 game s after the failure). A retry endpoint must be a Region step edge, and 30 s after a failure almost never was
+## one: it cut ~1,750 steps a game day (the captain town at x16, ~25 ms a step). The minute edge is already a step edge,
+## so the retry shares it; a first wait is still 30 s on average, a repeated failure retries once a minute. The wait
+## ends RETRY_EDGE_LATE after the edge: the Site minute phase drifts ~1e-10 s from the step sums, and a retry a hair
+## before the edge would leave a near-zero step up to the edge; 5e-9 is inside PersonFatigue.WORK_PLAN_EPS, so the
+## retry is due at the edge. Under 1 s to the edge it waits for the following minute.
+const RETRY_EDGE_LATE := 0.000000005
+
+static func retry_wait_for_phase(phase: float) -> float:
+	var left := (1.0 - phase) * 60.0
+	if left < 1.0: left += 60.0
+	return left + RETRY_EDGE_LATE
+
+func _retry_wait() -> float:
+	return retry_wait_for_phase(float(lab.terrain.site.get("phase", 0.0)))
 const WORK_PROVIDER := "work_team"
 var lab: Variant
 var unavailable := Callable() # Other original action/training owners, pure query.
@@ -433,7 +448,7 @@ func _advance_selected(seconds: float, prepare_only: bool = false) -> Dictionary
 				selected = SiteRuntime.choose_task(lab.terrain, person.cell, searched, task, row.cargo, excluded, int(team.faction_id))
 			SiteRuntime.assign_task(lab.terrain, selected, task)
 			if not bool(selected.ok):
-				_retry_left[identity] = RETRY_SECONDS
+				_retry_left[identity] = _retry_wait()
 				continue
 		var claim := SiteRuntime.work_claim_key(task)
 		if claims.has(claim) and int(claims[claim]) != identity:
@@ -455,7 +470,7 @@ func _advance_selected(seconds: float, prepare_only: bool = false) -> Dictionary
 			var next := _next_step(identity, person.cell, destination, _search_occupied(team, index, threats))
 			if next == TerrainArmy.INVALID_CELL or not _work_step(person, next):
 				_routes.erase(identity)
-				_retry_left[identity] = RETRY_SECONDS
+				_retry_left[identity] = _retry_wait()
 				task["status"] = "路程或原步进预约受阻，等待"
 			continue
 		_routes.erase(identity)
