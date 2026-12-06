@@ -1,7 +1,18 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-06 09:50（台北）
+更新：2026-12-06 11:05（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-06 11:05（台北）螢幕開著補跑 visual：FULL visual 96／96，修好 8 項，退役 GD 4 支；FULL_1206D 1070 項跑中
+- 報告：reports/old-test-sweep-20261206c.md §6。
+- VISUAL1206A（09:55–10:33，螢幕開著 60 fps）：FULL 的 visual 96 項全過；19 項補跑 7 項直接過。單獨重跑階段我停掉了，因為失敗都已知原因，改成直接修測試再重驗（VERIFY1206AE～AH）。
+- 產品修正 3281b8a7：工具視窗含標題列一律在頂部橫幅下方（`_tool_window_top`）。原本「功能」視窗的標題列蓋住橫幅右端，FPS 也被蓋到。用到工具視窗的 FULL visual 12 項重跑（VERIFY1206AI）全過。
+- 測試修正 197b67a6：`crowd_c2_ui`（要 `--site-test-ui`、開部署頁，5,000 人過）、`site_wildlife_capture_ui`（8 個模式；牧場最小 3×3、育馬場 4×4）、`site_natural_resource_art` 兩組（存檔前做生態對齊；展示層多了建築節點）、`site_ui_window_contract` 兩組（R1b 代理隊長要是在任軍官）、`site_housing_crowd`（要 `--grid`；11/26 起原生端存走路中的人）、`site_mount_fatigue_visual`（要 `--grid`）。
+- 依 11/14 A 退役：`site_tactical_ai_formal_visual` 和 2 支診斷、`site_three_armies_visual`、`site_support_main`、`site_mixed_equipment_live`。
+- 還開著：`site_siege_formal_gpu_performance` 時鐘守恆修好了，但畫面時間沒達標（p50 39 ms、p95 74 ms，標準 33／50），不放寬、不入 FULL。F04 工藝門檻時好時壞，同上一段。
+- 下一輪全套：FULL_1206D.json（1070＝1206C 換 id 1206d／f6d＋本輪 15 項 f6d101–）。headless 部分 FULL_1206D_H（964 項）10:58 起 3 路平行（標籤 FULL1206DH）；visual 部分 106 項今天都已在螢幕開著時跑過。
+- 等 Nekki：§4 兩組（4.1 建議刪 13 支；4.2 工具 14 支加註）。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6 與本段。推送要 Nekki 本人說。
 
 ## 2026-12-06 09:50（台北）舊測試第三輪：2 個存檔被拒的產品修正，退役 22 支，FULL_1206C 1055 項
 - 報告：reports/old-test-sweep-20261206c.md（§4 有兩組要 Nekki 決定）。
