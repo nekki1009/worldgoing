@@ -10,6 +10,7 @@ const Fatigue = preload("res://scripts/terrain_lab/person_fatigue.gd")
 const Stocks = preload("res://scripts/terrain_lab/site_stockpiles.gd")
 const Family = preload("res://scripts/terrain_lab/site_family_continuity.gd")
 const Catalog = preload("res://scripts/terrain_lab/site_technology_catalog.gd")
+const K1bSkills = preload("res://scripts/terrain_lab/person_skills.gd")
 
 class CandidatePolicySlot extends RegionSaveSlot:
 	var candidate_categories: Array = []
@@ -421,6 +422,17 @@ func _team_units(team: Variant) -> Array:
 
 func _cell_of(f: Dictionary, identity: int) -> Vector2i:
 	return f.lab._original_person_target(identity).get("cell", Vector2i(-1, -1))
+
+## 技能 K1b: a worker above 50 on the task's line advances production faster (work factor 0.5 + level/100), while the
+## batch ledger keeps the real, unscaled seconds. A batch the named workers finished needs at least the cycle divided by
+## the fastest of their factors (2026-12-06: a replacement at craft 50.001 finished steel_tools at 719.9994 s).
+func _k1b_work_floor(f: Dictionary, key: String, cycle_seconds: float, identities: Array) -> float:
+	var line := K1bSkills.line_for_task(f.data.site, {"action": "operate", "target": "feature:" + key})
+	var fastest := 1.0
+	for identity: Variant in identities:
+		var person: Dictionary = f.lab.site_controller.person_actions._person(int(identity), false)
+		fastest = maxf(fastest, K1bSkills.work_factor(person.get("body"), line))
+	return cycle_seconds / fastest
 
 func _task_of(f: Dictionary, identity: int) -> Dictionary:
 	var index: int = f.team.index_for_identity(identity)
