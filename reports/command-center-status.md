@@ -1,7 +1,13 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-07 03:50（台北）
+更新：2026-12-07 07:15（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-07 07:15（台北）FULL_1207B_H 967 項全過（4 項測試假設修正後單跑過）；visual 跑中；下一輪剖析
+- FULL_1207B_H（headless 967 項）03:45–06:52：963 平行過；4 項沒過，全是測試寫死「一次 `_process`／`_advance_action_time` 付清整段輸入」。M2 之後和平時被分鐘（或移動結束）切短的整步收掉，沒付的尾巴（不到 1/30 秒）留到下一次輸入，產品行為不變。9bc35f53 改成照實際付掉的時間比對（輸入＋前欠帳−後欠帳），並檢查剩下不到一個整步：`crowd_c2_hunger_scene`、`site_battle_window`、`site_controlled_person_actions`、`site_sleep`；重試段 4／4 單跑過，fail=0。
+- 螢幕 60 fps（DISPLAY1207B），visual FULL_1207B_V（FULL_1206F_V 換標籤 1207b／f7b，119 項，單工）06:55 起跑。
+- PROBE1207LRO（captain 1 遊戲日）：73 s／日。剩下的大項：工作收集 16.1 s（工作選擇 6.6、跑者／恢復輸入 4.5、補給重試 2.4）、返家逐格尋路 5.6 s（每走一格重搜一次全路徑）、身體前綴再檢查 7.0 s、記錄 6.6 s。PROBE1207LRR 拆解跑者／恢復與工作選擇中。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a、a5c21d62、f37ff1f7、8b3331a7、330a7407、ca432826、3590e0dd、4717b6a3、fa31c4fb、4af3fb3f、4a3cb3ce、4ef7ec4f、041140f0、0b8cc568、fde08993、9bc35f53 與本段。推送要 Nekki 本人說。
 
 ## 2026-12-07 03:50（台北）R 修正：重試剛好等到整分鐘、不當切步端點（0b8cc568）；FULL_1207B_H 跑中
 - FULL_1207A_H 第 26 項抓到 R 第一版的真問題：重試落在分鐘後 5e-9 秒又是切步端點，步停在分鐘剛過一點，分鐘時鐘捨掉尾數；被釋放的村子重綁補算時拒絕自己的紀錄（region_idle_release_test，REGION_OWNER_UNCLIPPED_ENDPOINT）。FULL_1207A_H 已停。
