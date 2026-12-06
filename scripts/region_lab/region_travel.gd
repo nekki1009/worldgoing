@@ -176,8 +176,12 @@ static func _remap_holder(holder: String, maps: Dictionary) -> String:
 	return kind + ":" + str(_mapped(holder.substr(split + 1), type, maps))
 
 ## Remap only current semantic references. Receipts/episodes keep stable history.
+## A siege engine's technology_capture is provenance too: its vehicle names the original Site and vehicle, and
+## SiteRuntime.technology_capture_valid requires that pair to equal the capture_id tuple. Remapping the inner vehicle_id
+## after a crossing that renumbers the vehicle made every later save of the destination Site refuse (CORRUPT_SAVE
+## 攻城繳獲來源). Found 2026-12-06 by site_t6_capture_provenance_test.
 static func _remap_current(value: Variant, maps: Dictionary, field: String = "") -> Variant:
-	if field in ["receipts", "inventory_receipts", "history", "episodes", "completed_events", "paid_receipts", "hit_receipts", "travel_identity", "source_token", "family", "family_refs", "organization_refs", "original_owner", "technology_construction"]:
+	if field in ["receipts", "inventory_receipts", "history", "episodes", "completed_events", "paid_receipts", "hit_receipts", "travel_identity", "source_token", "family", "family_refs", "organization_refs", "original_owner", "technology_construction", "technology_capture"]:
 		return value
 	if value is Dictionary:
 		var result := {}

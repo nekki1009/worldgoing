@@ -1552,11 +1552,27 @@ static func cancel_siege_job(data: TerrainData, identity: String, team_id: int, 
 	if not _depot_can_receive(data, refund): return fail("STORAGE_FULL")
 	add_items(data.site.inventory, refund)
 	data.site.depot_items.version = int(data.site.depot_items.version) + 1
-	if field == "build": data.site.vehicles.erase(identity)
+	if field == "build":
+		data.site.vehicles.erase(identity)
+		release_finance_vehicle(data.site, identity)
 	else: vehicle["repair"] = {}
 	_refresh_siege_work_refs(data)
 	data.environment_revision += 1
 	return ok("已取消；受損器具不退建材", {"vehicle": identity, "refund": refund})
+
+## A vehicle that leaves this Site's vehicles also leaves any finance record that names it as a holder (pay source, tax
+## source, treasury); the organization rebinds on a later day. Without this SiteFinance.validate refused every later save
+## (CORRUPT_SAVE 財政來源車輛不存在). Found 2026-12-06: an NPC team's daily finance AI binds its first own vehicle, a siege
+## ram, as pay source; clearing the ram's wreck left the record (site_siege_last_wreck_event_guard_test gd_flight).
+## RegionTravel applies the same rule to vehicles that travel away.
+static func release_finance_vehicle(site: Dictionary, vehicle_id: String) -> void:
+	var site_id := str(site.get("id", ""))
+	for record: Variant in site.get("finance", {}).values():
+		if not record is Dictionary: continue
+		for field: String in ["pay_source", "tax_source", "treasury"]:
+			var source: Variant = record.get(field)
+			if source is Dictionary and str(source.get("kind", "")) == "vehicle" and str(source.get("site_id", "")) == site_id \
+				and str(source.get("vehicle_id", "")) == vehicle_id: record[field] = {}
 
 static func remove_siege_vehicle(data: TerrainData, identity: String, team_id: int, occupied: Callable = Callable(), preview: bool = false) -> Dictionary:
 	var vehicle: Dictionary = data.site.get("vehicles", {}).get(identity, {})
@@ -1569,6 +1585,7 @@ static func remove_siege_vehicle(data: TerrainData, identity: String, team_id: i
 		if occupied.is_valid() and bool(occupied.call(cell)): return fail("OCCUPIED")
 	if preview: return ok("原器具可依法清除")
 	data.site.vehicles.erase(identity)
+	release_finance_vehicle(data.site, identity)
 	if str(vehicle.kind) == "siege_tower": Env.rebuild_indexes(data)
 	_refresh_siege_work_refs(data)
 	data.environment_revision += 1
@@ -1590,6 +1607,7 @@ static func clear_siege_wreck(data: TerrainData, identity: String, worker_cell: 
 			and data.effective_height(cell) == data.effective_height(worker_cell) and data.can_step(worker_cell, cell): contact = true
 	if not contact: return fail("UNREACHABLE", "原本人須到殘骸外緣合法相鄰格")
 	data.site.vehicles.erase(identity)
+	release_finance_vehicle(data.site, identity)
 	if str(vehicle.kind) == "siege_tower": Env.rebuild_indexes(data)
 	_refresh_siege_work_refs(data)
 	data.environment_revision += 1
