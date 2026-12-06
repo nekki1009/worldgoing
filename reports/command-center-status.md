@@ -1,7 +1,13 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-07 02:55（台北）
+更新：2026-12-07 03:50（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-07 03:50（台北）R 修正：重試剛好等到整分鐘、不當切步端點（0b8cc568）；FULL_1207B_H 跑中
+- FULL_1207A_H 第 26 項抓到 R 第一版的真問題：重試落在分鐘後 5e-9 秒又是切步端點，步停在分鐘剛過一點，分鐘時鐘捨掉尾數；被釋放的村子重綁補算時拒絕自己的紀錄（region_idle_release_test，REGION_OWNER_UNCLIPPED_ENDPOINT）。FULL_1207A_H 已停。
+- 0b8cc568：重試剛好等到整分鐘，`next_work_event_seconds`／`prepared_retry_endpoint` 跳過分鐘重試。RCLK1207C（時鐘＋工作家族＋閒置釋放）30／30。A/B 探針 PROBE1207LRQ：兩版重試次數相同，74 s／遊戲日，時鐘落差 0。
+- FULL_1207B_H（FULL_1206F_H 換標籤 1207b／f7b）03:45 起跑。
+- 本機未推送：上一段的清單，加 041140f0、0b8cc568 與本段。推送要 Nekki 本人說。
 
 ## 2026-12-07 02:55（台北）區域每遊戲日成本減半：148→72 秒（M2＋R，本機，FULL_1207A_H 跑中）
 - 長跑探針（現成人物 captain、16 倍速、1 遊戲日）：每個區域步固定約 25 ms，不管多寬；成本就是步數。理想 2,700 步，實際 5,880 步：1/30 秒的整步被分鐘邊界（1,440 次）和工作重試（30 秒後，1,800 次）切開後，尾巴再跑一步。
