@@ -4144,6 +4144,12 @@ func _siege_person_sweep_candidate(person: Dictionary, sweep_bounds: Rect2) -> b
 		# Original Actors keep their live/foot route. Do not pre-sample a mounted
 		# Actor just to discover that its bound must fall back.
 		if native_owner.crowd_site == null or native_owner.crowd_site._actors.has(int(person.id)): return true
+		# Every body lies within the established 256-pixel broad phase around its contact origin (ground + surface offset,
+		# the same point _siege_contact_inputs returns; SourceBounds.FALLBACK). Outside it no pose can touch the sweep, so
+		# reject before sampling the pose: ~100 people per sweep cost ~40 ms on each frame a bolt flew (2026-12-06).
+		if unit >= 0:
+			var ground: Vector2 = person.ground
+			if not sweep_bounds.grow(FIRE_DEFERRED_BODY_REACH + 1.0).has_point(ground + terrain.surface_visual_offset_at(ground)): return false
 		inputs = native_owner._siege_contact_inputs(unit)
 		if inputs.has("actor"): return true
 		source = inputs.get("source")
