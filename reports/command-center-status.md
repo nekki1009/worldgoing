@@ -1,7 +1,24 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-06 11:05（台北）
+更新：2026-12-06 15:10（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-06 15:10（台北）剩下的 visual：再修好 7 支、退役 3 支，3 支改建議退役，3 支待查或待決定
+- 報告 §6.5。螢幕開著（60 fps）重驗 VERIFY1206AJ～AS。
+- 通過並提交：83608af4（6 支）＋本段（`site_resource_visual`：沒有預設 NPC、鏡頭改用可用範圍、房屋 3×3／農田 2×2 地基）。換參數就過：`site_prison_ui --grid`、`mingguang_low_pose male baseline`；`site_military_building_visual` 螢幕開著就過。
+- 依規則退役：`site_ranged_realtime`（11/14 A，GD 200 射手 7.9 fps）、`site_combat_weapon_matrix`＋`weapon_refresh_gameplay`（10/28 舊輪廓碰撞不維護）。
+- 改建議退役（§4.1 加 3 支，共 16）：`site_terrain_brush_batch_visual`、`site_terrain_cliff_batch_visual`、`site_resource_retained_rows`，都是拿 9 月舊版程式快照比畫面。
+- 待查：`site_loot_lifecycle` 計時改遊戲秒後過了原斷言，但「戰鬥中把被擊倒的人叫醒再一次推 1.6 動作秒」卡到逾時（群眾、網格都會），追蹤器看是整套步進一直重跑；M2 A 後正式遊戲不會戰鬥中醒來，先記著。`site_siege_direction_calibration_visual`：攻城梯朝下圖著地點寬 3 像素（校正本來就是 GPU 待驗）。
+- 等 Nekki：§4.1（刪 16 支）、§4.2（工具 14 支加註）、§4.3（房屋受損畫法，建議 A，改法已備好未套用）。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4 與本段。推送要 Nekki 本人說。
+
+## 2026-12-06 14:25（台北）FULL_1206D 1070 項全綠；剩下的 visual 失敗先改 7 支，VERIFY1206AJ 跑中
+- FULL1206DH（headless 964 項，3 路平行）10:58–14:15 **964／964 全過**。visual 106 項今天早上螢幕開著時已全過（VISUAL1206A＋VERIFY1206AG～AI）。
+- 等待期間讀完 §5.2 剩下的 visual 失敗，改了 7 支測試（報告 §6.4）：建物摘要夾具要存第二次才算「去過」（P5C-S4）、新局沒有預設 GD NPC、人物編輯器選單有材質分組標題、資源來源 key 改「種類:格子」、方向鍵是按住取樣、`PANEL_SPACE` 改浮動視窗、資源展示層多建築地面。
+- 新的決定事項：報告 §4.3 房屋一受損就改畫成色塊（10/09 多部件火攻布局起）。建議 A：部件都在時畫原圖變暗，牆倒照舊切成地面瓦礫，只有屋頂燒掉時才分部件畫。改法已寫好在指揮中心暫存區（apply_fire_option_a.py），沒套用。
+- 14:17 螢幕開著（display_fps_probe 60 fps），VERIFY1206AJ（21 項 visual）跑中，keep_display_on 撐到批次結束。
+- 等 Nekki：§4.1、§4.2、§4.3（見上一段）。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5 與本段。推送要 Nekki 本人說。
 
 ## 2026-12-06 11:05（台北）螢幕開著補跑 visual：FULL visual 96／96，修好 8 項，退役 GD 4 支；FULL_1206D 1070 項跑中
 - 報告：reports/old-test-sweep-20261206c.md §6。

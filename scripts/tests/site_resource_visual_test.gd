@@ -21,6 +21,11 @@ func _capture(label: String) -> void:
 	var picture := root.get_texture().get_image()
 	assert(picture.save_png(OUTPUT + label + ".png") == OK)
 
+# The fixed right-hand panel (PANEL_SPACE) became floating tool windows; frame a focus in the shared
+# usable map area at the given zoom instead.
+func _panel_shift(lab: TerrainLab, zoom: float) -> Vector2:
+	return (lab.get_viewport_rect().size * 0.5 - lab.site_controller.camera_usable_rect().get_center()) / zoom
+
 func _run() -> void:
 	if DisplayServer.get_name() == "headless":
 		push_error("GPU display required")
@@ -34,7 +39,8 @@ func _run() -> void:
 	root.add_child(lab)
 	current_scene = lab
 	lab.set_process(false)
-	lab.npc.set_process(false)
+	# A fresh Site has no starter GD NPC any more (neutral 1-person player team); its checks apply only when one exists.
+	if is_instance_valid(lab.npc): lab.npc.set_process(false)
 	var controller: Node = lab.site_controller
 	if "--top-banner" in OS.get_cmdline_user_args():
 		var top_banner := controller.top_banner as PanelContainer
@@ -72,7 +78,7 @@ func _run() -> void:
 		controller.message.text = "狀態與格子資訊保持獨立"
 		controller.select_cell(lab.terrain.spawn_cell + Vector2i.RIGHT)
 		assert(controller.details.text != old_details and controller.message.text == "狀態與格子資訊保持獨立")
-		assert(lab.npc.editor == null and lab.npc.player_sprite == null)
+		assert(not is_instance_valid(lab.npc) or (lab.npc.editor == null and lab.npc.player_sprite == null))
 		var screen := lab.get_viewport_rect().size
 		assert(is_equal_approx(status_panel.position.y + status_panel.size.y * controller.PANEL_SCALE, screen.y - 16.0))
 		await _capture("status_panel")
@@ -155,7 +161,7 @@ func _run() -> void:
 		counts[kind] = true
 		controller.select_cell(lab.terrain.cell_from_index(int(lab.terrain.resource_base[key].cell)))
 		lab.camera.zoom = Vector2.ONE * 1.5
-		lab.camera.position = (Vector2(controller.selected) + Vector2.ONE * 0.5) * 64 + Vector2(controller.PANEL_SPACE * 0.5 / 1.5, 0)
+		lab.camera.position = (Vector2(controller.selected) + Vector2.ONE * 0.5) * 64 + _panel_shift(lab, 1.5) + Vector2(0, 0)
 		lab.camera.force_update_scroll()
 		controller.view.animate(1.0)
 		await _capture("animal_%d_a" % kind)
@@ -163,6 +169,7 @@ func _run() -> void:
 		await _capture("animal_%d_b" % kind)
 	# Complete real commands on a suitable generated plot for feature art.
 	var placed := 0
+	var refusals := {}
 	var plots: Array[int] = []
 	for i: int in range(lab.terrain.surface_types.size()):
 		plots.append(i)
@@ -172,8 +179,19 @@ func _run() -> void:
 			break
 		var kind: String = ["house", "well", "farm"][placed]
 		var plot: Array[int] = [i]
+		# A plot covers the building's own footprint: fixed size (house 3x3) or the rect minimum (farm 2x2).
+		var size: Vector2i = Runtime.FEATURES[kind].get("min_size", Runtime.FEATURES[kind].get("size", Vector2i.ONE))
+		if size != Vector2i.ONE:
+			var origin: Vector2i = lab.terrain.cell_from_index(i)
+			plot.clear()
+			for y: int in range(size.y):
+				for x: int in range(size.x):
+					if lab.terrain.contains(origin + Vector2i(x, y)): plot.append(lab.terrain.index(origin + Vector2i(x, y)))
+			if plot.size() != size.x * size.y: continue
 		var preview := Runtime.preview_build(lab.terrain, kind, plot, controller.reserves_cell)
 		if not preview.ok or not preview.clearing.is_empty():
+			refusals[kind] = refusals.get(kind, {})
+			refusals[kind][str(preview.get("code", "CLEARING"))] = int(refusals[kind].get(str(preview.get("code", "CLEARING")), 0)) + 1
 			continue
 		var result := Runtime.request_build(lab.terrain, kind, plot, controller.reserves_cell)
 		assert(result.ok)
@@ -186,11 +204,11 @@ func _run() -> void:
 		controller.view.refresh()
 		controller.select_cell(lab.terrain.cell_from_index(i))
 		lab.camera.zoom = Vector2.ONE * 2
-		lab.camera.position = (Vector2(controller.selected) + Vector2.ONE * 0.5) * 64 + Vector2(controller.PANEL_SPACE * 0.5 / 2.0, 0)
+		lab.camera.position = (Vector2(controller.selected) + Vector2.ONE * 0.5) * 64 + _panel_shift(lab, 2.0) + Vector2(0, 0)
 		lab.camera.force_update_scroll()
 		await _capture("feature_" + kind)
 		placed += 1
-	assert(placed == 3)
+	assert(placed == 3, "Feature art plots refused: " + str({"placed": placed, "refusals": refusals, "inventory": lab.terrain.site.inventory}))
 	controller.modes.select(5)
 	controller.buildings.select(0)
 	for i: int in plots:
@@ -243,7 +261,7 @@ func _water_views(lab: TerrainLab) -> void:
 			captured[kind] = true
 			controller.select_cell(data.cell_from_index(int(data.resource_base[key].cell)))
 			lab.camera.zoom = Vector2.ONE * 1.5
-			lab.camera.position = (Vector2(controller.selected) + Vector2.ONE * 0.5) * 64 + Vector2(controller.PANEL_SPACE * 0.5 / 1.5, 0)
+			lab.camera.position = (Vector2(controller.selected) + Vector2.ONE * 0.5) * 64 + _panel_shift(lab, 1.5) + Vector2(0, 0)
 			lab.camera.force_update_scroll()
 			controller.view.animate(1.0)
 			await _capture("water_resource_%d_a" % kind)
@@ -275,7 +293,7 @@ func _water_views(lab: TerrainLab) -> void:
 		controller.select_cell(fresh.cell_from_index(i))
 		controller.view.refresh()
 		lab.camera.zoom = Vector2.ONE
-		lab.camera.position = (Vector2(controller.selected) + Vector2.ONE * 0.5) * 64 + Vector2(controller.PANEL_SPACE * 0.5, 200)
+		lab.camera.position = (Vector2(controller.selected) + Vector2.ONE * 0.5) * 64 + _panel_shift(lab, 1.0) + Vector2(0, 200)
 		lab.camera.force_update_scroll()
 		await _capture("water_intake_service")
 		break
@@ -335,14 +353,14 @@ func _prop_views(lab: TerrainLab) -> void:
 			maximum = maximum.max(data.cell_from_index(i))
 	var center := Vector2(minimum + maximum + Vector2i.ONE) * 32.0
 	lab.camera.zoom = Vector2.ONE * 1.8
-	lab.camera.position = center + Vector2(controller.PANEL_SPACE * 0.5 / 1.8, -40)
+	lab.camera.position = center + _panel_shift(lab, 1.8) + Vector2(0, -40)
 	lab.camera.force_update_scroll()
 	var house_origin := data.cell_from_index(int(built.house.cells[0]))
 	var house_front := house_origin + Vector2i(1, 3)
 	assert(lab.character.place(house_front, true))
 	await _capture("props_overview")
 	# Only new environment art changes: both actors still use their canonical 3D viewports.
-	for actor: TerrainTestCharacter in [lab.character, lab.npc]:
+	for actor: TerrainTestCharacter in ([lab.character, lab.npc] if is_instance_valid(lab.npc) else [lab.character]):
 		assert(actor.editor != null and actor.player_sprite.texture == actor.editor.preview_viewport.get_texture())
 	assert(lab.renderer.get_child_count() == 4 and controller.view.rows.size() == data.size.y)
 	assert(not lab.character.place(house_origin, true), "House artwork changed its collision footprint")
@@ -362,11 +380,11 @@ func _prop_views(lab: TerrainLab) -> void:
 	var well_cell := data.cell_from_index(int(built.well.cells[0]))
 	controller.select_cell(well_cell)
 	lab.camera.zoom = Vector2.ONE * 3
-	lab.camera.position = (Vector2(well_cell) + Vector2.ONE * 0.5) * 64 + Vector2(controller.PANEL_SPACE / 6, -32)
+	lab.camera.position = (Vector2(well_cell) + Vector2.ONE * 0.5) * 64 + _panel_shift(lab, 3.0) + Vector2(0, -32)
 	lab.camera.force_update_scroll()
 	await _capture("props_well_detail")
 	lab.camera.zoom = Vector2.ONE * 0.75
-	lab.camera.position = center + Vector2(controller.PANEL_SPACE * 0.5 / 0.75, 0)
+	lab.camera.position = center + _panel_shift(lab, 0.75) + Vector2(0, 0)
 	lab.camera.force_update_scroll()
 	await _capture("props_zoom_out")
 	var screenshot := root.get_texture().get_image()

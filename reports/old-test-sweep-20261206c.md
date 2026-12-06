@@ -11,7 +11,7 @@
 - 產品修正 2 項，兩個都是「之後每次存檔都被拒」（見 §1）：攻城器殘骸清掉後的財政紀錄；繳獲的攻城器跨 Site 後的來源紀錄。
 - 依 Nekki 11/14 A 規則退役：刪 22 支，5 支改成「只當父類別」，1 支剪掉網格段落（見 §3）。
 - 找到 visual 測試變慢的環境原因：螢幕關掉時視窗只剩約 6 fps（見 §5.1）。
-- 請 Nekki 決定 2 組，共 27 支（見 §4）。
+- 請 Nekki 決定 3 件：§4.1、§4.2 共 30 支測試，§4.3 房屋受損畫法。
 - 提交（本機未推送）：8aa086f6、8ab4f968（產品修正）、e088019e（測試修正與退役）。
 - 其餘約 40 支我接著修，不用決定（見 §5）；其中 visual 的要等螢幕開著再跑。
 - 10:00–11:00 螢幕開著補跑 visual（見 §6）：
@@ -19,6 +19,8 @@
   - 補跑候選 19 項：7 項直接通過，再修好 8 項（產品修 1 處：工具視窗標題列蓋住頂部橫幅）。
   - 另依 11/14 A 退役 GD 測試 4 支，加上 2 支診斷。
   - FULL_1206D 共 1070 項，比 1206C 多 15 項。
+- FULL_1206D 全綠：headless 964 項 10:58–14:15 全過（FULL1206DH），visual 106 項早上螢幕開著時已全過。
+- 剩下的 visual 失敗先改 7 支測試，14:17 起螢幕開著重驗（見 §6.4）。新增一個要決定的：房屋受損畫法（見 §4.3）。
 
 ## 1. 產品修正（2 項）
 
@@ -92,7 +94,7 @@
 
 ## 4. 請 Nekki 決定
 
-### 4.1 舊同伴 NPC、GD 軍隊展示和前提已不存在的測試：建議退役（13 支）
+### 4.1 舊同伴 NPC、GD 軍隊展示和前提已不存在的測試：建議退役（16 支）
 
 預設場景已經沒有同伴 NPC（`lab.npc` 只在 Site 存檔帶 npc 演員時才建立）。這幾支一開場就用 `lab.npc`、`opposing_army` 或 GD 軍隊的展示層，都是 Crowd 之前主地圖舊模型的畫面或對打檢查。
 
@@ -106,6 +108,11 @@
 - `site_vehicle_main_visual`：找空地時要避開 `lab.npc`（已不存在），再用網格試戰介面（trial_roles）擺 GD 友軍和敵軍加馬車。
 - `weapon_materials_geometry`：拿 GD 軍隊的戰鬥烘焙和舊測試角色比對武器材質幾何，父類別第二輪已改成只當父類別。
 - `site_f11_joinery_disabled`：前提是「正式驗收前生產目錄保持停用」。科技節點 11/07 已全部驗收、目錄已啟用，F11/F12 生產測試也在 11/12（B）退役，這支的前提已不存在。
+
+- 14:30 補：拿 9 月的舊版程式快照比對畫面的一次性等價測試（3 支）。當時用來證明重構前後畫面一模一樣，之後地形和資源畫法改過很多次，舊快照已經不代表「該有的畫面」：
+  - `site_terrain_brush_batch_visual`、`site_terrain_cliff_batch_visual`：把正在用的 `terrain_renderer.gd` 換成舊版原始碼再重載，Godot 直接當掉（signal 11）。
+  - `site_resource_retained_rows`：拿 9/15 的舊 `draw_row` 當參考，畫面跟現在的資源列不同。
+  - 舊快照檔 `terrain_renderer_phase24.gd.txt` 還有 `site_army_scale_realtime` 在用，留著不刪。
 
 建議：直接刪檔，跟第二輪一樣。
 
@@ -122,6 +129,14 @@
 - 缺 GLB（LFS 額度滿，檔案不在 repo）：`base_body_series_female_standard_anime_import`、`base_body_series_male_q35_box_model_import`、`base_body_series_male_q35_dressed_preview_import`、`base_body_series_male_q35_import_contract`、`base_body_series_male_q35_standard_anime_import`。
 
 建議：除 `site_army_oracle_stream` 外，每支第 2 行加「工具，不是驗收測試」，以後的清掃名單自動跳過。資產回來後再把 base_body_series 那 5 支放回來。
+
+### 4.3 房屋一受損就改畫成色塊（建議 A）
+
+- 現況（10/09 起）：房屋、工坊這類有屋頂的建築改用多部件火攻布局（牆身、屋頂分開算血）。只要任一部件掉一點血，畫面就從原本的建築圖改成每格一個純色方塊（木頭棕、石頭灰）。倉庫不管有沒有受損，一律畫方塊。
+- 兩支舊測試還在等「受損時同一張圖變暗、倒塌後變成地面瓦礫」，所以一直失敗：`site_building_economy_ui`（183 行）、`site_building_occlusion_recheck`（343 行）。
+- A（建議）：部件都還在時繼續畫原本的建築圖，依受損最重的部件變暗；牆身倒了就照原本做法，把原圖切成地面瓦礫；只有屋頂燒掉、牆還站著時才分部件畫。不用新圖，兩支測試照現有期待就能驗。
+- B：維持現在的方塊，兩支測試改成期待方塊。
+- 倉庫一律畫方塊這點，A 和 B 都先不動（`site_fire_inventory_components` 明確要求倉庫分部件畫），要改的話另外決定。
 
 ## 5. 我接著處理（不用決定）
 
@@ -212,12 +227,44 @@
 
 刪檔前都 grep 過繼承和載入，也都不在 FULL。
 
+### 6.4 headless 全套跑的時候先改、還沒驗（等螢幕開著跑 VERIFY1206AJ）
+
+§5.2 剩下的 visual 失敗大多是 06:48 前後螢幕關著時跑的，要重跑才算數。下面是讀錯誤後先改的測試端修正，產品程式沒動：
+
+- `site_building_close_visual`：P5C-S4 起「去過」的意思是進過且存過檔，只被寫過一代的 Site 算「設定好但沒去過」。夾具沒有出生紀錄，只存一次所以摘要說沒去過。改成存第二次（等同進入後再存），再讀摘要。
+- `site_resource_visual`：新局不再有預設的 GD 同伴 NPC（玩家是 1 人中立隊）。NPC 相關檢查改成有 NPC 才做。
+- `human_character_3d_editor_clipping`：裝備選單依材質分組，第 0 項是分組標題（停用、沒有 id），所以「選第一個盔甲」失敗。改成選第一個能選的項目。
+- `region_lab_async`：資源來源表現在要用「種類:格子」當 key，欄位要齊（水體、阻擋、恢復時間）。夾具還用 `tree`、`animal` 這種舊 key，被環境初始化拒收。照現行格式改寫夾具。
+- `terrain_lab`：方向鍵現在是「按住的方向」，每個共用行動刻取樣一次，按下去不會立刻走一步。改成按住到身體進入目標格、放開、等這一步走完再檢查。
+- `terrain_cliff_readability`：固定右側面板（`PANEL_SPACE`）改成浮動工具視窗了，鏡頭改用共用的可用地圖範圍置中。
+- `site_exchange_facilities_visual`：資源展示層多了共用的建築地面節點，節點數照實算。
+- 其他要換參數重跑：`site_ranged_realtime`、`site_prison_ui` 帶 `--grid`（GD 試戰）；`mingguang_low_pose` 帶 `male baseline`（不帶參數會找 .godot-temp 裡不存在的候選模型）；`weapon_refresh_gameplay` 帶 `--formal`。
+- 直接重跑看螢幕開著的結果：`site_military_building_visual`（上次是 60 秒期限到）、`site_resource_retained_rows`（畫面像素不同）、`site_siege_direction_calibration_visual`、`site_loot_lifecycle`、`site_terrain_brush_batch_visual`、`site_terrain_cliff_batch_visual`。
+- `site_building_economy_ui`、`site_building_occlusion_recheck` 卡在 §4.3，等決定。
+- 繼承被改檔案的 FULL 測試 `site_settlement_center_visual`、`site_ecology_gpu` 也一起重跑。
+
+### 6.5 螢幕開著重驗結果（14:17–15:10）
+
+- VERIFY1206AJ（21 項）通過 11 項：§6.4 先改的 7 支過了 6 支（`site_building_close_visual`、`human_character_3d_editor_clipping`、`region_lab_async`、`terrain_lab --grid --site-test-ui`、`terrain_cliff_readability`、`site_exchange_facilities_visual`，以及繼承它們的 `site_settlement_center_visual`、`site_ecology_gpu`），換參數就過的 `site_prison_ui --grid`、`mingguang_low_pose male baseline`，重跑就過的 `site_military_building_visual`（早上是螢幕關著逾時）。提交 83608af4。
+- 再修再驗：
+  - `site_resource_visual`（§6.4 先改的第 7 支，AJ 時過了 NPC 那段，後面又失敗）：除了沒有預設 NPC，鏡頭也改用共用可用範圍置中（`PANEL_SPACE` 已拿掉）；建物地基要用建物自己的占地，房屋 3×3、農田最小 2×2，一格的地基永遠不合法。VERIFY1206AN 通過。
+  - `site_loot_lifecycle`（還沒過）：人物作業走世界遊戲秒（TCM 後 1 動作秒 = 60 遊戲秒），卸下盔甲的 5 秒是 5 遊戲秒。原本呼叫 `_process(4.9)` 等於 294 遊戲秒，早就做完。改成一次推 1 遊戲秒：4 下後盔甲還在身上，第 6 下完成（實測開工後有一下不記工時）。這段已通過。
+    - 下一段卡住：夾具把被擊倒的 NPC 設成 `knockout_left = 0.001` 讓他在戰鬥中醒來，接著一次 `_process(起身秒數 + 0.1)`。群眾和網格模式都在這一步卡到逾時（150、300 秒），卡死追蹤器顯示主執行緒一直在跑整套步進流程（工作規劃、疲勞、科技、音效），不是單一迴圈，像是步進在醒來的邊界被切成極小段。
+    - M2 A 之後被擊倒會昏到戰鬥結束，正式遊戲不會出現戰鬥中醒來，所以先記著，不進 FULL；之後用逐步探針確認是不是邊界切段。
+- 依規則退役（都不在 FULL，刪檔前 grep 過）：
+  - `site_ranged_realtime`（11/14 A）：要 `--grid` 才有隊伍，是 200 名 GD 射手的效能測試，實測 7.9 fps，動作時鐘和彈藥扣帳關卡都沒過。製作面板的檢查改到現行 10 種配方後已通過，問題只剩 GD 效能。
+  - `site_combat_weapon_matrix` 和繼承它的 `weapon_refresh_gameplay`（10/28 決定：舊輪廓碰撞模式不維護）：兩個 `TerrainTestCharacter` 用 `start_attack` 和 `contact_sink` 收接觸封包，帶不帶 `--grid` 都收到 0 個。
+- 剩下：
+  - `site_building_economy_ui`、`site_building_occlusion_recheck`：等 §4.3。
+  - `site_terrain_brush_batch_visual`、`site_terrain_cliff_batch_visual`、`site_resource_retained_rows`：拿舊版程式快照比畫面，已加進 §4.1 建議退役。
+  - `site_siege_direction_calibration_visual`：攻城梯朝下那張圖的著地點比梯子的 1 格寬了 3 像素（35.2 像素，上限 32＋1）。這張圖的校正狀態本來就是「GPU 驗收待定」，不是測試寫錯。要改得動圖的比例或著地點，先記著。
+
 ## 7. 檔案
 
 - 批次清單：`output/project_command_center/CONTINUOUS_SWITCH/`
   - SWEEP1206C、SWEEP1206D
   - VERIFY1206T、U、V、K、L、M、O、AA、AB（headless 重驗）；X、Z、Q、P、Y（garrison 重跑）；W（visual，螢幕關著時跑，不採用）
-  - VISUAL1206A（螢幕開著的 visual 115 項）、VERIFY1206AE～AI（修正後重驗）
+  - VISUAL1206A（螢幕開著的 visual 115 項）、VERIFY1206AE～AI（修正後重驗）、VERIFY1206AJ（§6.4 的 21 項）、AK～AP（再修後的診斷與重驗）
   - PROBE1206F、F2、I、J（空視窗 fps）
   - FULL_1206C（1055 項）；FULL_1206D（1070 項，分成 _H 964 項 headless、_V 106 項 visual）
 - 退役套用腳本：留在指揮中心暫存區，刪檔清單已寫在本報告 §3。
