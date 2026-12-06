@@ -249,7 +249,7 @@ func _run() -> void:
 		_write_result()
 		printerr("GATE FAIL: UI script deadline 600 seconds")
 		quit(3))
-	if not _check(args.has("--crowd") and args.has("--crowd-test"), "formal crowd and isolated save flags required"): return
+	if not _check(args.has("--crowd") and args.has("--crowd-test") and args.has("--site-test-ui"), "formal crowd, isolated save and Site test window flags required"): return
 	lab = load("res://scenes/terrain_lab/TerrainLab.tscn").instantiate()
 	lab.pause_when_unfocused = false
 	if captures: root.gui_embed_subwindows = true
@@ -263,6 +263,9 @@ func _run() -> void:
 	capture_dialog = AcceptDialog.new()
 	controller._equipment_dialog = capture_dialog
 	controller._equipment_result = _capture_result
+	# The trial controls sit on the Site test window; its team list refreshes only while that page is shown, as for a player.
+	lab.site_test_window.call("open")
+	(lab.site_test_window.find_child("TestTabs", true, false) as TabContainer).current_tab = 1
 	controller.trial_friendly_teams.set_value_no_signal(1 if small else 25)
 	controller.trial_enemy_teams.set_value_no_signal(1 if small else 25)
 	controller.trial_third_teams.set_value_no_signal(0)

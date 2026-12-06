@@ -162,9 +162,11 @@ func _run() -> void:
 	performance_report.pending_original_action_seconds = float(lab._action_time_remainder)
 	performance_report.original_simulation_speed_at_sample_end = float(lab.simulation_speed)
 	performance_report.original_action_debt_growth_seconds = float(performance_report.pending_original_action_seconds) - pending_action_begun
-	performance_report.original_clock_conservation_residual_seconds = float(performance_report.accepted_original_action_input_seconds) - float(performance_report.original_committed_game_seconds) - float(performance_report.original_action_debt_growth_seconds)
-	performance_report.original_clock_accounting = {"formula": "accepted_input - committed_game_seconds = pending_end - pending_start",
-		"premise": "unpaused original SceneTree/Site and fixed shared clock; active siege and simulation_speed=1 throughout observed frames; original Runtime combat conversion is 1:1",
+	# TCM: the Site clock counts game seconds, SiteRuntime.game_seconds(1.0) per accepted action second; input and debt are action seconds.
+	performance_report.original_committed_action_seconds = float(performance_report.original_committed_game_seconds) / SiteRuntime.game_seconds(1.0)
+	performance_report.original_clock_conservation_residual_seconds = float(performance_report.accepted_original_action_input_seconds) - float(performance_report.original_committed_action_seconds) - float(performance_report.original_action_debt_growth_seconds)
+	performance_report.original_clock_accounting = {"formula": "accepted_input - committed_game_seconds / SiteRuntime.game_seconds(1.0) = pending_end - pending_start",
+		"premise": "unpaused original SceneTree/Site and fixed shared clock; active siege and simulation_speed=1 throughout observed frames; original Runtime clock converts one action second to SiteRuntime.game_seconds(1.0) game seconds (TCM)",
 		"minimum_observed_combat_left_seconds": sample_minimum_combat_left, "premise_error": sample_clock_premise_error,
 		"numerical_tolerance_seconds": EPS, "catchup_threshold_seconds": null,
 		"bookends": "after all actual attack orders, before first FrameSampler callback; to completed callback after original Lab process",
@@ -191,7 +193,7 @@ func _run() -> void:
 	if not _check(sample_clock_premise_error.is_empty() and is_equal_approx(float(lab.simulation_speed), original_speed_begun),
 		"the original unpaused wartime speed-one premise remains valid; never apply its formula across a pause/peace/speed boundary", performance_report.original_clock_accounting): return
 	if not _check(is_finite(float(performance_report.original_clock_conservation_residual_seconds)) and absf(float(performance_report.original_clock_conservation_residual_seconds)) <= EPS,
-		"accepted original seconds are committed once or retained as debt; no catch-up threshold is imposed", {"accepted_input": performance_report.accepted_original_action_input_seconds, "committed_game_seconds": performance_report.original_committed_game_seconds, "pending_start": pending_action_begun, "pending_end": performance_report.pending_original_action_seconds, "debt_growth": performance_report.original_action_debt_growth_seconds, "residual": performance_report.original_clock_conservation_residual_seconds, "tolerance": EPS}): return
+		"accepted original seconds are committed once or retained as debt; no catch-up threshold is imposed", {"accepted_input": performance_report.accepted_original_action_input_seconds, "committed_game_seconds": performance_report.original_committed_game_seconds, "committed_action_seconds": performance_report.original_committed_action_seconds, "pending_start": pending_action_begun, "pending_end": performance_report.pending_original_action_seconds, "debt_growth": performance_report.original_action_debt_growth_seconds, "residual": performance_report.original_clock_conservation_residual_seconds, "tolerance": EPS}): return
 	if not _check(float(performance_report.actual_sample_wall_seconds) >= SAMPLE_SECONDS and frame_sampler.frames.size() > 0,
 		"warmup-excluded sample spans at least sixty real seconds", {"seconds": performance_report.actual_sample_wall_seconds, "frames": frame_sampler.frames.size()}): return
 	if not _check(original_ids.size() == population and _same_gameplay(original_ids, performance_report.original_person_ids_after), "exact original person identity collection survives the whole real workload", population): return

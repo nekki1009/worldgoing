@@ -65,7 +65,7 @@ func _run() -> void:
 	assert(is_same(cargo, lab.terrain.site.manual.cargo) and is_same(cargo, lab.character.ammo_inventory) and cargo.is_empty())
 	assert(controller.manual_capture_button.name == "ManualCapture" and controller.manual_capture_button.get_signal_connection_list("pressed").size() == 1)
 	assert(controller.stock_pasture_button.name == "StockPasture" and controller.stock_pasture_button.get_signal_connection_list("pressed").size() == 1)
-	assert(controller.modes.item_count == 7 and controller.modes.get_item_text(6) == "馬羊捕捉區")
+	assert(controller.modes.item_count == SiteController.MODES.size() and controller.modes.get_item_text(6) == "馬羊捕捉區")
 	controller.modes.select(6)
 	controller.modes.item_selected.emit(6)
 	assert(controller.modes.selected == 6 and not lab.test_placement_enabled)
@@ -169,9 +169,13 @@ func _check_paused_signal(button: Button) -> void:
 	lab.terrain.site.paused = false
 
 func _build(kind: String) -> String:
-	for y: int in range(2, lab.terrain.size.y - 2):
-		for x: int in range(2, lab.terrain.size.x - 3):
-			var cells: Array[int] = [lab.terrain.index(Vector2i(x, y)), lab.terrain.index(Vector2i(x + 1, y))]
+	# Pasture and horse ranch are rect buildings with a minimum size (3x3, 4x4); use exactly that rectangle.
+	var footprint: Vector2i = Runtime.FEATURES[kind].min_size
+	for y: int in range(2, lab.terrain.size.y - footprint.y - 1):
+		for x: int in range(2, lab.terrain.size.x - footprint.x - 1):
+			var cells: Array[int] = []
+			for dy: int in range(footprint.y):
+				for dx: int in range(footprint.x): cells.append(lab.terrain.index(Vector2i(x + dx, y + dy)))
 			var preview: Dictionary = Runtime.preview_build(lab.terrain, kind, cells)
 			if not preview.ok or not preview.clearing.is_empty() or Runtime.grazing_capacity(lab.terrain, cells) < 3:
 				continue

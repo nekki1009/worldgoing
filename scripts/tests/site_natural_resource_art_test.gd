@@ -97,7 +97,7 @@ func _run() -> void:
 	var original := _owner_signature()
 	var original_mapping: Dictionary = _wildlife_art_mapping(lab.terrain)
 	var original_nodes: Dictionary = _resource_node_account(view)
-	if not _check(original_nodes.actual == original_nodes.expected, "Resource presenter gained nodes beyond its original rows/runs"):
+	if not _check(original_nodes.actual == original_nodes.expected, "Resource presenter gained nodes beyond its original rows/runs " + str(original_nodes)):
 		_stop_failed("presenter nodes")
 		return
 	for mode in range(SiteResourceView.VIEW_NAMES.size()):
@@ -340,6 +340,12 @@ func _check_generated_contract() -> bool:
 	Env.change(fixture, wildlife_key, {"remaining": wildlife_remaining})
 	Env.change(fixture, timber, {"cleared": true, "remaining": 0})
 	Env.change(fixture, stone, {"remaining": 0})
+	# Play paths reconcile ecology after a stock change, and load reconciles too (site_store); Env.change alone leaves the
+	# depleted wildlife without its recovery deadline. Save the reconciled state, as play would.
+	if Env.ecology_active(fixture):
+		var reconciled := SiteRuntime.ecology_reconcile(fixture)
+		if not _check(reconciled.ok, str(reconciled)):
+			return false
 	var saved := Store.save(fixture, "user://natural_art_contract/site.json")
 	if not _check(saved.ok, str(saved)):
 		return false
@@ -371,7 +377,7 @@ func _check_generated_contract() -> bool:
 	var regional_nodes: Dictionary = _resource_node_account(regional_view)
 	var regional_ok: bool = regional_view.data == restored and regional_view.animation_time == 0.0 and _wildlife_art_mapping(regional_view.data) == fixture_mapping and regional_nodes.actual == regional_nodes.expected and var_to_bytes([restored.resource_base, restored.site, restored.static_blocked, restored.feature_at]) == regional_owners
 	regional_view.free()
-	if not _check(regional_ok, "RegionLab shared-presenter static mapping or node contract changed"):
+	if not _check(regional_ok, "RegionLab shared-presenter static mapping or node contract changed " + str(regional_nodes)):
 		return false
 	report["generated_contract"] = {"kinds": kinds.size(), "wildlife_variants": wildlife_variants.keys(),
 		"wildlife_art_indices": wildlife_appearances.keys(), "known_mapping_cases": 6,
@@ -389,7 +395,9 @@ func _wildlife_art_mapping(data: TerrainData) -> Dictionary:
 	return result
 
 func _resource_node_account(presenter: SiteResourceView) -> Dictionary:
-	var expected: int = 1 + presenter.data.size.y
+	# The view, its rows, and the one shared BuildingGround run (building_v2 art; made in _ready, so a view outside the
+	# tree, as RegionLab builds one here, has none).
+	var expected: int = 1 + presenter.data.size.y + (1 if is_instance_valid(presenter._building_ground) else 0)
 	var actual: int = 1 + presenter.get_child_count()
 	for row: Node2D in presenter.rows:
 		actual += row.get_child_count()
@@ -402,6 +410,8 @@ func _resource_node_account(presenter: SiteResourceView) -> Dictionary:
 				previous = animated
 		if presenter.features_by_row.has(row_index) or presenter.data.cell_from_index(int(presenter.data.site.depot_cell)).y == row_index:
 			expected += 1
+		if presenter._building_on_row(row_index):
+			expected += 2 # BuildingArt and BuildingForeground runs of a row with building art
 	return {"actual": actual, "expected": expected, "rows": presenter.rows.size()}
 
 func _first_kind(data: TerrainData, kind: int) -> String:

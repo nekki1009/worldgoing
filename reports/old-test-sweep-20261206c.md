@@ -11,9 +11,14 @@
 - 產品修正 2 項，兩個都是「之後每次存檔都被拒」（見 §1）：攻城器殘骸清掉後的財政紀錄；繳獲的攻城器跨 Site 後的來源紀錄。
 - 依 Nekki 11/14 A 規則退役：刪 22 支，5 支改成「只當父類別」，1 支剪掉網格段落（見 §3）。
 - 找到 visual 測試變慢的環境原因：螢幕關掉時視窗只剩約 6 fps（見 §5.1）。
-- 請 Nekki 決定 2 組，共 26 支（見 §4）。
+- 請 Nekki 決定 2 組，共 27 支（見 §4）。
 - 提交（本機未推送）：8aa086f6、8ab4f968（產品修正）、e088019e（測試修正與退役）。
 - 其餘約 40 支我接著修，不用決定（見 §5）；其中 visual 的要等螢幕開著再跑。
+- 10:00–11:00 螢幕開著補跑 visual（見 §6）：
+  - FULL 裡 96 項 visual 全部通過。
+  - 補跑候選 19 項：7 項直接通過，再修好 8 項（產品修 1 處：工具視窗標題列蓋住頂部橫幅）。
+  - 另依 11/14 A 退役 GD 測試 4 支，加上 2 支診斷。
+  - FULL_1206D 共 1070 項，比 1206C 多 15 項。
 
 ## 1. 產品修正（2 項）
 
@@ -87,7 +92,7 @@
 
 ## 4. 請 Nekki 決定
 
-### 4.1 舊同伴 NPC、GD 軍隊展示和前提已不存在的測試：建議退役（12 支）
+### 4.1 舊同伴 NPC、GD 軍隊展示和前提已不存在的測試：建議退役（13 支）
 
 預設場景已經沒有同伴 NPC（`lab.npc` 只在 Site 存檔帶 npc 演員時才建立）。這幾支一開場就用 `lab.npc`、`opposing_army` 或 GD 軍隊的展示層，都是 Crowd 之前主地圖舊模型的畫面或對打檢查。
 
@@ -98,6 +103,7 @@
 - `site_vehicle_rider_batch`：繼承第二輪已退役的 GD 車輛路線測試。
 - `v03r_cleanup`：印出 PASS，但 100 人 GD 軍隊跑 `advance_frame` 撞到網格退役。
 - `site_siege_work_original_gpu`：建 GD 軍隊時在角色編輯器載 GLB 當掉（signal 11）。群眾模式不走這條路。
+- `site_vehicle_main_visual`：找空地時要避開 `lab.npc`（已不存在），再用網格試戰介面（trial_roles）擺 GD 友軍和敵軍加馬車。
 - `weapon_materials_geometry`：拿 GD 軍隊的戰鬥烘焙和舊測試角色比對武器材質幾何，父類別第二輪已改成只當父類別。
 - `site_f11_joinery_disabled`：前提是「正式驗收前生產目錄保持停用」。科技節點 11/07 已全部驗收、目錄已啟用，F11/F12 生產測試也在 11/12（B）退役，這支的前提已不存在。
 
@@ -132,17 +138,10 @@
 
 ### 5.2 測試沒跟上現行程式（逐支修）
 
-- 入口修好後的第二層失敗（visual，等螢幕開著再查）：
-  - `site_mount_fatigue_visual`：上方玩家橫幅和右側面板重疊。要先看是真的版面問題，還是右側面板改寬了。
-  - `site_ui_window_contract`、`site_ui_window_visual`：隊伍資訊視窗還在找 GD 的 HOLD 隊伍。
-  - `site_vehicle_main_visual`：`occupies_cell` 不存在。
-  - `site_wildlife_capture_ui`：開場逾時。
-  - `site_natural_resource_art`：存讀後 `site.changes` 不同，還有展示層暖機的記憶體錯誤。
-  - `v03r_cleanup`：見 §4.1。
-- 舊 API：`scheme_c_viewport_decoupling`（headless 下測試角色沒有編輯器，要改用 visual 重跑）、`terrain_cliff_readability`（`PANEL_SPACE`）、`weapon_refresh_gameplay`、`site_terrain_brush_batch_visual`、`site_terrain_cliff_batch_visual`。
+- 入口修好後的第二層失敗：`site_mount_fatigue_visual`、`site_ui_window_contract`、`site_ui_window_visual`、`site_wildlife_capture_ui`、`site_natural_resource_art` 都已在 §6 處理完並通過；`v03r_cleanup` 見 §4.1。
+- 舊 API：`terrain_cliff_readability`（`PANEL_SPACE`）、`weapon_refresh_gameplay`、`site_terrain_brush_batch_visual`、`site_terrain_cliff_batch_visual`。（`scheme_c_viewport_decoupling` 改用 visual 跑已通過。）
 - 用到同伴 NPC 但測的是非戰鬥功能（改成用 Site 演員建立 NPC，或拿掉 NPC 那段）：`site_resource_visual`、`site_loot_lifecycle`、`site_building_occlusion_recheck`、`mingguang_low_pose`。
-- 要 `--grid --site-test-ui` 的 visual 重跑（VERIFY1206W）：`site_tactical_ai_ui`、`site_three_armies_visual`、`site_three_faction_presenter_capacity`、`site_tactical_ai_formal_visual`、`site_support_main`、`site_battle_window`、`combat_movement_facing_gui_cancel`。
-- 參數重跑的 visual 部分（VERIFY1206W）：`crowd_c2_ui`、`site_siege_formal_gpu_performance`、`site_mixed_equipment_live`、`site_siege_close_visual`。
+- 要 `--grid --site-test-ui` 和參數重跑的 visual（原 VERIFY1206W）：結果見 §6，只剩 `site_siege_formal_gpu_performance` 的效能關卡沒過。
 - 其他失敗，逐支查：
   - 監獄、射擊：`site_prison_ui`、`site_ranged_realtime`
   - 建築：`site_building_close_visual`、`site_building_economy_ui`、`site_military_building_visual`
@@ -152,7 +151,8 @@
   - `crowd_c3_replay`：B-native 960 秒逾時，D 要先有 B 的基準
 - `site_technology_artisan_g06_f04_gates`：沒在 FULL（同家族的 F06 在，上限 540 秒）。今天 7 次裡 4 次失敗、3 次通過，每次約 170 秒，不是逾時。
   - 失敗點是「完工收據要記滿 720 秒工時」：通過時收據記 719.9999996 秒，失敗時記 719.9994 秒，少了 0.0006 秒，其他欄位（替補工、配方、產出、付費序號）都對。測試容許 0.0001 秒。
-  - 產品端完工判定是「產量 + 1e-8 ≥ 週期」，工時帳本另外累計；同一份程式、同一個固定世界，有時少記一小段工時。少記的來源還沒找到（可能是 KO 換替補工那一步的切段）。這支的收據檢查現在失敗時會印出欄位。
+  - 產品端完工判定是「產量 + 1e-8 ≥ 週期」，工時帳本另外累計，而且只記給帳本上綁定的操作者（`SiteRuntime.technology_record_work`）。同一份程式、同一個固定世界，有時少記一小段工時。這支的收據檢查現在失敗時會印出欄位。
+  - 最可能的來源：冷補算有牆鐘預算（`terrain_lab.gd` 補算迴圈到時間就回 PENDING、下次接著算），所以步進切段每次可能不同；切點剛好落在 KO 換替補工那一刻時，那一小段工時記不到新操作者。11/26 也記錄過「平行跑時切段偶爾不同」。還沒用實驗證實。
   - 查清楚前不放進 FULL，也不放寬容許值。
 - 已知、先不動：
   - `region_cold_original_matrix`：浮點殘差 1e-14，第二輪就記錄過。
@@ -162,11 +162,62 @@
 
 `crowd_c2_atlas_admission`、`crowd_c2_atlas_visual`、`crowd_c2_recipe_admission`、`equipment_walk_atlas`、`western_iron_army_atlas`、`cloth_hats_atlas`：圖集來源指紋在 CIV-A1 等改動後已經不收舊頁，要全部重烤。照 12/03 的決定，重烤跟 Nekki 計畫中的圖集重繪一起做，現在不先動。
 
-## 6. 檔案
+## 6. 螢幕開著補跑 visual（12/06 09:55–11:00）
+
+批次 VISUAL1206A 共 115 項：FULL 的 visual 96 項，加上要重跑的 19 項。全程保持螢幕開著，空視窗實測 60 fps。
+
+- FULL 的 visual 96 項全部通過。
+- 補跑的 19 項裡 7 項直接通過：`site_siege_close_visual`、`site_tactical_ai_ui`、`site_three_faction_presenter_capacity`、`site_ui_window_visual --grid`、`scheme_c_viewport_decoupling`、`site_battle_window`、`combat_movement_facing_gui_cancel`。
+- 失敗的 12 項原因都很明確，所以我停掉批次最後的單獨重跑，直接修測試再重驗（VERIFY1206AE～AH）。
+
+### 6.1 產品修正（1 處）
+
+- 工具視窗蓋住頂部橫幅：內嵌視窗的標題列畫在 `position` 上方。原本只限制視窗 y ≥ 104，「功能」視窗預設在 y 112，36 像素高的標題列頂端到 76，蓋住橫幅底部（94）右端，FPS 也被蓋到。
+- 修法：`site_controller.gd` 新增 `_tool_window_top`（橫幅底 + 標題列高）。`_clamp_tool_window` 用它當上限，最大高度跟著改。
+- 驗證：`site_mount_fatigue_visual` 的新檢查通過（每個開著的工具視窗含標題列都不蓋橫幅）；`site_ui_window_contract` 兩組、`site_ui_window_visual` 通過。用到工具視窗的 FULL visual 測試另外重跑一次（VERIFY1206AI）。
+
+### 6.2 測試沒跟上現行程式（修好 8 項）
+
+- `crowd_c2_ui`：
+  - 試戰控制項現在在 Site 測試視窗裡，要帶 `--site-test-ui`。
+  - 隊伍清單只在部署頁開著時更新，跟玩家看到的一樣，所以測試先打開部署頁。
+  - 結果：5,000 人通過。
+- `site_wildlife_capture_ui`：
+  - 模式從 7 個變 8 個（加了「復育原生植被區」），改成跟 `SiteController.MODES` 比。
+  - 牧羊區和育馬場現在是矩形建築，最小 3×3 和 4×4，原本 2 格的夾具永遠不合法，改用各自的最小矩形。
+- `site_mount_fatigue_visual`：
+  - 右側面板改成浮動工具視窗了，所以「橫幅不能蓋到右側面板」改成「開著的工具視窗含標題列都不能蓋到橫幅」。這項檢查抓到了 §6.1 的問題。
+  - 最後一段「騎士加入隊伍共用疲勞」用的是 GD 隊伍，帶 `--grid` 才會成立。
+- `site_natural_resource_art`（visual 和 headless 各一項）：
+  - 讀檔時會做生態對齊，替被吃掉的野生動物排下次恢復時間。夾具直接用 `Env.change` 改庫存，沒有對齊，所以存讀前後不同。現在存檔前先對齊，跟實際遊玩一樣。
+  - 資源展示層多了共用的建築地面，有建築圖的列再多兩個建築節點，節點數期待值照實際結構更新。RegionLab 自己建的展示層不在場景樹裡，沒有建築地面，也照實算。
+- `site_ui_window_contract`（兩組參數）：
+  - R1b 之後代理隊長必須是在任軍官，士兵不能代理。
+  - 夾具改成在拍下隊伍快照前，先用正式升任路徑 `set_military_role` 把 1 號升成軍官。
+- `site_housing_crowd`：
+  - 照檔頭要帶 `--grid`。
+  - 11/26 起原生端會把走到一半的人存成站在原地，不再拒存，所以拿掉「原生狀態為空」和「直接呼叫 Store 會被拒」兩個期待。
+  - 玩家下令的回家路程仍由人物作業檢查拒存，這部分照舊檢查。
+  - 結果：102 秒通過。
+- `site_siege_formal_gpu_performance`：
+  - 時鐘守恆少了 TCM 換算：Site 時鐘是遊戲秒，1 行動秒 = 60 遊戲秒。修好後這項通過。
+  - 接下來的畫面時間檢查沒過：單獨跑 p50 39 ms、p95 74 ms，標準是 33 ms 和 50 ms。這是效能項目，不放寬，先記著，不進 FULL。
+
+### 6.3 依 11/14 A 退役（GD 專用，單獨跑也失敗）
+
+- `site_tactical_ai_formal_visual`，連同繼承它的 2 支診斷 `site_tactical_ai_function_profile_diagnostic`、`site_tactical_ai_repeated_work_diagnostic`：三方 GD 實戰單獨跑只有 19 fps，「各方真的撤退」和「正常行動時鐘」兩道關卡沒過。
+- `site_three_armies_visual`：先修好兩個介面問題（摘要要在診斷頁開著時才更新、按鈕外層的捲動容器改了），之後 30 秒 GD 三方實戰裡，第二隊和第三隊從沒交手。
+- `site_support_main`：GD 工作隊「避開危險改走遠路」的回歸。原本靠地圖剛好讓敵隊擋在回程最短路上，現在試戰隊伍改成從地圖邊緣進場，整張圖找不到這種情況（測試改成主動搜尋也找不到）。
+- `site_mixed_equipment_live`：測 GD 隊伍裡單人的現場 3D 展示。群眾模式預設下試戰隊伍的 GD 容器是空的（隊長 -1），所以國家文化設定回 `NO_AUTHORITY`。
+
+刪檔前都 grep 過繼承和載入，也都不在 FULL。
+
+## 7. 檔案
 
 - 批次清單：`output/project_command_center/CONTINUOUS_SWITCH/`
   - SWEEP1206C、SWEEP1206D
-  - VERIFY1206T、U、V、K、L、M、O、AA、AB（headless 重驗）；X、Z、Q、P、Y（garrison 重跑）；W（visual，未跑）
+  - VERIFY1206T、U、V、K、L、M、O、AA、AB（headless 重驗）；X、Z、Q、P、Y（garrison 重跑）；W（visual，螢幕關著時跑，不採用）
+  - VISUAL1206A（螢幕開著的 visual 115 項）、VERIFY1206AE～AI（修正後重驗）
   - PROBE1206F、F2、I、J（空視窗 fps）
-  - FULL_1206C（1055 項）
+  - FULL_1206C（1055 項）；FULL_1206D（1070 項，分成 _H 964 項 headless、_V 106 項 visual）
 - 退役套用腳本：留在指揮中心暫存區，刪檔清單已寫在本報告 §3。
