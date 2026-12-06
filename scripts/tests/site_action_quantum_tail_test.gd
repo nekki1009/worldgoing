@@ -79,6 +79,7 @@ func _consumer_contract() -> bool:
 	var saw_sub_epsilon_tail: bool = false
 	for consumed: float in [step * 0.25, near]:
 		var probe: ReceiptProbe = _probe()
+		probe.terrain.site["combat_left"] = 5.0 # combat time keeps an open quantum (2026-12-07: peace closes it, below)
 		probe.receipts.append(_receipt(consumed, false, true))
 		probe._advance_action_time(step)
 		var tail: float = step - consumed
@@ -93,6 +94,19 @@ func _consumer_contract() -> bool:
 		probe.free()
 		if not _check(valid, "Real prefix and positive sub-epsilon tail survive the original consumer exactly"): return false
 	if not _check(saw_open_tail and saw_sub_epsilon_tail, "Fixtures reproduce both an open real tail and a positive sub-epsilon backlog tail"): return false
+	# 2026-12-07: outside combat time an endpoint closes the quantum it cut; the unpaid tail stays in the backlog, and
+	# the next request is a fresh whole quantum once the backlog holds one.
+	var peace: ReceiptProbe = _probe()
+	peace.receipts.append(_receipt(step * 0.25, false))
+	peace.receipts.append(_receipt(step, true))
+	peace._advance_action_time(step)
+	var peace_tail: float = step - step * 0.25
+	var closed: bool = peace.requests.size() == 1 and peace._action_step_remaining == 0.0 and peace._action_time_remainder == peace_tail
+	peace._advance_action_time(step)
+	closed = closed and peace.requests.size() == 2 and peace.requests[1] == step and peace._action_step_remaining == 0.0 \
+		and peace._action_time_remainder == peace_tail + step - step
+	peace.free()
+	if not _check(closed, "Outside combat time a cut quantum closes and keeps its tail in the backlog"): return false
 	var zero: ReceiptProbe = _probe()
 	zero.receipts.append(_receipt(0.0, true, true))
 	zero._advance_action_time(step)

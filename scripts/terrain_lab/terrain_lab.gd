@@ -1754,6 +1754,16 @@ func change_simulation_speed(direction: int) -> float:
 		site_controller.update_ui()
 	return simulation_speed
 
+## Perf (2026-12-07, the captain town at x16 headless): a fixed action quantum cut short by an endpoint (a game-minute
+## boundary, 1,440 a game day; a work retry, ~1,800) was resumed for its tail, so most minutes took three steps, and a
+## step costs ~25 ms whatever its width (5,880 steps, 148 s a game day). A cut step that begins and ends outside combat
+## time closes its quantum instead: the unpaid tail stays in the backlog and the next step is a fresh whole quantum, two
+## steps a minute (4,170 steps, 108 s). Combat time (the native combat clock with its siege and fire floors), and the
+## step in which it ends or starts, keep the open tail as before.
+## replay_site_to closes its replay quantum by the same rule, so a cold Site steps the live partition.
+func _close_cut_quantum() -> bool:
+	return terrain != null and _native_combat_left() <= 0.0
+
 # Insert on ORIGINAL TerrainLab. Replaces only _advance_action_time; its
 # original _advance_combat continues to own every fatigue/supply/death phase.
 func _advance_action_time(delta: float, budget_usec: int = 0) -> void:
@@ -1769,6 +1779,7 @@ func _advance_action_time(delta: float, budget_usec: int = 0) -> void:
 		while _action_step_remaining > 0.0 or _action_time_remainder + ACTION_TIME_EPSILON >= step:
 			if _action_step_remaining == 0.0: _action_step_remaining = step
 			var requested_seconds: float = _action_step_remaining
+			var quiet_before: bool = _close_cut_quantum()
 			var source_before_step: TerrainData = terrain
 			var result: Dictionary = _advance_original_shared_step(requested_seconds)
 			if bool(result.get("completed", false)) and terrain != source_before_step: return
@@ -1786,6 +1797,8 @@ func _advance_action_time(delta: float, budget_usec: int = 0) -> void:
 					# Float residue below the clock epsilon is the same completed quantum. Left in place, it is requested
 					# as a sub-representable step that makes no progress (site_ship_travel_test at game 3600 s).
 					if _action_step_remaining <= ACTION_TIME_EPSILON: _action_step_remaining = 0.0
+					# A step outside combat time at both ends closes the quantum an endpoint cut (_close_cut_quantum).
+					if _action_step_remaining > 0.0 and is_finite(consumed_seconds) and consumed_seconds > 0.0 and quiet_before and _close_cut_quantum(): _action_step_remaining = 0.0
 			if str(result.get("status", "")) in ["FIRE_SYNC_PENDING", "REGION_EVENT_PENDING"]: return
 			if not bool(result.get("ok", false)):
 				if site_controller != null: site_controller.show_result(result)
@@ -2347,6 +2360,7 @@ func replay_site_to(target_game_seconds: float, budget_usec: int = 0, max_steps:
 			return SiteRuntime.fail("INVALID_TIME", "原補算時間不可表示")
 		if retained_quantum and _replay_action_step_remaining == 0.0:
 			_replay_action_step_remaining = action_step
+		var replay_quiet_before: bool = retained_quantum and _close_cut_quantum()
 		var result := _fire_replay_exact_step(action_step, _replay_target, fire_interval)
 		# A completed body is consumed even if its AFTER publisher reports a fault.
 		if retained_quantum and bool(result.get("completed", false)):
@@ -2354,6 +2368,8 @@ func replay_site_to(target_game_seconds: float, budget_usec: int = 0, max_steps:
 			# The same residue rule as the live quantum (found 2026-11-13: an epsilon tail made a zero-width replay step that
 			# re-settled the capture endpoint forever, CLOCK_CONTRACT REGION_EVENT_PENDING).
 			if _replay_action_step_remaining <= ACTION_TIME_EPSILON: _replay_action_step_remaining = 0.0
+			# The live rule: outside combat time an endpoint closes the quantum it cut (_close_cut_quantum).
+			if _replay_action_step_remaining > 0.0 and float(result.get("action_seconds", action_step)) > 0.0 and replay_quiet_before and _close_cut_quantum(): _replay_action_step_remaining = 0.0
 		if not bool(result.get("ok", false)): return result
 		if not result.has("pending"):
 			return SiteRuntime.fail("CLOCK_CONTRACT", "補算步進未完成且無欠秒：" + str(result.get("status", "")))
