@@ -2666,14 +2666,23 @@ static func preview_build(data: TerrainData, kind: String, cells: Array[int], oc
 	var paid := _technology_material_source(data, selector, binding, checked.cost, original_source)
 	if not paid.ok: return paid
 	return checked
+## Runs in every construct work slice (ecology_feature_work_guard), so a large footprint is scanned every frame while it
+## is worked: no helper call for a plain in-range int, no temporary array per cell, a set for the existing footprint
+## (2026-12-06: 1.39 ms per slice on a 50x50 barracks). Set keys are the raw values: same int/float strictness as Array.has.
 static func ecology_build_guard(data: TerrainData, cells: Array, existing_key: String = "") -> Dictionary:
 	if not Env.ecology_active(data): return ok()
-	var existing: Array = data.site.get("features", {}).get(existing_key, {}).get("cells", []) if not existing_key.is_empty() else []
+	var existing := {}
+	if not existing_key.is_empty():
+		for value: Variant in data.site.get("features", {}).get(existing_key, {}).get("cells", []): existing[value] = true
+	var limit := data.size.x * data.size.y - 1
+	var resources_at: Dictionary = data.resources_at
 	for value: Variant in cells:
-		if not _building_integer(value, 0, data.size.x * data.size.y - 1): return fail("INVALID")
+		if not (value is int and int(value) >= 0 and int(value) <= limit) and not _building_integer(value, 0, limit): return fail("INVALID")
 		var index := int(value)
-		if existing.has(index): continue
-		for source: String in data.resources_at.get(index, []):
+		if not existing.is_empty() and existing.has(index): continue
+		var sources: Variant = resources_at.get(index)
+		if sources == null: continue
+		for source: String in sources:
 			var resource := Env.resource(data, source)
 			if int(resource.kind) in Env.ECOLOGY_KINDS and str(resource.get("eco_mode", "sustainable")) == "protected":
 				return fail("ECOLOGY_PROTECTED", "休養保護中的來源格禁止新增占地；已付工程與進度保留")
