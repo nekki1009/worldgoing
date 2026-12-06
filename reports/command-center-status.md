@@ -8,8 +8,9 @@ CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/
 - 測試修正（本段提交）：收據下限改成「週期 ÷ 參與工人最快的技能倍率」，`_k1b_work_floor`（production_base），g06 門檻底座和固定加工底座兩處一起改；沒放寬容許值。VERIFY1206AT 8 支全過（F04 門檻 ×3、F06 門檻、固定 F04／F06、F04／F06 生產）。
 - FULL_1206E＝FULL_1206D 換 id＋10 支 visual 補過＋F04 門檻＝1081 項（_H 965、_V 116）。15:24 起 headless 965 項 3 路平行（標籤 FULL1206EH），約 3.5 小時；visual 116 項之後螢幕開著再跑。
 - 待查（FULL 跑完、有空檔再跑單支）：`site_loot_lifecycle` 戰鬥中叫醒卡住；攻城梯朝下圖寬 3 像素。
-- 等 Nekki：§4.1（刪 16 支）、§4.2（工具 14 支加註）、§4.3（房屋受損畫法，建議 A，改法已備好未套用）。
-- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e 與本段。推送要 Nekki 本人說。
+- 15:55 套用前 grep 修正 §4.1：`site_army_equipment_formal_visual`（`western_iron_army_atlas` 繼承）和 `site_siege_work_original_gpu`（FULL 裡的 `site_siege_crew_asset_prep_visual` 繼承）不刪，改成只當父類別；變成刪 14 支＋2 支父類別。§4.1／§4.2 套用腳本已備好（暫存區 apply_report_s4.py，乾跑通過）。
+- 等 Nekki：§4.1（刪 14 支、2 支只當父類別）、§4.2（工具 14 支加註）、§4.3（房屋受損畫法，建議 A，改法已備好未套用）。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a 與本段。推送要 Nekki 本人說。
 
 ## 2026-12-06 15:10（台北）剩下的 visual：再修好 7 支、退役 3 支，3 支改建議退役，3 支待查或待決定
 - 報告 §6.5。螢幕開著（60 fps）重驗 VERIFY1206AJ～AS。

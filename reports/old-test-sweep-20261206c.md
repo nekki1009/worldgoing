@@ -95,17 +95,17 @@
 
 ## 4. 請 Nekki 決定
 
-### 4.1 舊同伴 NPC、GD 軍隊展示和前提已不存在的測試：建議退役（16 支）
+### 4.1 舊同伴 NPC、GD 軍隊展示和前提已不存在的測試：建議退役（刪 14 支，2 支改成只當父類別）
 
 預設場景已經沒有同伴 NPC（`lab.npc` 只在 Site 存檔帶 npc 演員時才建立）。這幾支一開場就用 `lab.npc`、`opposing_army` 或 GD 軍隊的展示層，都是 Crowd 之前主地圖舊模型的畫面或對打檢查。
 
 - `terrain_lab_combat`、`terrain_lab_weapon_reach`：主角對同伴 NPC 對打、武器距離。
 - `equipment_dye_army_visual` 和繼承它的 `weapon_materials_npc_scene`：GD 軍隊染色畫面。
-- `site_player_soldier_visual`、`site_army_equipment_formal_visual`：GD 軍隊裝備畫面。
+- `site_player_soldier_visual`、`site_army_equipment_formal_visual`：GD 軍隊裝備畫面。後者不刪、改成只當父類別：15:55 刪檔前 grep 發現 `western_iron_army_atlas`（等圖集重繪，§5.3）繼承它。
 - `site_exchange_realtime`：繼承第二輪已退役的 GD 長跑測試。
 - `site_vehicle_rider_batch`：繼承第二輪已退役的 GD 車輛路線測試。
 - `v03r_cleanup`：印出 PASS，但 100 人 GD 軍隊跑 `advance_frame` 撞到網格退役。
-- `site_siege_work_original_gpu`：建 GD 軍隊時在角色編輯器載 GLB 當掉（signal 11）。群眾模式不走這條路。
+- `site_siege_work_original_gpu`：建 GD 軍隊時在角色編輯器載 GLB 當掉（signal 11）。群眾模式不走這條路。不刪、改成只當父類別：FULL 裡的 `site_siege_crew_asset_prep_visual` 繼承它。
 - `site_vehicle_main_visual`：找空地時要避開 `lab.npc`（已不存在），再用網格試戰介面（trial_roles）擺 GD 友軍和敵軍加馬車。
 - `weapon_materials_geometry`：拿 GD 軍隊的戰鬥烘焙和舊測試角色比對武器材質幾何，父類別第二輪已改成只當父類別。
 - `site_f11_joinery_disabled`：前提是「正式驗收前生產目錄保持停用」。科技節點 11/07 已全部驗收、目錄已啟用，F11/F12 生產測試也在 11/12（B）退役，這支的前提已不存在。
@@ -115,7 +115,7 @@
   - `site_resource_retained_rows`：拿 9/15 的舊 `draw_row` 當參考，畫面跟現在的資源列不同。
   - 舊快照檔 `terrain_renderer_phase24.gd.txt` 還有 `site_army_scale_realtime` 在用，留著不刪。
 
-建議：直接刪檔，跟第二輪一樣。
+建議：14 支直接刪檔，2 支父類別第 2 行加「只當父類別」，跟第二輪一樣。套用腳本已備好（指揮中心暫存區 apply_report_s4.py，刪檔前會再 grep 一次）。
 
 ### 4.2 工具、量測和缺資產：建議標成「不是驗收測試」，移出掃描，不刪（14 支加註，1 支只記錄）
 
@@ -129,7 +129,7 @@
 - 分段工具：`site_army_oracle_stream` 只由 `tools/rebuild_army_mechanism.py` 帶 `--oracle-role` 分段呼叫，自己跑會要求參數。這支不加註，因為 FULL 裡的 `site_army_mechanism_gate` 會比對它的檔案內容，改一個字就會讓那支失敗。
 - 缺 GLB（LFS 額度滿，檔案不在 repo）：`base_body_series_female_standard_anime_import`、`base_body_series_male_q35_box_model_import`、`base_body_series_male_q35_dressed_preview_import`、`base_body_series_male_q35_import_contract`、`base_body_series_male_q35_standard_anime_import`。
 
-建議：除 `site_army_oracle_stream` 外，每支第 2 行加「工具，不是驗收測試」，以後的清掃名單自動跳過。資產回來後再把 base_body_series 那 5 支放回來。
+建議：除 `site_army_oracle_stream` 外，每支第 2 行加「工具，不是驗收測試」，以後的清掃名單自動跳過。資產回來後再把 base_body_series 那 5 支放回來。套用腳本同上（--mark）。
 
 ### 4.3 房屋一受損就改畫成色塊（建議 A）
 
