@@ -4,7 +4,7 @@ extends SceneTree
 ## leader), then runs at x16 for `--days=N` game days (default 5) with the player idle. Every game day it prints the day,
 ## the real seconds it took and the active Site; it fails on a step fault, or when the Region clock does not move for
 ## 3000 frames (a world standing still). Prints LONGRUN_PASS / LONGRUN_FAIL; quit(1) on failure or the deadline.
-## `--profile`: TerrainLab's stage profile over the whole run, printed as the top 50 stages in seconds a game day.
+## `--profile`: TerrainLab's stage profile over the whole run, printed as the top 50 stages (`--profile-top=N`) in seconds a game day.
 ## `--save-daily`: also save at every day's turn and fail on the first refusal.
 const SITE := "res://scenes/terrain_lab/TerrainLab.tscn"
 const RegionEntry = preload("res://scripts/region_lab/region_entry.gd")
@@ -216,7 +216,7 @@ func _run() -> void:
 		var stages: Array = lab.combat_profile_usec.keys()
 		stages.sort_custom(func(x: Variant, y: Variant) -> bool: return float(lab.combat_profile_usec[x]) > float(lab.combat_profile_usec[y]))
 		var run_days := maxf(1.0, float(last_day - first_day))
-		for stage: Variant in stages.slice(0, 50): print("LONGRUN stage %s %.2f s a game day" % [str(stage), float(lab.combat_profile_usec[stage]) / 1000000.0 / run_days])
+		for stage: Variant in stages.slice(0, int(_arg("profile-top", "50"))): print("LONGRUN stage %s %.2f s a game day" % [str(stage), float(lab.combat_profile_usec[stage]) / 1000000.0 / run_days])
 		var slot_stages: Array = slot.profile_usec.keys()
 		slot_stages.sort_custom(func(x: Variant, y: Variant) -> bool: return float(slot.profile_usec[x]) > float(slot.profile_usec[y]))
 		for stage: Variant in slot_stages.slice(0, 30): print("LONGRUN slot stage %s %.2f s a game day" % [str(stage), float(slot.profile_usec[stage]) / 1000000.0 / run_days])

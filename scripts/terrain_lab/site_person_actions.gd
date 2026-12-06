@@ -209,6 +209,7 @@ func prison_route_blocker(ignored_ids: Array, contacts: Array[Dictionary] = [], 
 ## Site mask and every vehicle footprint again for each of ~1,000 searched cells (~13 ms a route; 2026-11-29).
 func prison_blocked(cell: Vector2i, ignored_ids: Array = [], contacts: Array[Dictionary] = [], route: Variant = null) -> bool:
 	if not lab.terrain.is_walkable(cell): return true
+	if route is Dictionary and contacts.is_empty(): return _route_cell_blocked(cell, ignored_ids, route)
 	var controller: Variant = lab.get("site_controller")
 	var has_vehicles: bool = controller != null and controller.vehicles != null
 	if route is Dictionary:
@@ -242,6 +243,38 @@ func prison_blocked(cell: Vector2i, ignored_ids: Array = [], contacts: Array[Dic
 	for actor: TerrainTestCharacter in lab.combat_actors:
 		if crowd != null and bool(crowd.active) and crowd.contains_person(int(actor.person_id)): continue
 		if not ignored_ids.has(int(actor.person_id)) and actor.occupies_cell(cell): return true
+	return false
+
+## prison_blocked (walkable cell, no contacts) for one route search: the same answer for every cell, with the reads that
+## do not depend on the cell made once for the search into `route`: the controller's vehicles, the crowd and whether it is
+## active, the teams it does not own, and the actors it does not hold that are not ignored (each of those reads is pure and
+## nothing moves during a search). A town's housing return searched ~800 cells a route at ~16 us each (2026-12-07).
+## The memo is rebuilt if a later cell of the same memo comes with other ignored people.
+func _route_cell_blocked(cell: Vector2i, ignored_ids: Array, route: Dictionary) -> bool:
+	if not route.has("actors") or route.actors_ignored != ignored_ids:
+		var controller: Variant = lab.get("site_controller")
+		if not route.has("vehicle_cells"): route["vehicle_cells"] = controller.vehicles.claimed_cells() if controller != null and controller.vehicles != null else {}
+		var crowd: Variant = lab.get("crowd_site")
+		var crowd_active: bool = crowd != null and bool(crowd.active)
+		route["crowd"] = crowd if crowd_active else null
+		if not route.has("teams"): route["teams"] = lab.combat_armies.filter(func(team: TerrainArmy) -> bool: return not (crowd_active and crowd.owns_original_team(team)))
+		route["actors"] = lab.combat_actors.filter(func(actor: TerrainTestCharacter) -> bool: return not (crowd_active and crowd.contains_person(int(actor.person_id))) and not ignored_ids.has(int(actor.person_id)))
+		route["actors_ignored"] = ignored_ids.duplicate()
+	if route.vehicle_cells.has(cell): return true
+	var crowd: Variant = route.crowd
+	# `route.tight` (walk_route's second try): only the cells somebody stands in, not the margin around each body.
+	if crowd != null and (crowd.stands_in_cell(cell, ignored_ids, route) if bool(route.get("tight", false)) else crowd.reserves_cell(cell, ignored_ids, route)): return true
+	for team: TerrainArmy in route.teams:
+		if not team.reserves_terrain_cell(cell): continue
+		# Read the original reservation owners, including swept movement leases.
+		var own := false
+		for claims: Dictionary in [team._cell_owners, team._reserved_cells]:
+			if claims.has(cell):
+				if not ignored_ids.has(team.combat_identity(int(claims[cell]))): return true
+				own = true
+		if not own or team._passage_cell_is_protected(cell): return true
+	for actor: TerrainTestCharacter in route.actors:
+		if actor.occupies_cell(cell): return true
 	return false
 
 func _prison_stopped(person: Dictionary) -> bool:
