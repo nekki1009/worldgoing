@@ -218,6 +218,12 @@ func _run() -> void:
 	var stale_entry := guard_entry
 	guard_entry = lab.terrain.site.team_supply[str(guard_owner.team_id)] # The step may rebuild the supply entry; read the live one.
 	if not _check(int(guard_entry.life_checkpoint[str(captive_id)]) == 1 and float(cold_captive.hp) > HUNGER_DEATH_HP and float(cold_captive.ko) == 0.0, "real crowd sustain checkpoint reads foreign native low HP and KO through original cold row", {"captive": captive_id, "entry_rebuilt": not is_same(stale_entry, guard_entry), "checkpoint": guard_entry.get("life_checkpoint", {}), "cold_hp": cold_captive.hp, "cold_ko": cold_captive.ko, "native": _hot(captive_id)}): return
+	# 2026-12-07: outside combat time a step cut at the 48-hour edge closes its quantum (TerrainLab._close_cut_quantum), so
+	# that call ends at the edge and the next one crosses it; step until the clock is past the edge.
+	var crossing_calls := 0
+	while _time() - started_game <= 1.0 and crossing_calls < 3:
+		_step()
+		crossing_calls += 1
 	for entry: Dictionary in cases:
 		var hp := float(_hot(int(entry.person)).hp)
 		if not _check(hp > 0.0 and hp < HUNGER_DEATH_HP and not controller._pending_deaths.has(int(entry.person)), "first common step crosses 48 hours with injury before death", {"case": entry.kind, "hp": hp, "game_seconds": _time() - started_game}): return

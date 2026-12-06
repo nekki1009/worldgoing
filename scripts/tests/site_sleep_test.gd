@@ -54,9 +54,15 @@ func _run() -> void:
 	lab.simulation_speed = 1.0
 	if not _ok(controller.start_sleep("days", 1).ok, "asleep for a day"): return
 	var before := SiteRuntime.now(data)
+	# 2026-12-07 (TerrainLab._close_cut_quantum): outside combat time a step a minute edge cuts closes its quantum and the
+	# unpaid tail waits in the backlog (under one quantum), so the call pays its input minus what it leaves there.
+	var quantum: float = TerrainLab.EXCHANGE_ACTION_STEP if lab.exchange_enabled else TerrainLab.ACTION_STEP
+	var backlog_before: float = lab._action_time_remainder
 	lab._advance_action_time(0.5)
+	var paid: float = 0.5 + backlog_before - lab._action_time_remainder
 	var advanced := SiteRuntime.now(data) - before
-	if not _ok(controller.sleeping() and absf(advanced - 8.0) < 0.01 and controller.original_step_fault_guard().ok, "the live Site advances at ×16 while he sleeps", [advanced, controller.original_step_fault_guard()]): return
+	if not _ok(lab._action_time_remainder < quantum and paid > 0.5 - quantum, "a call leaves less than one quantum unpaid", [paid, lab._action_time_remainder]): return
+	if not _ok(controller.sleeping() and absf(advanced - 16.0 * paid) < 0.01 and controller.original_step_fault_guard().ok, "the live Site advances at ×16 while he sleeps", [advanced, paid, controller.original_step_fault_guard()]): return
 	controller.wake_up("醒來")
 	if not _finish_workflow_body(): return
 	print("SITE_SLEEP_PASS checks=", checks)
