@@ -1,4 +1,5 @@
 extends SceneTree
+## 12/06 base only (Nekki approved, report §4.1): not run on its own; other tests extend this file.
 ## Formal published assets + actual original holders. Dedicated GPU helper 120 s,
 ## internal 100 s. Static pose fixtures are NOT timed looting or battle/FPS proof.
 

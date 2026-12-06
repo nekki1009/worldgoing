@@ -94,7 +94,7 @@
 
 **部分修剪（1 支）**：`crowd_b_move_handoff` 最後一段讓還原後的移動命令實際走路，走的是已退役的網格模擬，剪掉這段；前面的移交合約檢查全部保留，39 項通過。
 
-## 4. 請 Nekki 決定
+## 4. 請 Nekki 決定（12/06 19:06 Nekki：都照建議）
 
 ### 4.1 舊同伴 NPC、GD 軍隊展示和前提已不存在的測試：建議退役（刪 14 支，2 支改成只當父類別）
 
@@ -116,7 +116,9 @@
   - `site_resource_retained_rows`：拿 9/15 的舊 `draw_row` 當參考，畫面跟現在的資源列不同。
   - 舊快照檔 `terrain_renderer_phase24.gd.txt` 還有 `site_army_scale_realtime` 在用，留著不刪。
 
-建議：14 支直接刪檔，2 支父類別第 2 行加「只當父類別」，跟第二輪一樣。套用腳本已備好（指揮中心暫存區 apply_report_s4.py，刪檔前會再 grep 一次）。
+建議：14 支直接刪檔，2 支父類別第 2 行加「只當父類別」，跟第二輪一樣。
+
+**已套用（19:10）**：刪 14 支（含 .uid），`site_army_equipment_formal_visual`、`site_siege_work_original_gpu` 第 2 行加「12/06 base only (Nekki approved…)」。加註時 FULL_1206E 的 visual 批次正在跑，`site_siege_work_original_gpu` 是其中 `site_siege_crew_asset_prep_visual` 的父類別；只加一行註解，不影響解析。
 
 ### 4.2 工具、量測和缺資產：建議標成「不是驗收測試」，移出掃描，不刪（14 支加註，1 支只記錄）
 
@@ -130,7 +132,9 @@
 - 分段工具：`site_army_oracle_stream` 只由 `tools/rebuild_army_mechanism.py` 帶 `--oracle-role` 分段呼叫，自己跑會要求參數。這支不加註，因為 FULL 裡的 `site_army_mechanism_gate` 會比對它的檔案內容，改一個字就會讓那支失敗。
 - 缺 GLB（LFS 額度滿，檔案不在 repo）：`base_body_series_female_standard_anime_import`、`base_body_series_male_q35_box_model_import`、`base_body_series_male_q35_dressed_preview_import`、`base_body_series_male_q35_import_contract`、`base_body_series_male_q35_standard_anime_import`。
 
-建議：除 `site_army_oracle_stream` 外，每支第 2 行加「工具，不是驗收測試」，以後的清掃名單自動跳過。資產回來後再把 base_body_series 那 5 支放回來。套用腳本同上（--mark）。
+建議：除 `site_army_oracle_stream` 外，每支第 2 行加「工具，不是驗收測試」，以後的清掃名單自動跳過。資產回來後再把 base_body_series 那 5 支放回來。
+
+**已套用（19:10）**：14 支加註（`q35_base_body` 第 1 行是文件字串，註解放在第 1 行）。下一輪清掃腳本要跳過含「工具，不是驗收測試」的檔案。
 
 ### 4.3 房屋一受損就改畫成色塊（建議 A）
 

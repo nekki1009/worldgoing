@@ -1,4 +1,5 @@
 extends SceneTree
+## 工具，不是驗收測試（2026-12-06 報告 §4.2，Nekki 決定）：舊測試清掃跳過這支；base_body_series 的 GLB 回來後再放回清掃。
 
 const ScenePath: String = "res://scenes/tests/Q35BaseBodyTest.tscn"
 const OutputDir: String = ".visual_captures/q35_base_body/"

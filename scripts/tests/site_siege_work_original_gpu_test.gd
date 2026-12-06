@@ -1,4 +1,5 @@
 extends "res://scripts/tests/site_siege_close_visual_test.gd"
+## 12/06 base only (Nekki approved, report §4.1): not run on its own; other tests extend this file.
 ## Separate eight-case work proof; the existing 31 visual cases are unchanged.
 const WorkClips = preload("res://scripts/terrain_lab/site_siege_work_clips.gd")
 var work_mode := "gd_atlas"

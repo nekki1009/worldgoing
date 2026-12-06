@@ -1,4 +1,5 @@
 extends "res://scripts/tests/weapon_refresh_preview.gd"
+## 工具，不是驗收測試（2026-12-06 報告 §4.2，Nekki 決定）：舊測試清掃跳過這支；base_body_series 的 GLB 回來後再放回清掃。
 ## Original editor / raw GLB; pose snapshots are visual fixtures, not hits.
 const LOWER := ["J_Bip_C_Hips", "J_Bip_L_UpperLeg", "J_Bip_L_LowerLeg", "J_Bip_L_Foot", "J_Bip_L_ToeBase", "J_Bip_R_UpperLeg", "J_Bip_R_LowerLeg", "J_Bip_R_Foot", "J_Bip_R_ToeBase"]
 const UPPER := ["J_Bip_C_Chest", "J_Bip_C_Head", "J_Bip_L_Hand", "J_Bip_R_Hand"]

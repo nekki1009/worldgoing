@@ -1,4 +1,5 @@
 extends "res://scripts/tests/weapon_refresh_preview.gd"
+## 工具，不是驗收測試（2026-12-06 報告 §4.2，Nekki 決定）：舊測試清掃跳過這支；base_body_series 的 GLB 回來後再放回清掃。
 
 const Orders = preload("res://scripts/terrain_lab/site_equipment_orders.gd")
 const AXES := {&"axe_01": "Weapon_Axe_01_", &"wood_axe_01": "Weapon_WoodAxe_01_"}
