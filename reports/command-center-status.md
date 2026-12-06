@@ -1,7 +1,12 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-06 20:25（台北）
+更新：2026-12-07 00:55（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-07 00:55（台北）FULL_1206F 1086 項全過
+- FULL_1206F（FULL_1206E 換標籤 1206f／f6f，加 `site_loot_lifecycle` 群眾與 `--grid`、`site_building_economy_ui`、`site_building_occlusion_recheck`、`site_siege_formal_gpu_performance`）：visual 119 項 20:24–20:58（118 平行過，正式攻城 GPU 平行沒過、單獨重跑過；`site_military_building_visual` 平行 72 秒就過）；headless 967 項 20:59–00:54 **967／967 平行全過**。
+- 下一輪全套：FULL_1206F.json 換標籤（1206f→1206g、f6f→f6g）。`site_siege_formal_gpu_performance` 平行常不過，看單獨重跑結果。
+- 下一步：長跑探針 `--profile` 量 Region 每遊戲日成本（全套最慢：現成人物 head 10 日 1128 秒、captain 5 日 949 秒；Region 稅隊 7 項各約 210 秒）。
 
 ## 2026-12-06 20:25（台北）兩項效能修正：大建築施工每幀少 1 ms、正式攻城 GPU 效能關卡通過
 - `site_military_building_visual` 平行超時：生態檢查在每個施工片段掃整個占地（50×50 兵營每片段 1.39 ms，實際遊玩每幀都付）。ca432826 改成答案相同的快速掃描，片段 1.49→0.47 ms，測試單跑 88→62 秒；VERIFY1206AX 8 項全過。
