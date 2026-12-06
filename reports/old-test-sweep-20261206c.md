@@ -144,6 +144,8 @@
 - B：維持現在的方塊，兩支測試改成期待方塊。
 - 倉庫一律畫方塊這點，A 和 B 都先不動（`site_fire_inventory_components` 明確要求倉庫分部件畫），要改的話另外決定。
 
+**已套用 A（19:31）**：`site_resource_view.gd` 的 `_fire_component_presentation` 對民用建築改成：牆身站著且只是受損時畫原圖（依最重受損部件變暗），牆身倒了回到原本的地面瓦礫，只有屋頂燒掉、牆身還站著時才分部件畫；倉庫和其他種類照舊。VERIFY1206AW（建築、火攻、資源畫面相關 56 項＋`site_building_economy_ui`、`site_building_occlusion_recheck`）58 項全過；其中 `site_military_building_visual` 平行跑超過自己的時限、單跑過（FULL_1206E visual 也一樣）。兩支受損房屋測試加進下一輪 FULL。
+
 ## 5. 我接著處理（不用決定）
 
 ### 5.1 環境：螢幕關掉時 visual 測試慢 3 倍

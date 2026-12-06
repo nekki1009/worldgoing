@@ -1,7 +1,15 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-06 19:05（台北）
+更新：2026-12-06 19:45（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-06 19:45（台北）FULL_1206E 1081 項全過；Nekki 19:06「都照建議」，§4 三件都套用
+- FULL1206EV（visual 116 項，螢幕 60 fps）19:01–19:31：115 平行過，`site_military_building_visual` 平行時超過自己的時限、單跑過。連同 headless 965，**FULL_1206E 1081 項全過**。
+- §4.1（8b3331a7）：刪 14 支；`site_army_equipment_formal_visual`、`site_siege_work_original_gpu` 只當父類別。§4.2（同提交）：14 支工具第 2 行加「工具，不是驗收測試」，以後清掃要跳過這個標記。
+- §4.3 A（本段提交）：民用建築受損時畫原圖變暗，牆倒照舊切成地面瓦礫，只有屋頂燒掉、牆還站著時才分部件畫；倉庫不變。VERIFY1206AW 58 項全過（建築／火攻／資源畫面 56 項＋`site_building_economy_ui`、`site_building_occlusion_recheck`）。
+- 下一輪 FULL 要加：`site_loot_lifecycle`（群眾、`--grid`）、`site_building_economy_ui`、`site_building_occlusion_recheck`；組新 FULL 時 id 要換。
+- 還開著：`site_siege_direction_calibration_visual`（攻城梯朝下圖著地點寬 3 像素，要動圖的比例或著地點，屬美術校正）；`site_siege_formal_gpu_performance` 畫面時間沒達標；`site_military_building_visual` 平行時常超時（單跑過）。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a、a5c21d62、f37ff1f7、8b3331a7 與本段。推送要 Nekki 本人說。
 
 ## 2026-12-06 19:05（台北）FULL_1206E headless 965／965；擊倒醒來卡死是產品問題，已修
 - FULL1206EH（headless 965 項，3 路平行）15:24–18:13 **965／965 全過**。visual 116 項（FULL_1206E_V）等螢幕開著再跑。

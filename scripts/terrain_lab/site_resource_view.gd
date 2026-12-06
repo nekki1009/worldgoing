@@ -968,10 +968,14 @@ func building_part_draws(feature: Dictionary, geometry: Dictionary = {}) -> Arra
 				rubble.color = _civil_building_tint(feature)
 				result.append(rubble)
 		else:
+			var worst := 1.0
+			for identity: String in geometry.parts:
+				var piece: Dictionary = geometry.parts[identity]
+				worst = minf(worst, clampf(float(piece.hp) / maxf(1.0, float(piece.max_hp)), 0.0, 1.0))
 			for part: Dictionary in result:
 				part.part_id = "body"
-				part["state"] = "damaged" if float(body.hp) < float(body.max_hp) else "standing"
-				part.color = _civil_building_tint(feature)
+				part["state"] = "damaged" if worst < 1.0 else "standing"
+				part.color = Color.WHITE.lerp(Color(0.53, 0.46, 0.36), 1.0 - worst)
 	var complete := str(feature.get("stage", "")) == "complete"
 	for part: Dictionary in result:
 		if not complete: part.color = Color(part.color, 0.38)
@@ -1587,6 +1591,13 @@ func _draw_irrigation_channel(canvas: Node2D, feature: Dictionary, row_index: in
 func _fire_component_presentation(feature: Dictionary, geometry: Dictionary) -> bool:
 	if int(feature.get("fire_layout_version", 0)) != Runtime.FIRE_LAYOUT_VERSION: return false
 	if str(feature.kind) == "warehouse": return true
+	if int(feature.get("civil_version", 0)) == Runtime.CIVIL_VERSION and geometry.parts.has("body"):
+		# 12/06 A: a standing civil body keeps its approved PNG (tinted); a fallen body keeps the
+		# PNG ground rubble. Separate parts are drawn only when a roof is gone over a standing body.
+		if float(geometry.parts.body.hp) <= 0.0: return false
+		for identity: String in geometry.parts:
+			if identity != "body" and float(geometry.parts[identity].hp) <= 0.0: return true
+		return false
 	for part: Dictionary in geometry.parts.values():
 		if float(part.hp) < float(part.max_hp): return true
 	return false
