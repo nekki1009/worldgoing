@@ -49,4 +49,6 @@ func _run() -> void:
 	army.queue_free()
 	
 	print("COMBAT_MOVEMENT_TEST_HELPER_PASS: All synthetic maps and test army fixture verified")
+	TerrainArmy.release_contact_source() # Headless teardown: free the shared contact source before exit.
+	await process_frame
 	quit(0)

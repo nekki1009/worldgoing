@@ -64,6 +64,8 @@ func _run() -> void:
 	print("COMBAT MOVEMENT ROUTE BUDGET ACTUAL EXPANSIONS PASS")
 	for army in armies:
 		army.free()
+	TerrainArmy.release_contact_source() # Headless teardown: free the shared contact source before exit.
+	await process_frame
 	quit(0)
 
 func _require(ok: bool, message: String) -> bool:

@@ -62,6 +62,8 @@ func _run() -> void:
 	for node: Node in owned:
 		if is_instance_valid(node): node.free()
 	print("CROWD_B_HANDOFF_PRESENCE_", "PASS" if ok else "FAIL", " checks=", checks)
+	TerrainArmy.release_contact_source() # Headless teardown: free the shared contact source before exit.
+	await process_frame
 	quit(0 if ok else 2)
 
 func _cases() -> bool:

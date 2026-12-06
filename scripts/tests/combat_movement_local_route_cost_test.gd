@@ -31,4 +31,6 @@ func _run() -> void:
 		return
 	print("COMBAT MOVEMENT LOCAL ROUTE COST PASS")
 	army.free()
+	TerrainArmy.release_contact_source() # Headless teardown: free the shared contact source before exit.
+	await process_frame
 	quit(0)

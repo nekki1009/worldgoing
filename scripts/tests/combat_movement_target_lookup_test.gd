@@ -214,4 +214,6 @@ func _run() -> void:
 	if not _live_intents(first, second, coordinator): return
 	_army.free()
 	print("COMBAT MOVEMENT TARGET LOOKUP PASS: target branches, identity/cell/epoch, fresh footprint, live Grid/leases/people/terrain and exact proposal edges")
+	TerrainArmy.release_contact_source() # Headless teardown: free the shared contact source before exit.
+	await process_frame
 	quit(0)
