@@ -24,7 +24,7 @@ func _process(_delta: float) -> bool:
 
 func _run() -> void:
 	assert(DisplayServer.get_name() != "headless")
-	assert(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/terrain_lab/TerrainLab.tscn")
+	assert(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/main_menu/MainMenu.tscn")
 	assert(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT)) == OK)
 	root.size = Vector2i(1800, 1100)
 	root.content_scale_size = root.size
@@ -32,7 +32,7 @@ func _run() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
 	var hashes := _hashes()
-	var main: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
+	var main: PackedScene = load("res://scenes/terrain_lab/TerrainLab.tscn")
 	lab = main.instantiate()
 	lab.pause_when_unfocused = false
 	root.add_child(lab)

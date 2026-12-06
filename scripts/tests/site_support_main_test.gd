@@ -39,11 +39,11 @@ func _run() -> void:
 	assert(OS.get_cmdline_user_args().has("--site-test-ui"), "Support deployment controls require --site-test-ui")
 	visual = DisplayServer.get_name() != "headless"
 	assert(DirAccess.make_dir_recursive_absolute(OUT) == OK)
-	assert(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/terrain_lab/TerrainLab.tscn")
+	assert(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/main_menu/MainMenu.tscn")
 	root.size = Vector2i(1800, 1100)
 	root.content_scale_size = root.size
 	root.gui_embed_subwindows = true
-	var main: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
+	var main: PackedScene = load("res://scenes/terrain_lab/TerrainLab.tscn")
 	lab = main.instantiate()
 	lab.npc = TerrainTestNPC.new() # Explicit original-worker fixture, independent of formal defaults.
 	lab.pause_when_unfocused = false

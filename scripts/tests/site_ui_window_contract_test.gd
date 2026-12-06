@@ -53,7 +53,7 @@ func _require(condition: bool, description: String) -> bool:
 func _run() -> void:
 	root.size = Vector2i(1600, 900)
 	root.content_scale_size = root.size
-	var main := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	var main := load("res://scenes/terrain_lab/TerrainLab.tscn") as PackedScene # The formal entry is the main menu; this fixture loads the Site scene directly.
 	if not _require(main != null, "Formal main scene is available"): return
 	_lab = main.instantiate() as TerrainLab
 	_lab.pause_when_unfocused = false

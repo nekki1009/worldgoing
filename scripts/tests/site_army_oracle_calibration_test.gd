@@ -1,4 +1,5 @@
 extends SceneTree
+## 12/06 base only (grid simulation retired; Nekki 11/14 A rule): not run on its own; other tests extend or load this file.
 ## Test-only A/A timing through the formal TerrainLab owners.
 
 const Oracle = preload("res://scripts/tests/fixtures/site_army_logical_state_oracle.gd")

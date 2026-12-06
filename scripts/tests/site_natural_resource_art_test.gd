@@ -67,7 +67,7 @@ func _run() -> void:
 	if visual:
 		DisplayServer.window_set_size(Vector2i(1600, 1000))
 	root.gui_embed_subwindows = true
-	var main_path := str(ProjectSettings.get_setting("application/run/main_scene"))
+	var main_path := "res://scenes/terrain_lab/TerrainLab.tscn" # The formal entry is the main menu; this fixture loads the Site scene directly.
 	var scene := load(main_path) as PackedScene
 	if not _check(scene != null, "Contract failed: scene != null"):
 		_stop_failed("startup or owner check")

@@ -44,7 +44,7 @@ func _run() -> void:
 	assert(not visual or DisplayServer.get_name() != "headless", "--visual needs a GPU window")
 	root.gui_embed_subwindows = true
 	if visual: DisplayServer.window_set_size(Vector2i(1600, 1000))
-	var main_path: String = str(ProjectSettings.get_setting("application/run/main_scene"))
+	var main_path: String = "res://scenes/terrain_lab/TerrainLab.tscn" # The formal entry is the main menu; this fixture loads the Site scene directly.
 	var scene: PackedScene = load(main_path) as PackedScene
 	assert(scene != null)
 	lab = scene.instantiate() as TerrainLab

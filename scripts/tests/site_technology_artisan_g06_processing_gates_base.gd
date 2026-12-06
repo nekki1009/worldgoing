@@ -184,7 +184,8 @@ func _replacement_recipe(f: Dictionary, key: String, recipe: String, output: Dic
 	for name: String in definition.input: _require(int(prior_stock.get(name, 0)) - int(f.data.site.inventory.get(name, 0)) == int(definition.input[name]), "Teacher/student reuse one original paid material charge")
 	_require(_work_effective - effective >= float(expected.seconds) - 0.0001 and not feature.batch_paid, "Combined true work reaches full duration without a second clock")
 	var receipt: Dictionary = feature.technology_output.receipts[0]
-	_require(receipt.operator_id == int(f.helper) and receipt.recipe_id == recipe and receipt.resources == output and int(receipt.id) == int(paid_history.id) and float(receipt.work_seconds) >= float(expected.seconds) - 0.0001, "Canonical completion names actual replacement/full combined original work with one paid sequence")
+	_require(receipt.operator_id == int(f.helper) and receipt.recipe_id == recipe and receipt.resources == output and int(receipt.id) == int(paid_history.id) and float(receipt.work_seconds) >= float(expected.seconds) - 0.0001, "Canonical completion names actual replacement/full combined original work with one paid sequence",
+		{"receipts": feature.technology_output.receipts.size(), "receipt": receipt, "helper": int(f.helper), "recipe": recipe, "output": output, "paid_id": paid_history.get("id"), "expected_seconds": expected.seconds})
 	_idle_all(f)
 	_g06_original_hazard(f, int(f.master), true)
 	_feature_paused(f, key, "Actual dead original teacher gives no future processing work to unlearned members")

@@ -1,4 +1,5 @@
 extends SceneTree
+## 12/06 base only (grid simulation retired; Nekki 11/14 A rule): not run on its own; other tests extend or load this file.
 ## GPU integration proof using the original main scene, Army and VehicleView.
 # The formal entry point is the main menu since ef39140 (World / Region / Site layers). This fixture
 # drives the original TerrainLab scene directly and only checks that the entry was not changed.

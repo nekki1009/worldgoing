@@ -1,4 +1,5 @@
 extends "res://scripts/tests/site_workflow_test.gd"
+## 12/06 base only (grid simulation retired; Nekki 11/14 A rule): not run on its own; other tests extend or load this file.
 
 const CLOCK_SAVE := "res://.godot-temp/site_resources_contract/work_team_clock.json"
 const WorkTeam = preload("res://scripts/terrain_lab/site_work_team.gd")

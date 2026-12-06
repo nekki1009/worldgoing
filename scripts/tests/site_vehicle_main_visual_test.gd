@@ -107,11 +107,11 @@ func _walk_person(team: TerrainArmy, index: int, goal: Vector2i) -> void:
 func _run() -> void:
 	assert(DisplayServer.get_name() != "headless")
 	assert(DirAccess.make_dir_recursive_absolute(_output) == OK)
-	assert(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/terrain_lab/TerrainLab.tscn")
+	assert(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/main_menu/MainMenu.tscn") # The formal entry is the main menu; this fixture loads the Site scene directly.
 	root.size = Vector2i(1800, 1100)
 	root.content_scale_size = root.size
 	root.gui_embed_subwindows = true
-	var main: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
+	var main: PackedScene = load("res://scenes/terrain_lab/TerrainLab.tscn")
 	lab = main.instantiate()
 	lab.pause_when_unfocused = false
 	root.add_child(lab)

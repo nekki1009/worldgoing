@@ -110,8 +110,8 @@ func _capture(name: String) -> bool:
 
 func _run() -> void:
 	if not _check(DisplayServer.get_name() != "headless", "Real F-mounted visual test requires a GPU display"): return
-	var main_scene: String = ProjectSettings.get_setting("application/run/main_scene")
-	if not _check(main_scene == "res://scenes/terrain_lab/TerrainLab.tscn", "Must load the formal main scene"): return
+	var main_scene: String = "res://scenes/terrain_lab/TerrainLab.tscn" # The formal entry is the main menu; this fixture loads the Site scene directly.
+	if not _check(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/main_menu/MainMenu.tscn", "formal entry stays the main menu"): return
 	# Keep the project's normal window/content scaling; do not resize to hide clipping.
 	lab = (load(main_scene) as PackedScene).instantiate()
 	lab.pause_when_unfocused = false

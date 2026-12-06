@@ -56,9 +56,11 @@ func _run() -> void:
 							assert(is_finite(value))
 					morph_targets += shapes.size()
 		var horse: bool = "horse" in path
+		print("MORPH_UV_NATIVE_IMPORT_COUNTS ", path, " surfaces=", fixed_surfaces, " morphs=", morph_targets, " normal_mapped=", normal_surfaces)
 		assert(fixed_surfaces == (4 if horse else 7))
 		assert(morph_targets == (12 if horse else 613))
-		assert(normal_surfaces == (0 if horse else 75 if "female" in path else 78))
+		# 23f8e6a2 (CIV-A1/A1F/A2) added 36 normal-mapped straw civilian surfaces to each human pack: 78 -> 114, 75 -> 111.
+		assert(normal_surfaces == (0 if horse else 111 if "female" in path else 114))
 		print("MORPH_UV_NATIVE_IMPORT_PASS ", path, " surfaces=", fixed_surfaces, " morphs=", morph_targets, " normal_mapped=", normal_surfaces)
 		instance.free()
 	quit(0)

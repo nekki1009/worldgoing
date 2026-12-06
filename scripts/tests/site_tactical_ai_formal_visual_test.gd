@@ -273,7 +273,7 @@ func _run() -> void:
 		push_error("Cannot create tactical AI evidence folder")
 		quit(1)
 		return
-	if DisplayServer.get_name() == "headless" or ProjectSettings.get_setting("application/run/main_scene") != "res://scenes/terrain_lab/TerrainLab.tscn":
+	if DisplayServer.get_name() == "headless" or ProjectSettings.get_setting("application/run/main_scene") != "res://scenes/main_menu/MainMenu.tscn":
 		faults.append("Original GPU main scene required")
 		_finish()
 		return
@@ -292,7 +292,7 @@ func _run() -> void:
 		report["release_manifest_sha256_before"] = FileAccess.get_sha256(
 			OS.get_executable_path().get_base_dir().path_join(RELEASE_MANIFEST))
 		report["package_hashes_before"] = _package_hashes()
-	var scene: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
+	var scene: PackedScene = load("res://scenes/terrain_lab/TerrainLab.tscn")
 	lab = scene.instantiate()
 	lab.pause_when_unfocused = false
 	root.add_child(lab)

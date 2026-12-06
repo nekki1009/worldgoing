@@ -7,7 +7,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
-	assert(ProjectSettings.get_setting("application/run/main_scene") == MAIN)
+	assert(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/main_menu/MainMenu.tscn") # The formal entry is the main menu; this fixture loads the Site scene directly.
 	assert(ProjectSettings.get_setting("application/config/version") == "V0.49R")
 	for retired: String in [
 		"scenes/Main.tscn", "scenes/world/WorldMap.tscn",

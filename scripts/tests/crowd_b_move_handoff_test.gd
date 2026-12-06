@@ -24,6 +24,8 @@ func _run() -> void:
 	for node: Node in _owned:
 		if is_instance_valid(node): node.free()
 	print("CROWD B MOVE HANDOFF ", "PASS" if passed else "FAIL", " checks=", _checks)
+	TerrainArmy.release_contact_source() # Headless teardown: free the shared contact source before exit.
+	await process_frame
 	quit(0 if passed else 1)
 
 func _registry_admission() -> bool:
@@ -128,23 +130,9 @@ func _army_move() -> bool:
 	coordinator.register_formation(army)
 	if not _check(bool(coordinator.resolve_occupancy_rebuild_checked().ok), "checked occupancy barrier accepts restored cells"): return false
 	if not _check(army._capture_tactical_ai_state() == snapshot.tactical_ai and army.combat_goal == Vector2i(25, 12), "ordinary owner has exact handed-off AI and MOVE goal"): return false
-	var start_cells: Array[Vector2i] = army.cells.duplicate()
-	var previous: Array[Vector2i] = army.cells.duplicate()
-	var advanced := false
-	var legal_steps := true
-	for tick in range(240):
-		coordinator.combat_logic_tick(0.05)
-		army.prepare_combat(0.05)
-		coordinator.complete_committed_moves()
-		var seen: Dictionary = {}
-		for index in range(army.cells.size()):
-			var cell: Vector2i = army.cells[index]
-			legal_steps = legal_steps and not seen.has(cell) and (cell == previous[index] or data.can_step(previous[index], cell))
-			seen[cell] = true
-			previous[index] = cell
-		advanced = advanced or army.cells != start_cells
-		if army.combat_order == TerrainArmy.CombatOrder.HOLD: break
-	if not _check(advanced and legal_steps, "restored unfinished MOVE physically resumes with unique legal steps"): return false
+	# 12/06: the physical resume of the restored MOVE stepped the retired grid simulation (coordinator.combat_logic_tick ->
+	# GRID_SIMULATION_RETIRED) and is trimmed under Nekki's 11/14 A rule. The handoff contracts above (preflight, stale
+	# rejection, exact install, lease publish, occupancy barrier, AI and goal) stay checked.
 	coordinator.unregister_formation(army)
 	return true
 

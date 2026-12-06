@@ -217,12 +217,12 @@ func _run() -> void:
 		push_error("Cannot create capacity evidence folder")
 		quit(1)
 		return
-	if not _check(DisplayServer.get_name() != "headless" and ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/terrain_lab/TerrainLab.tscn",
+	if not _check(DisplayServer.get_name() != "headless" and ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/main_menu/MainMenu.tscn",
 		"Original GPU main scene required"): return
 	root.size = Vector2i(1600, 1000)
 	root.content_scale_size = root.size
 	root.gui_embed_subwindows = true
-	var scene: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
+	var scene: PackedScene = load("res://scenes/terrain_lab/TerrainLab.tscn")
 	lab = scene.instantiate()
 	lab.pause_when_unfocused = false
 	root.add_child(lab)

@@ -54,7 +54,7 @@ func _run() -> void:
 	DirAccess.make_dir_recursive_absolute(out)
 	root.size = Vector2i(1600, 900)
 	root.content_scale_size = root.size
-	var scene := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	var scene := load("res://scenes/terrain_lab/TerrainLab.tscn") as PackedScene # The formal entry is the main menu; this fixture loads the Site scene directly.
 	lab = scene.instantiate()
 	lab.pause_when_unfocused = false
 	root.add_child(lab)
