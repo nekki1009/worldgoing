@@ -1,7 +1,15 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-06 15:30（台北）
+更新：2026-12-06 19:05（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-06 19:05（台北）FULL_1206E headless 965／965；擊倒醒來卡死是產品問題，已修
+- FULL1206EH（headless 965 項，3 路平行）15:24–18:13 **965／965 全過**。visual 116 項（FULL_1206E_V）等螢幕開著再跑。
+- 產品修正（本段提交）：`site_loot_lifecycle` 戰鬥中叫醒卡住，逐步探針 PROBE1206LOOTA 看到每步只走剩下的 1/60（600 步走 0.001 秒）。`_region_owner_action_limit` 用 ÷60（`action_for_game`）換算擊倒醒來的切點，但擊倒在戰鬥中用戰術時鐘 1:1 倒數（TCM M2）。正式遊戲在「擊倒剛好在另一場戰鬥中結束」時世界會幾乎停住。新增 `TerrainLab._action_for_tactical`（`SiteRuntime.tactical_seconds` 的反算），戰鬥外結果不變。
+- 驗證：VERIFY1206AU 探針一步就醒、loot 群眾與 `--grid` 都過；VERIFY1206AV 擊倒／步進時鐘／冷熱重播相關 81 項全過。loot 兩種模式下一輪 FULL 加入（新 FULL 要換 id）。
+- 還開著：`site_siege_direction_calibration_visual`（攻城梯朝下圖著地點寬 3 像素，校正本來就是 GPU 待驗，要動圖的比例或著地點）；`site_siege_formal_gpu_performance` 畫面時間沒達標。
+- 等 Nekki：§4.1（刪 14 支、2 支只當父類別）、§4.2（工具 14 支加註）、§4.3（房屋受損畫法，建議 A，改法已備好未套用）。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a、a5c21d62 與本段。推送要 Nekki 本人說。
 
 ## 2026-12-06 15:30（台北）F04 工藝門檻時好時壞查清：技能 K1b，測試門檻沒跟上；FULL_1206E 1081 項跑中
 - 報告 §5.2。逐點探針 PROBE1206F04A（3 次重現 1 次）：替補工碰到每日技能結算，工藝 50.001，生產每點快 1.00001 倍；收據記實際工時（K1b 設計就是不乘倍率），所以 720 秒的批次 719.9994 秒完成。不是工時漏記，產品沒錯。

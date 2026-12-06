@@ -8850,7 +8850,7 @@ func _region_owner_action_limit(maximum: float, combat_left: float) -> float:
 		if not actor_present(actor): continue
 		if actor.is_moving(): limit = minf(limit, maxf(ACTION_TIME_EPSILON, actor._movement_duration - actor._movement_elapsed))
 		if actor.knockout_left > 0.0:
-			limit = minf(limit, RegionSaveSlot.GameplayClock.action_for_game(actor.knockout_left, simulation_speed, minf(maximum, combat_left)))
+			limit = minf(limit, _action_for_tactical(actor.knockout_left, minf(maximum, combat_left)))
 	for team: TerrainArmy in combat_armies:
 		if not team.combat_enabled: continue
 		if float(team._order_delay) > ACTION_TIME_EPSILON: limit = minf(limit, float(team._order_delay))
@@ -8870,6 +8870,17 @@ func _region_owner_action_limit(maximum: float, combat_left: float) -> float:
 			var duration := 12.0 if str(feature.ladder.pending) == "deploy" else 8.0
 			limit = minf(limit, maxf(ACTION_TIME_EPSILON, duration - float(feature.ladder.progress)))
 	return limit
+
+
+## The action seconds after which `tactical` seconds of the tactical clock have passed, `combat_action` of them in combat:
+## the inverse of SiteRuntime.tactical_seconds (combat seconds 1:1, the rest at the game rate). Knockouts count down on
+## this clock (TCM M2), so their endpoint clip uses it; the game-rate clip (/60) approached a knockout ending during
+## combat in steps of 1/60 of what was left and never reached it (2026-12-06, site_loot_lifecycle hang).
+func _action_for_tactical(tactical: float, combat_action: float) -> float:
+	var speed := maxf(simulation_speed, 0.000001)
+	var combat := maxf(0.0, combat_action)
+	if tactical <= combat * speed: return tactical / speed
+	return combat + (tactical - combat * speed) / (SiteRuntime.GAME_RATE * speed)
 
 
 ## Formula progress reuses the original complete Site stages. Its local replay
