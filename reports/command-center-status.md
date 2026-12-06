@@ -1,7 +1,16 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-07 00:55（台北）
+更新：2026-12-07 02:55（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-07 02:55（台北）區域每遊戲日成本減半：148→72 秒（M2＋R，本機，FULL_1207A_H 跑中）
+- 長跑探針（現成人物 captain、16 倍速、1 遊戲日）：每個區域步固定約 25 ms，不管多寬；成本就是步數。理想 2,700 步，實際 5,880 步：1/30 秒的整步被分鐘邊界（1,440 次）和工作重試（30 秒後，1,800 次）切開後，尾巴再跑一步。
+- 4af3fb3f：路徑搜尋每次只讀一次固定阻擋，prison_blocked 4.07→1.99 s／遊戲日（FAM1207A 50／50）。住宿出席預判、共用 layouts 答案相同但沒變快，已還原。
+- 4a3cb3ce（M2）：一步的開頭和結尾都不在戰鬥時間時，被端點切短就收掉這個整步，尾巴留在時間欠帳；冷補算同規則。5,880→4,170 步，148→108 s。時鐘家族 CLK1207B 13／13（第一輪抓到「戰鬥轉和平那步」不該收，已改）。
+- 4ef7ec4f（R）：工人找不到工作，改成等到下一個整分鐘（+5e-9 秒，落在工作容差內，不會在邊界前留下近零步）。4,170→2,900 步，108→72 s；1 遊戲日牆鐘 153→75 s。工作家族 RETRY1207A 19／19。行為差別：閒著的工人最慢晚 30 秒發現新工作，平均等待不變。Nekki 不要的話還原 4ef7ec4f 即可。
+- 計畫與數字：reports/region-step-count-plan-20261207.md。B（11/28 重用第一次檢查）維持不做。
+- FULL_1207A_H（FULL_1206F_H 換標籤 1207a／f7a，967 項）02:50 起跑。visual 119 項要螢幕開著再跑。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a、a5c21d62、f37ff1f7、8b3331a7、330a7407、ca432826、3590e0dd、4717b6a3、fa31c4fb、4af3fb3f、4a3cb3ce、4ef7ec4f 與本段。推送要 Nekki 本人說。
 
 ## 2026-12-07 00:55（台北）FULL_1206F 1086 項全過
 - FULL_1206F（FULL_1206E 換標籤 1206f／f6f，加 `site_loot_lifecycle` 群眾與 `--grid`、`site_building_economy_ui`、`site_building_occlusion_recheck`、`site_siege_formal_gpu_performance`）：visual 119 項 20:24–20:58（118 平行過，正式攻城 GPU 平行沒過、單獨重跑過；`site_military_building_visual` 平行 72 秒就過）；headless 967 項 20:59–00:54 **967／967 平行全過**。
