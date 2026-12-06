@@ -1,7 +1,18 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-06 06:05（台北）
+更新：2026-12-06 09:50（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-06 09:50（台北）舊測試第三輪：2 個存檔被拒的產品修正，退役 22 支，FULL_1206C 1055 項
+- 報告：reports/old-test-sweep-20261206c.md（§4 有兩組要 Nekki 決定）。
+- 產品修正 8ab4f968（本機未推送）：
+  - 攻城器殘骸清掉、移除或取消建造時，指向那台車的軍餉來源、稅收來源和國庫綁定一起解除（SiteRuntime.release_finance_vehicle）。以前 NPC 財政 AI 綁了衝車，衝車清掉後整個 Site 每次存檔都被拒。
+  - 跨 Site 旅行轉換編號時，攻城器的繳獲來源 technology_capture 當成歷史紀錄不轉換。以前目的地 Site 每次存檔都被拒（CORRUPT_SAVE 攻城繳獲來源）。
+- 測試修正與退役 e088019e：compound stop／ko、殘骸 native_flight、B 移交（剪網格段）、染色契約、morph 數量（CIV-A1 多 36 面）、12 支 visual 入口改直載 TerrainLab；依 11/14 A 規則刪 22 支、5 支加註只當父類。8aa086f6：8 支收尾。
+- 下一輪全套：FULL_1206C.json（1055＝FULL_1206B 換 id 1206c＋本輪 159 項，新 id f6c001–f6c159）。還沒跑過。
+- 環境發現：螢幕關掉時（今天 07:31 起），本機所有垂直同步視窗只剩約 6 fps，靠幀數推進的 visual 測試慢 3 倍或逾時。visual 批次前先跑 res://scripts/tools/display_fps_probe.gd（visual，低於 30 fps 會 exit 1）。CONTINUOUS_SWITCH/keep_display_on.ps1 只能讓開著的螢幕不睡，叫不醒已關的螢幕。
+- 待辦：VERIFY1206W（visual 13 項，含 `--grid --site-test-ui` 5 支）等螢幕開著再跑；F04 工藝門檻時好時壞（收據工時偶爾少 0.0006 秒，7 次失敗 4 次），查清前不入 FULL；§5.2 其餘 visual 失敗。
+- 本機未推送：8aa086f6、8ab4f968、e088019e 與本段。推送要 Nekki 本人說。
 
 ## 2026-12-06 06:05（台北）FULL_1206A 895／895；退役已套用；群眾 Site 死亡許可修好
 - FULL_1206A 02:20–05:43 **895／895 平行全過**。
