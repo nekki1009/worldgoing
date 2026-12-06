@@ -8,20 +8,20 @@ const Housing = preload("res://scripts/terrain_lab/site_housing.gd")
 const ResidentWork = preload("res://scripts/terrain_lab/site_resident_work.gd")
 const PersonSkills = preload("res://scripts/terrain_lab/person_skills.gd") # 技能 K1a: work trains the task's line.
 ## A worker who found no work (or whose route was blocked) tries again at the next whole game minute (2026-12-07; was
-## 30 game s after the failure). A retry endpoint must be a Region step edge, and 30 s after a failure almost never was
-## one: it cut ~1,750 steps a game day (the captain town at x16, ~25 ms a step). The minute edge is already a step edge,
-## so the retry shares it; a first wait is still 30 s on average, a repeated failure retries once a minute. The wait
-## ends RETRY_EDGE_LATE after the edge: the Site minute phase drifts ~1e-10 s from the step sums, and a retry a hair
-## before the edge would leave a near-zero step up to the edge; 5e-9 is inside PersonFatigue.WORK_PLAN_EPS, so the
-## retry is due at the edge. Under 1 s to the edge it waits for the following minute.
-const RETRY_EDGE_LATE := 0.000000005
-
+## 30 game s after the failure). A retry endpoint cut the Region step it fell in, and 30 s after a failure almost never
+## was a step edge: ~1,750 extra steps a game day (the captain town at x16, ~25 ms a step). A minute retry is no
+## endpoint (next_work_event_seconds / prepared_retry_endpoint skip it): the Site minute edge already ends a Region step,
+## the wait reaches zero there within PersonFatigue.WORK_PLAN_EPS, and the worker retries at the next step's start. A
+## first wait is still 30 s on average; a repeated failure retries once a minute. Under 1 s to the edge it waits for the
+## following minute. (A first try ended the wait 5e-9 s after the edge and kept it an endpoint: steps then ended 5e-9
+## past a minute, the minute clock dropped that residue, and a released village replaying the journal refused it,
+## REGION_OWNER_UNCLIPPED_ENDPOINT in region_idle_release_test.)
 static func retry_wait_for_phase(phase: float) -> float:
 	var left := (1.0 - phase) * 60.0
-	if left < 1.0: left += 60.0
-	return left + RETRY_EDGE_LATE
+	return left + 60.0 if left < 1.0 else left
 
-func _retry_wait() -> float:
+func _retry_wait(identity: int) -> float:
+	_minute_retry[identity] = true
 	return retry_wait_for_phase(float(lab.terrain.site.get("phase", 0.0)))
 const WORK_PROVIDER := "work_team"
 var lab: Variant
@@ -29,6 +29,7 @@ var unavailable := Callable() # Other original action/training owners, pure quer
 var vehicle_blocked := Callable() # Optional original vehicle owner, pure occupancy query.
 var _active_ids: Dictionary = {}
 var _retry_left: Dictionary = {}
+var _minute_retry: Dictionary = {} # identity -> true: its wait ends at a minute edge (_retry_wait), not an endpoint
 var _working: Dictionary = {}
 ## 技能 K1d: this step's skill credits [row, line, seconds, target, identity], credited together at the step's end so
 ## co-workers on one target can teach each other (師徒同工).
@@ -83,6 +84,7 @@ func init(context: Variant) -> void:
 	lab.terrain.set_meta(&"site_work_team", weakref(self))
 	_active_ids.clear()
 	_retry_left.clear()
+	_minute_retry.clear()
 	_working.clear()
 	_manual_hits.clear()
 	_routes.clear()
@@ -448,7 +450,7 @@ func _advance_selected(seconds: float, prepare_only: bool = false) -> Dictionary
 				selected = SiteRuntime.choose_task(lab.terrain, person.cell, searched, task, row.cargo, excluded, int(team.faction_id))
 			SiteRuntime.assign_task(lab.terrain, selected, task)
 			if not bool(selected.ok):
-				_retry_left[identity] = _retry_wait()
+				_retry_left[identity] = _retry_wait(identity)
 				continue
 		var claim := SiteRuntime.work_claim_key(task)
 		if claims.has(claim) and int(claims[claim]) != identity:
@@ -470,7 +472,7 @@ func _advance_selected(seconds: float, prepare_only: bool = false) -> Dictionary
 			var next := _next_step(identity, person.cell, destination, _search_occupied(team, index, threats))
 			if next == TerrainArmy.INVALID_CELL or not _work_step(person, next):
 				_routes.erase(identity)
-				_retry_left[identity] = _retry_wait()
+				_retry_left[identity] = _retry_wait(identity)
 				task["status"] = "路程或原步进预约受阻，等待"
 			continue
 		_routes.erase(identity)
@@ -746,7 +748,7 @@ func next_work_event_seconds() -> float:
 	var earliest := INF
 	for identity: int in active_ids():
 		var pending := float(_retry_left.get(identity, 0.0))
-		if pending <= 0.0: continue
+		if pending <= 0.0 or _minute_retry.has(identity): continue
 		var person := _person(identity)
 		if person.is_empty(): continue
 		var task: Dictionary = person.row.get("work_task", {})
@@ -758,7 +760,7 @@ func prepared_retry_endpoint() -> float:
 	var earliest := INF
 	for identity: int in _prepared_retry:
 		var pending := float(_retry_left.get(identity, 0.0))
-		if pending > 0.0: earliest = minf(earliest, pending)
+		if pending > 0.0 and not _minute_retry.has(identity): earliest = minf(earliest, pending)
 	return earliest # Includes a retry established by this start-point preparation.
 
 func _consume_prepared_retry(seconds: float) -> void:

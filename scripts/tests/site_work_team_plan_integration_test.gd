@@ -338,7 +338,8 @@ func _retry_and_retime() -> void:
 	var wait: float = SiteWorkTeam.retry_wait_for_phase(float(data.site.get("phase", 0.0))) # 2026-12-07: the next whole game minute
 	requests = fixture.crew.prepare_work_requests(60.0, 1.0)
 	_check(requests.is_empty(), "No original target admits zero work")
-	_near(fixture.crew.prepared_retry_endpoint(), wait, "Prepare's new failed selection establishes a positive retry endpoint")
+	_near(float(fixture.crew._retry_left[identity]), wait, "Prepare's new failed selection waits until the next whole game minute")
+	_check(fixture.crew.prepared_retry_endpoint() == INF and fixture.crew.next_work_event_seconds() == INF, "A minute retry is no step endpoint (the minute edge already is one)")
 	_check(fixture.crew.retime_prepared_interval(1.0, 1.0 / 60.0).ok, "New retry can clip without selecting twice")
 	plan = PersonFatigue.plan_work_interval(requests, 1.0)
 	fixture.crew.advance(1.0, plan)
