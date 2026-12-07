@@ -1,7 +1,14 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-07 08:55（台北）
+更新：2026-12-07 11:20（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-07 11:20（台北）S1 commit 檔一步驗一次（daba42bd，211／211）；P 實測 416→383 s，等 Nekki
+- 剖析兩艘 NPC 船（two_npc_sea 友好 457 s）：每個區域步做 14 次在途隊伍的原 owner 證明，每次都重開最新 commit 檔算 SHA-256（約 0.45 ms），加上整個隊伍轉位元組比對。
+- daba42bd（S1，答案相同）：同一區域步內同一份已知 commit 只驗一次檔，存檔槽自己寫新 commit 就重驗，步外照舊。友好 457→416 s；存檔家族 SAVE1207S1 211／211 過（敵對 382→332 s）。
+- P（提案，未進 repo）：同一步內同一支隊伍第一次證明成功後沿用結果，前提是隊伍物件、存檔世代、registry、兩個時鐘、原 Lab 與輸入雜湊、模式 revision 等都沒變。代價是步中就地改隊伍內容的錯誤晚一步才抓到。PROBE1207SEA6（--patch 載入候選版）：416→383 s，通過，檢查數 55,543 一樣；每支在途隊伍每步約 0.9 ms，交戰合併時約 7 ms。等 Nekki 決定，見 reports/region-step-count-plan-20261207.md §3.6、§5。
+- 下一個：援糧多路測試（464 s）剖析 PROBE1207FOOD1 跑中。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a、a5c21d62、f37ff1f7、8b3331a7、330a7407、ca432826、3590e0dd、4717b6a3、fa31c4fb、4af3fb3f、4a3cb3ce、4ef7ec4f、041140f0、0b8cc568、fde08993、9bc35f53、3bc261c7、2153872d、701618be、63ba8ca8、daba42bd 與本段。推送要 Nekki 本人說。
 
 ## 2026-12-07 08:55（台北）visual 118／119（1 項測試假設已修）；同答案捷徑 O1–O3 約 −7 s／遊戲日
 - FULL_1207B_V（visual 119 項，單工，螢幕 60 fps）06:55–08:05：118 過，正式攻城 GPU 效能關卡單工也過。`site_barracks_types_training_crowd` 是同類測試假設（暖身 90 步跨過一個分鐘邊界，收掉的 1 秒留在欠帳）：2153872d 改成「Site 時鐘＋欠帳」，FAM1207O_V 重驗過。連同 headless，**FULL_1207B 1086 項全過**。
