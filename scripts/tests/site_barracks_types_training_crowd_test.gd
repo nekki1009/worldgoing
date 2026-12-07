@@ -59,7 +59,10 @@ func _exercise_types_native_training(kind: String, camp_type: String) -> Diction
 	entry = controller._supply_entry(owner)
 	for _warmup: int in range(90): lab._advance_action_time(TerrainLab.EXCHANGE_ACTION_STEP)
 	assert(host.active and host.last_event_error.is_empty(), str(host.last_event_error))
-	_types_near(Runtime.now(data) * 60.0, SiteController.Sustain.MEAL - 3.0, "Equal native training fixture epoch")
+	# 2026-12-07 (TerrainLab._close_cut_quantum): the minute edge 180 s before the meal cuts a peaceful step, which closes
+	# its quantum; the unpaid second waits in the backlog, and later steps stay on the minute grid. The Site clock plus that
+	# backlog is the fixture epoch (the six-second common interval below still crosses the meal).
+	_types_near(Runtime.now(data) * 60.0 + lab._action_time_remainder * 60.0 * lab.simulation_speed, SiteController.Sustain.MEAL - 3.0, "Equal native training fixture epoch")
 	assert(host.set_formation_fields(owner.formation_index, {"training": 100.0, "fatigue": 20.0, "fatigue_rest": PersonFatigue.REST_DELAY}))
 	var checked := TypesGround.inspect(controller, int(owner.team_id), key)
 	var original := _types_people(controller, identities)
