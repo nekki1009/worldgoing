@@ -173,36 +173,61 @@ static func _attends(lab: Variant, identity: int, ignored_job: Dictionary = {}, 
 	if lab.site_controller.vehicles.is_operator(identity) or lab.site_controller.vehicles.is_siege_crew(identity) or not lab.site_controller.vehicles.ship_for_person(identity).is_empty(): return false
 	return true
 
-static func attendance_input(lab: Variant) -> Array[Dictionary]:
+## `memo` (optional): one publish of the housing inputs (CrowdSite's step and its prepare) calls attendance_input and
+## then recovery_multiplier for every roster, with only native input setters between them, so every read here sees the
+## same Site. They share {"layouts": {}, "people": {}, "attends": {}}: a house's layout, a person's view and a
+## person's _attends answer are read once a publish (2026-12-07: the captain town read each resident and built each
+## house's layout about four times a Region step, ~4 s a game day).
+static func _memo_person(lab: Variant, identity: int, memo: Variant) -> Dictionary:
+	if memo is Dictionary:
+		var people: Dictionary = memo.people
+		if people.has(identity):
+			return people[identity]
+		var person: Dictionary = lab.site_controller.person_actions._person(identity, false)
+		people[identity] = person
+		return person
+	return lab.site_controller.person_actions._person(identity, false)
+
+static func _memo_attends(lab: Variant, identity: int, layouts: Dictionary, person: Dictionary, memo: Variant) -> bool:
+	if memo is Dictionary:
+		var attends: Dictionary = memo.attends
+		if attends.has(identity):
+			return bool(attends[identity])
+		var answer := _attends(lab, identity, {}, layouts, person)
+		attends[identity] = answer
+		return answer
+	return _attends(lab, identity, {}, layouts, person)
+
+static func attendance_input(lab: Variant, memo: Variant = null) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
-	var layouts := {}
+	var layouts: Dictionary = memo.layouts if memo is Dictionary else {}
 	for identity: String in lab.terrain.site.get("housing", {}):
 		# Only a crowd body gives a row, so nobody else is checked (2026-11-27, town frame time).
-		var person: Dictionary = lab.site_controller.person_actions._person(int(identity), false)
+		var person: Dictionary = _memo_person(lab, int(identity), memo)
 		if person.is_empty() or not person.owner is CrowdOwner: continue
 		# 平民 C1c: a resident inside his house (natively absent "at home", or any other absence) is off the field. The
 		# native refuses an attendance row for him (can_act), and that refusal stopped every crowd step of the Site, its
 		# clock included, from the moment the first resident went in (found 2026-11-21, CA-05 household test).
 		if int(person.owner.crowd_site._absent_kind(int(person.unit))) != 0: continue
-		if not _attends(lab, int(identity), {}, layouts, person): continue
+		if not _memo_attends(lab, int(identity), layouts, person, memo): continue
 		rows.append({"unit": int(person.unit), "cell": int(relation(lab, int(identity)).cell)})
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.unit) < int(b.unit))
 	return rows
 
-static func recovery_multiplier(lab: Variant, rows: Array) -> float:
+static func recovery_multiplier(lab: Variant, rows: Array, memo: Variant = null) -> float:
 	if lab == null or lab.terrain == null or lab.site_controller == null or lab.terrain.site.get("housing", {}).is_empty(): return 1.0
 	var living := 0
 	var seen := {}
-	var layouts := {}
+	var layouts: Dictionary = memo.layouts if memo is Dictionary else {}
 	for body: Variant in rows:
 		var identity := int(body.get("person_id"))
 		if seen.has(identity): return 1.0
 		seen[identity] = true
-		var person: Dictionary = lab.site_controller.person_actions._person(identity, false)
+		var person: Dictionary = _memo_person(lab, identity, memo)
 		if person.is_empty(): return 1.0
 		if float(person.hp) <= 0.0: continue
 		living += 1
-		if not _attends(lab, identity, {}, layouts, person): return 1.0
+		if not _memo_attends(lab, identity, layouts, person, memo): return 1.0
 	return MULTIPLIER if living > 0 else 1.0
 
 static func shared_multiplier(lab: Variant, team: TerrainArmy) -> float:

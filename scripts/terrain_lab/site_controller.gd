@@ -4873,8 +4873,7 @@ func _native_siege_work_person_unavailable(identity: int) -> bool:
 	if not lab.terrain.site.get("captivity", {}).get(str(identity), {}).is_empty(): return true
 	var formation: Dictionary = site.formation_state(int(person.owner.formation_index))
 	if int(formation.get("order", -1)) != 0 or bool(formation.get("routed", false)) or bool(formation.get("garrisoned", false)): return true
-	var hot: Dictionary = site.soldier_state(index)
-	if hot.is_empty() or int(hot.get("prison_id", 0)) != 0 or bool(hot.get("captive", false)) or float(hot.get("stagger", 0.0)) > 0.0 or float(hot.get("knock_t", 0.0)) > 0.0 or float(hot.get("act_t", 0.0)) > 0.0 or float(hot.get("exch_cd", 0.0)) > 0.0 or float(hot.get("ranged_cd", 0.0)) > 0.0 or float(hot.get("skill_cd", 0.0)) > 0.0: return true
+	if site.soldier_hot_blocks_work(index): return true
 	var step: PackedInt64Array = site.crowd.siege_person_state(index)
 	if step.size() != 8 or int(step[0]) != 0 or int(step[3]) > 0: return true
 	var controlled: PackedInt64Array = site.crowd.controlled_step_state(index)

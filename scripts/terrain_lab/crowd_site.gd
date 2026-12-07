@@ -259,6 +259,25 @@ func team_record(formation: int) -> Dictionary:
 	return {}
 
 
+## Whether a soldier's hot state stops WorkTeam work (SiteController._native_siege_work_person_unavailable): a prison or
+## captive row, or any stagger / knock / action / exchange / ranged / skill timer. On the plain CrowdSite over the
+## native ArmyCrowd it reads the packed values and refs directly, the same fields soldier_state would name (2026-12-07:
+## the dictionary, with its three extra native reads, was built for every active worker every Region step); any other
+## soldier_state keeps its own path.
+func soldier_hot_blocks_work(index: int) -> bool:
+	if get_script().get_base_script() == null and crowd != null and crowd.get_class() == "ArmyCrowd" and crowd.get_script() == null:
+		if index < 0 or index >= int(crowd.soldier_count()): return true
+		var values: PackedFloat64Array = crowd.get_soldier_state(index)
+		var refs: PackedInt64Array = crowd.soldier_refs(index)
+		var count := mini(values.size(), SOLDIER_FIELDS.size())
+		if refs.size() >= 3 and int(refs[2]) != 0: return true
+		if count > 6 and bool(values[6]): return true
+		for field: int in [5, 20, 21, 17, 18, 19]: # stagger, knock_t, act_t, exch_cd, ranged_cd, skill_cd
+			if count > field and float(values[field]) > 0.0: return true
+		return false
+	var hot: Dictionary = soldier_state(index)
+	return hot.is_empty() or int(hot.get("prison_id", 0)) != 0 or bool(hot.get("captive", false)) or float(hot.get("stagger", 0.0)) > 0.0 or float(hot.get("knock_t", 0.0)) > 0.0 or float(hot.get("act_t", 0.0)) > 0.0 or float(hot.get("exch_cd", 0.0)) > 0.0 or float(hot.get("ranged_cd", 0.0)) > 0.0 or float(hot.get("skill_cd", 0.0)) > 0.0
+
 func soldier_state(index: int) -> Dictionary:
 	if crowd == null or index < 0 or index >= int(crowd.soldier_count()):
 		return {}
@@ -1472,14 +1491,15 @@ func step(elapsed: float, game_seconds: float, combat_left: float) -> bool:
 		return false
 	var housing_input_supported := crowd.has_method("set_housing_recovery_input") and crowd.has_method("set_housing_attendance_input")
 	if housing_input_supported:
-		for attendance: Dictionary in Site.Housing.attendance_input(lab):
+		var housing_memo := {"layouts": {}, "people": {}, "attends": {}} # One publish reads one Site (Housing.attendance_input).
+		for attendance: Dictionary in Site.Housing.attendance_input(lab, housing_memo):
 			# Whom the native does not hold at his door this step (a step of his own still held, a body still creeping at
 			# 0.004 cells/s: it asks for less than 0.001) simply does not attend it; it clears the row itself. Refusing the
 			# whole step stopped the Site's clock, and an unopened settlement could not be opened any more: its catch-up met
 			# the same refusal every time, frame after frame (INVALID_HOUSING; found 2026-11-26).
 			crowd.set_housing_attendance_input(int(attendance.unit), int(attendance.cell))
 		for roster: Dictionary in rosters:
-			var housing_multiplier: float = Site.Housing.recovery_multiplier(lab, roster.units)
+			var housing_multiplier: float = Site.Housing.recovery_multiplier(lab, roster.units, housing_memo)
 			if not bool(crowd.set_housing_recovery_input(int(roster.crowd_formation), housing_multiplier)):
 				last_event_error = SiteRuntime.fail("INVALID_HOUSING")
 				return false
@@ -5364,10 +5384,11 @@ func prepare_work_fatigue_recovery_inputs() -> Dictionary:
 	for roster: Dictionary in rosters:
 		var multiplier: float = Site.Garrison.recovery_multiplier(lab, str(roster.get("garrison_feature_id", "")), int(roster.faction_id), roster.units)
 		if not bool(crowd.set_recovery_input(int(roster.crowd_formation), multiplier)): return SiteRuntime.fail("INVALID_GARRISON")
-	for attendance: Dictionary in Site.Housing.attendance_input(lab):
+	var housing_memo := {"layouts": {}, "people": {}, "attends": {}} # One publish reads one Site (Housing.attendance_input).
+	for attendance: Dictionary in Site.Housing.attendance_input(lab, housing_memo):
 		crowd.set_housing_attendance_input(int(attendance.unit), int(attendance.cell)) # A refused row is no attendance (step).
 	for roster: Dictionary in rosters:
-		if not bool(crowd.set_housing_recovery_input(int(roster.crowd_formation), Site.Housing.recovery_multiplier(lab, roster.units))): return SiteRuntime.fail("INVALID_HOUSING")
+		if not bool(crowd.set_housing_recovery_input(int(roster.crowd_formation), Site.Housing.recovery_multiplier(lab, roster.units, housing_memo))): return SiteRuntime.fail("INVALID_HOUSING")
 	# The original fatigue housing guard reads the actual host wish. Publish
 	# the same original input before its read-only endpoint query, as step does.
 	var housing_busy: bool = lab.site_controller.person_actions.job_for(int(lab.controlled_person_id())).get("kind", "") == "housing_return"

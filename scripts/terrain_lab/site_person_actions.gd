@@ -2366,11 +2366,19 @@ func begin_housing_return(person_id: int, requester_id: int, flee: bool = false)
 ## (CrowdSite.stands_in_cell). The margin alone held the 3x3 cells around each standing person: a team parked beside a
 ## door, or two residents in one cell, refused a return for good, and whoever stayed out kept the residents' shared
 ## fatigue pool from resting (2026-12-01).
+## Each route's blocker is asked about the destination first: path_between only enters a cell its blocker admits, so a
+## refused destination has no route, and the search found that out only after flooding every reachable cell. A resident
+## whose door slot lay in a neighbour's margin did that every half action second on the way home (the captain town:
+## ~120 such searches a game day, ~30 ms each; 2026-12-07). The blocker's reads are pure and its memo is the one the
+## search would fill, so every answer is the same.
 func walk_route(person: Dictionary, destination: Vector2i) -> Array[Vector2i]:
 	var identity := int(person.person_id)
-	var route: Array[Vector2i] = lab.terrain.path_between(person.cell, destination, prison_route_blocker([identity]))
+	var route: Array[Vector2i] = []
+	var careful := prison_route_blocker([identity])
+	if not bool(careful.call(destination)): route = lab.terrain.path_between(person.cell, destination, careful)
 	if route.is_empty() and person.cell != destination and person.owner is CrowdOwner:
-		route = lab.terrain.path_between(person.cell, destination, prison_route_blocker([identity], [], true))
+		var tight := prison_route_blocker([identity], [], true)
+		if not bool(tight.call(destination)): route = lab.terrain.path_between(person.cell, destination, tight)
 	return route
 
 func _housing_job_context(job: Dictionary) -> Dictionary:
