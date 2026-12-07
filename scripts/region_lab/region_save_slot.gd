@@ -2303,16 +2303,20 @@ var _route_context_cache: Dictionary = {} # source key -> detached TerrainData
 var _route_context_cache_order: Array[String] = []
 var _route_context_file_navigation: Dictionary = {} # file key -> source navigation_revision
 
-## Site fields that move every step and never reach a route snapshot's navigation:
-## Env.navigation_for_state and RegionRoute read none of them (only ecology_info
-## reads minute/phase). Measured on carried blocked (4,800 calls): phase,
-## fire_settlement and simulation_settlement changed on 4,799, minute on 40.
-const ROUTE_CONTEXT_CLOCK_FIELDS := ["phase", "minute", "fire_settlement", "simulation_settlement"]
+## The only Site fields a route snapshot's readers use (Q2, Nekki 2026-12-07): Env.navigation_for_state rebuilds its
+## indexes from `features` (with SiteRuntime.feature_geometry), `vehicles` (siege tower surfaces and their claims) and the
+## resource index (`changes` merged over resource_base); RegionRoute reads `vehicles` (moored ships in sea action steps)
+## and whether the Site is empty; every other reader (route tables, components, contact navigation, party frame geometry)
+## reads the rebuilt layers only. Hashing the whole live Site (people, stores, work, accounts: 0.33 ms, 7 times a step
+## for one travelling land party next to it) also rebuilt the snapshot whenever any of those moved. A kept snapshot
+## still carries the Site copy it was built with; no reader looks past these fields. A reader of another Site field
+## must add it here.
+const ROUTE_CONTEXT_SITE_FIELDS := ["features", "vehicles", "changes"]
 
 static func _live_route_key(original: TerrainData) -> String:
-	var site: Dictionary = original.site.duplicate()
-	for field: String in ROUTE_CONTEXT_CLOCK_FIELDS: site.erase(field)
-	return "live|%d|%d|%d|%d|%d" % [original.get_instance_id(), original.navigation_revision, hash(site), hash(original.parameters), hash(original.resource_base)]
+	var read: Array = [original.site.is_empty()]
+	for field: String in ROUTE_CONTEXT_SITE_FIELDS: read.append(original.site.get(field))
+	return "live|%d|%d|%d|%d|%d" % [original.get_instance_id(), original.navigation_revision, hash(read), hash(original.parameters), hash(original.resource_base)]
 
 func clear_route_context_cache() -> void:
 	for cached: TerrainData in _route_context_cache.values(): RegionRoute.unregister_readonly_body(cached)
