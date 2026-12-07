@@ -811,6 +811,7 @@ func begin_region_step_reads() -> void:
 	if _region_step_read_depth == 0:
 		_region_step_known_files = []
 		_region_step_party_proofs.clear()
+		_region_step_route_previews.clear()
 	_region_step_read_depth += 1
 
 func end_region_step_reads() -> void:
@@ -818,6 +819,7 @@ func end_region_step_reads() -> void:
 	if _region_step_read_depth == 0:
 		_region_step_known_files = []
 		_region_step_party_proofs.clear()
+		_region_step_route_previews.clear()
 
 ## [intact, no successor] of the known commit: its file still holds the bytes it was validated with, and the next
 ## generation's file does not exist (no successor is looked for when it is not intact).
@@ -9669,6 +9671,9 @@ func _region_land_route_preview(party: Dictionary, plan: Dictionary, path: Strin
 	if index + 1 < plan.steps.size(): coordinates.append(Vector2i(int(plan.steps[index + 1].site[0]), int(plan.steps[index + 1].site[1])))
 	var prepared := prepare_region_route_context(null, input, coordinates)
 	if not prepared.ok: return prepared
+	var preview_key: Array = _region_step_route_preview_key(party, plan, path, to, moving, coordinates, prepared)
+	var kept_preview: Dictionary = _region_step_route_preview_hit(preview_key, party)
+	if not kept_preview.is_empty(): return kept_preview
 	var context: Dictionary = prepared.context
 	context.capabilities.start_cell = Vector2i(int(node.cell[0]), int(node.cell[1]))
 	context.capabilities.vehicle_poses = node.vehicle_poses.duplicate(true)
@@ -9689,6 +9694,7 @@ func _region_land_route_preview(party: Dictionary, plan: Dictionary, path: Strin
 				"position": {"site": node.site.duplicate(), "component": int(node.component), "step_index": index, "fraction": 1.0}}
 		coordinates = [Vector2i(int(plan.steps[index].site[0]), int(plan.steps[index].site[1])),
 			Vector2i(int(plan.steps[index + 1].site[0]), int(plan.steps[index + 1].site[1]))]
+		preview_key = []
 		prepared = prepare_region_route_context(null, input, coordinates)
 		if not prepared.ok: return prepared
 		context = prepared.context
@@ -9765,7 +9771,48 @@ func _region_land_route_preview(party: Dictionary, plan: Dictionary, path: Strin
 	outcome.position = {"site": actual.site.duplicate(), "component": int(actual.component),
 		"step_index": int(actual.index), "fraction": clampf((float(candidate.upkeep.distance) - before_node) / maxf(0.000001, float(plan.steps[int(actual.index)].metres)), 0.0, 1.0)}
 	outcome.arrived = candidate.upkeep.distance >= float(plan.metres) - 0.00000001 and not candidate.upkeep.has("route_blocked")
+	_region_step_remember_route_preview(preview_key, outcome)
 	return outcome
+
+## Q1 (2026-12-07): a travelling land party's route was previewed 5 times a Region step with the same inputs (the
+## endpoint forecast, the contact breaks and the two contact positions, the interval preparation), each ~0.6 ms past its
+## route context (seam entry check, current leg, upkeep advance). Inside one Region step (begin_region_step_reads) the
+## answer is kept under its whole input: the party's and the plan's bytes, the path, the end, moving, the world clock,
+## the route context's revision and its detached Site bodies, the slot's RegionData and the weather switch. A refused
+## preview and one that entered the next leg (a second route context) are not kept; outside a step nothing is kept.
+var _region_step_route_previews: Array = [] # [key, outcome without source_party], this step only
+
+func _region_step_route_preview_key(party: Dictionary, plan: Dictionary, path: String, to: float, moving: bool,
+		coordinates: Array[Vector2i], prepared: Dictionary) -> Array:
+	if _region_step_read_depth <= 0: return []
+	var bodies: Array = []
+	for coordinate: Vector2i in coordinates: bodies.append(_region_route_snapshot.get(coordinate))
+	var registry: Variant = control.get("faction_registry", {})
+	var weather: bool = registry is Dictionary and RegionWeather.enabled(registry)
+	return [path, to, moving, float(control.logical_game_seconds), str(prepared.get("revision", "")), weather, source,
+		bodies, var_to_bytes(party), var_to_bytes(plan)]
+
+func _region_step_route_preview_hit(key: Array, party: Dictionary) -> Dictionary:
+	if key.is_empty(): return {}
+	for kept: Array in _region_step_route_previews:
+		var other: Array = kept[0]
+		if other[0] != key[0] or other[1] != key[1] or other[2] != key[2] or other[3] != key[3] or other[4] != key[4] \
+				or other[5] != key[5] or not is_same(other[6], key[6]) or other[7].size() != key[7].size():
+			continue
+		var same_bodies := true
+		for index: int in key[7].size():
+			if not is_same(other[7][index], key[7][index]): same_bodies = false
+		if not same_bodies or other[8] != key[8] or other[9] != key[9]: continue
+		var answer: Dictionary = kept[1].duplicate(true)
+		answer.source_party = party
+		return answer
+	return {}
+
+func _region_step_remember_route_preview(key: Array, outcome: Dictionary) -> void:
+	if key.is_empty() or not outcome.get("ok", false): return
+	var kept := outcome.duplicate()
+	kept.erase("source_party")
+	_region_step_route_previews.append([key, kept.duplicate(true)])
 
 func _region_map_actual_world_target(party: Dictionary) -> Dictionary:
 	var frame: Dictionary = party.upkeep.live.frame
