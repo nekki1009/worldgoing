@@ -1,7 +1,15 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-07 11:20（台北）
+更新：2026-12-07 22:05（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-07 22:05（台北）P、Q1、Q2 都做完：在途隊伍每步的重複驗證與路線快照少一大截
+- 442ae4d2（P，Nekki 11:39「P做啊」）：同一區域步內同一支隊伍的原 owner 證明成功一次就沿用。SAVE1207P 211／211。兩艘船友好 416→383 s。
+- 731128bd（Q1，答案相同）：同一區域步內同輸入的陸路預覽只算一次，鍵是完整內容。逐次比對 40,374 次 0 筆不同；援糧多路 361→342 s；SAVE1207Q1 211／211。
+- 50421053（Q2，Nekki 13:49「做啊」）：活 Site 的路線快照鍵只雜湊會被讀的欄位（features、vehicles、changes、是否為空）。比對版家族 SAVE1207Q2V 每次沿用都重建比對：210／211，唯一失敗是快取測試本身的舊假設（已改成「沒人讀的欄位沿用、有人讀的欄位重建」，14 項檢查過）；唯一的位元組差別是車隊 facing 陣列換成有型別、數值相同，舊鍵同樣分不出。同時段 A/B 援糧多路 340.6→312.4 s。
+- 16:22–21:40 背景通知卡住，中間沒有在跑東西；21:40 起接續。
+- 詳見 reports/region-step-count-plan-20261207.md §3.6、§3.7。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a、a5c21d62、f37ff1f7、8b3331a7、330a7407、ca432826、3590e0dd、4717b6a3、fa31c4fb、4af3fb3f、4a3cb3ce、4ef7ec4f、041140f0、0b8cc568、fde08993、9bc35f53、3bc261c7、2153872d、701618be、63ba8ca8、daba42bd、178f068a、442ae4d2、731128bd、50421053 與本段。推送要 Nekki 本人說。
 
 ## 2026-12-07 11:20（台北）S1 commit 檔一步驗一次（daba42bd，211／211）；P 實測 416→383 s，等 Nekki
 - 剖析兩艘 NPC 船（two_npc_sea 友好 457 s）：每個區域步做 14 次在途隊伍的原 owner 證明，每次都重開最新 commit 檔算 SHA-256（約 0.45 ms），加上整個隊伍轉位元組比對。
