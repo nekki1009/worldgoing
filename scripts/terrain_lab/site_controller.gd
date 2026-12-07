@@ -14726,7 +14726,11 @@ func prepare_native_sustain_point(seconds: float, requests: Array, planned: Dict
 			if until <= 0.0 or seconds > until: return Runtime.fail("SUPPLY_ENDPOINT_NOT_SETTLED")
 		var lower: Dictionary = _native_sustain_point_projection(row.held, prior_lower)
 		if not lower.ok: return lower
-		var upper: Dictionary = _native_sustain_point_projection(row.held, prior_upper)
+		# A projection reads its payments only through the debits that reach this row's food sources. When the work payments
+		# reach none of them, the upper projection is the lower one (perf 2026-12-08: every row of every begin window was
+		# worked out twice, ~0.1 ms each).
+		var upper: Dictionary = lower if _native_sustain_debit_reach(row.held, prior_lower) == _native_sustain_debit_reach(row.held, prior_upper) \
+			else _native_sustain_point_projection(row.held, prior_upper)
 		if not upper.ok: return upper
 		if row.held.kind == "team" and (lower.fully_fed != upper.fully_fed or float(lower.morale_delta) != float(upper.morale_delta)):
 			return Runtime.fail("SUPPLY_WORK_ENDPOINT_COLLISION")
@@ -14753,6 +14757,15 @@ func retime_shared_native_training_begin(seconds: float, requests: Array, begin:
 	return Runtime.ok("Original held training interval retimed without growth/effort")
 
 func validate_native_sustain_point(prepared: Dictionary, runtime_priors: Array = []) -> Dictionary:
+	return _validate_native_sustain_point(prepared, runtime_priors, false)
+
+## The check made in the same breath as prepare_native_sustain_point, before anything is written and with no prior
+## payment: every row's candidate is then its own lower projection (the same held values, the same debits before it), so
+## only the sources are checked again (perf 2026-12-08: it projected every row a third time).
+func validate_fresh_native_sustain_point(prepared: Dictionary) -> Dictionary:
+	return _validate_native_sustain_point(prepared, [], true)
+
+func _validate_native_sustain_point(prepared: Dictionary, runtime_priors: Array, fresh: bool) -> Dictionary:
 	if prepared.get("owner") != self or not is_same(prepared.get("site"), lab.terrain.site) or prepared.get("published") != false:
 		return Runtime.fail("STALE_SOURCE")
 	var payments: Array[Dictionary] = []
@@ -14773,7 +14786,7 @@ func validate_native_sustain_point(prepared: Dictionary, runtime_priors: Array =
 		for source: Dictionary in held.stock_sources:
 			if not source.key.is_empty() and (not is_same(held.stock.get(source.key), source.location) \
 				or not is_same(source.location.get("inventory"), source.inventory)): return Runtime.fail("STALE_SOURCE")
-		var candidate: Dictionary = _native_sustain_point_projection(held, payments)
+		var candidate: Dictionary = row.input if fresh else _native_sustain_point_projection(held, payments)
 		if not candidate.ok: return candidate
 		if held.kind == "team" and (candidate.fully_fed != row.input.fully_fed or float(candidate.morale_delta) != float(row.input.morale_delta) or candidate.damage != row.input.damage):
 			return Runtime.fail("SUPPLY_WORK_ENDPOINT_COLLISION")
@@ -15107,6 +15120,23 @@ func _native_sustain_point_projection(held: Dictionary, payments: Array) -> Dict
 	return Runtime.ok("原Sustain純正時間候選；未扣物／HP", {"held": held, "state": state, "stock": stock,
 		"before_food": before_food, "fully_fed": fully_fed, "morale_delta": morale_delta,
 		"revision_delta": revision_delta, "damage": damage})
+
+## What a payments list means to _native_sustain_point_projection for `held`: per debit, every food source it reaches
+## (the same cargo) in order, with the integer cost of every food and, when it names the source's location, the opened
+## rations. Two lists with the same reach give the same projection.
+func _native_sustain_debit_reach(held: Dictionary, payments: Array) -> Array:
+	var reach: Array = []
+	for debit: Dictionary in payments:
+		for index: int in held.stock_sources.size():
+			var source: Dictionary = held.stock_sources[index]
+			if not is_same(debit.get("cargo"), source.inventory): continue
+			var entry: Array = [index]
+			for food: String in Sustain.FOODS: entry.append(int(debit.get("cost", {}).get(food, 0)))
+			var located: bool = not source.key.is_empty() and is_same(debit.get("location"), source.location)
+			entry.append(located)
+			entry.append(float(debit.get("open_rations", 0.0)) if located else 0.0)
+			reach.append(entry)
+	return reach
 
 func _native_sustain_projection_debits(candidate: Dictionary) -> Array[Dictionary]:
 	var debits: Array[Dictionary] = []

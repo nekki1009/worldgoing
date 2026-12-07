@@ -5065,10 +5065,15 @@ static func house_layout(data: TerrainData, key: String) -> Dictionary:
 	var entrance := int(feature.get("entrance", -1))
 	# The door cells and the other buildings' entrances are read once (2026-11-27: a town's housing attendance spent 2 ms
 	# a frame rescanning every feature for every door cell; the same cells come out).
-	var doors: Array[Dictionary] = _building_entrances(data, feature.cells, int(feature.quarter))
+	var doors: Array[Dictionary] = _house_doors(data, feature)
+	# Only a door's own index is ever looked up, so only entrances on a door are kept (the same answer).
+	var door_indexes := {}
+	for pair: Dictionary in doors: door_indexes[data.index(pair.cell)] = true
 	var other_entrances := {}
 	for other_key: String in data.site.features:
-		if other_key != key: other_entrances[int(data.site.features[other_key].get("entrance", -1))] = true
+		if other_key == key: continue
+		var other_entrance := int(data.site.features[other_key].get("entrance", -1))
+		if door_indexes.has(other_entrance): other_entrances[other_entrance] = true
 	var candidates := {}
 	for pair: Dictionary in doors:
 		var cell: Vector2i = pair.cell
@@ -5094,6 +5099,20 @@ static func house_layout(data: TerrainData, key: String) -> Dictionary:
 		var index := data.index(pair.cell)
 		if index != entrance and connected.has(index): slots.append(index)
 	return ok("住宅門前休息布局", {"id": key, "complete": str(feature.get("stage", "")) == "complete", "entry": data.cell_from_index(entrance), "slots": slots, "capacity": slots.size()})
+
+## A house's door list is a pure function of its cells, its quarter and the map size; it is kept by value (perf
+## 2026-12-08: housing attendance and returns asked house layouts ~55,000 times a game day in a town, each time cutting
+## and sorting the doors again). house_layout only reads the list.
+static var _house_door_cache: Dictionary = {}
+
+static func _house_doors(data: TerrainData, feature: Dictionary) -> Array[Dictionary]:
+	if not feature.get("cells") is Array: return _building_entrances(data, feature.cells, int(feature.quarter))
+	var cached: Variant = _house_door_cache.get([data.size, int(feature.quarter), feature.cells])
+	if cached != null: return cached
+	if _house_door_cache.size() >= 512: _house_door_cache.clear()
+	var doors := _building_entrances(data, feature.cells, int(feature.quarter))
+	_house_door_cache[[data.size, int(feature.quarter), feature.cells.duplicate()]] = doors
+	return doors
 
 static func _housing_in_use(data: TerrainData, key: String) -> bool:
 	for registered: Dictionary in data.site.get("housing", {}).values():

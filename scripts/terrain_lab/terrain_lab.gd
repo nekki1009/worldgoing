@@ -15823,7 +15823,7 @@ func _prepare_native_begin_shared_window_body(maximum: float, combat_begin: floa
 	nb = _combat_profile_stage("nb_capture_prefixes", nb)
 	var supplies: Dictionary = site_controller.prepare_native_sustain_point(float(result.game_seconds), result.requests, accepted.lower)
 	if not supplies.ok: return supplies
-	var supply_check: Dictionary = site_controller.validate_native_sustain_point(supplies)
+	var supply_check: Dictionary = site_controller.validate_fresh_native_sustain_point(supplies)
 	if not supply_check.ok: return supply_check
 	result["sustain"] = supplies
 	nb = _combat_profile_stage("nb_sustain", nb)
