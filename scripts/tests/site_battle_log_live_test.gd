@@ -153,7 +153,12 @@ func _run() -> void:
 			if _finished: return
 			if lab.crowd_site.battle.participants.has(rebel) and lab.crowd_site.battle.participants.size() >= 2: break
 		if not _check(lab.crowd_site.set_soldier_fields(int(lab.crowd_site._index_by_id[rebel]), {"ko": 14400.0}), "the band's only man is knocked out"): return
-	else: lab.crowd_site.apply_environment_damage(rebel, maxf(0.0, _hp(rebel) - 4.0))
+	else:
+		lab.crowd_site.apply_environment_damage(rebel, maxf(0.0, _hp(rebel) - 4.0))
+		# One stun short of a knockout, with no recovery until the next impact: a drawn exchange reaches him too. A lone
+		# cadre may out-score his attackers; in one parallel run's frame timing he won every exchange until all four
+		# were knocked out, the fight went quiet and he stood unhurt for an hour (2026-12-08, also 12/02 and 12/05).
+		if not _check(lab.crowd_site.set_soldier_fields(int(lab.crowd_site._index_by_id[rebel]), {"stun": 99.0, "grace": 1.0e6}), "the cadre is one blow from going down"): return
 	for _frame: int in range(9000):
 		await process_frame
 		if _finished: return
