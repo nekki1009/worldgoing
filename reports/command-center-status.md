@@ -1,7 +1,13 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-07 07:15（台北）
+更新：2026-12-07 08:55（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-07 08:55（台北）visual 118／119（1 項測試假設已修）；同答案捷徑 O1–O3 約 −7 s／遊戲日
+- FULL_1207B_V（visual 119 項，單工，螢幕 60 fps）06:55–08:05：118 過，正式攻城 GPU 效能關卡單工也過。`site_barracks_types_training_crowd` 是同類測試假設（暖身 90 步跨過一個分鐘邊界，收掉的 1 秒留在欠帳）：2153872d 改成「Site 時鐘＋欠帳」，FAM1207O_V 重驗過。連同 headless，**FULL_1207B 1086 項全過**。
+- 701618be（O1–O3，答案相同）：住宅輸入同一次發布共用房子布局／人物資料／出席答案；工作人手可用檢查直接讀原生數值；返家先問目的格擋不擋，擋就不再淹整張圖。等價檢查探針 PROBE1207LRT 整個遊戲日逐次重算比對 0 筆不同；計數 A/B 出席判斷 −20%、布局重建 −34%；返家階段在返家多的那天 13.0→3.4 s。家族 FAM1207O_H 104／104、FAM1207O_V 17／17。
+- 剖析到但不動：供養點與身體前綴再檢查屬「每步準備＋步後全驗」本身，要先寫計畫；返家每半秒重搜整條路要改成沿用舊路線，屬行為改變。詳見 reports/region-step-count-plan-20261207.md §3.5。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a、a5c21d62、f37ff1f7、8b3331a7、330a7407、ca432826、3590e0dd、4717b6a3、fa31c4fb、4af3fb3f、4a3cb3ce、4ef7ec4f、041140f0、0b8cc568、fde08993、9bc35f53、3bc261c7、2153872d、701618be 與本段。推送要 Nekki 本人說。
 
 ## 2026-12-07 07:15（台北）FULL_1207B_H 967 項全過（4 項測試假設修正後單跑過）；visual 跑中；下一輪剖析
 - FULL_1207B_H（headless 967 項）03:45–06:52：963 平行過；4 項沒過，全是測試寫死「一次 `_process`／`_advance_action_time` 付清整段輸入」。M2 之後和平時被分鐘（或移動結束）切短的整步收掉，沒付的尾巴（不到 1/30 秒）留到下一次輸入，產品行為不變。9bc35f53 改成照實際付掉的時間比對（輸入＋前欠帳−後欠帳），並檢查剩下不到一個整步：`crowd_c2_hunger_scene`、`site_battle_window`、`site_controlled_person_actions`、`site_sleep`；重試段 4／4 單跑過，fail=0。
