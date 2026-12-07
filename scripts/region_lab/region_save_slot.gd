@@ -808,12 +808,16 @@ var _region_step_read_depth := 0
 var _region_step_known_files: Array = [] # [known commit, commits path, name, sha256, generation, intact, no successor]
 
 func begin_region_step_reads() -> void:
-	if _region_step_read_depth == 0: _region_step_known_files = []
+	if _region_step_read_depth == 0:
+		_region_step_known_files = []
+		_region_step_party_proofs.clear()
 	_region_step_read_depth += 1
 
 func end_region_step_reads() -> void:
 	_region_step_read_depth = maxi(0, _region_step_read_depth - 1)
-	if _region_step_read_depth == 0: _region_step_known_files = []
+	if _region_step_read_depth == 0:
+		_region_step_known_files = []
+		_region_step_party_proofs.clear()
 
 ## [intact, no successor] of the known commit: its file still holds the bytes it was validated with, and the next
 ## generation's file does not exist (no successor is looked for when it is not intact).
@@ -8481,6 +8485,8 @@ func region_original_party_runtime_proof(token: String, party: Dictionary) -> Di
 	else:
 		if not _region_npc_party_runtime.has(token) or not is_same(_region_npc_party_runtime[token], party): return fail("STALE_REGION_PARTY_OWNER")
 		actual = _region_npc_party_runtime[token]
+	var reused := _region_step_reused_party_proof(token, actual)
+	if not reused.is_empty(): return reused
 	var originals: Dictionary = get_meta(&"region_party_owner_labs", {})
 	var original: TerrainLab = originals.get(token)
 	var fingerprint := TerrainLab._region_party_hash(actual)
@@ -8518,8 +8524,60 @@ func region_original_party_runtime_proof(token: String, party: Dictionary) -> Di
 	proof.game_seconds = float(control.logical_game_seconds)
 	proof.action_seconds = float(control.fire_clock.action_seconds)
 	proof.phase = str(actual.upkeep.get("live", {}).get("phase", proof.phase))
-	return {"ok": true, "party": actual, "lab": original, "proof": proof,
+	var proved := {"ok": true, "party": actual, "lab": original, "proof": proof,
 		"selected_party": durable.party, "original_live_graph": durable.original_live_graph}
+	_region_step_remember_party_proof(token, proved)
+	return proved
+
+## P (2026-12-07): two travelling fleets were proved 14 times a Region step (each fleet's owner is prepared by the main
+## interval, the endpoint queue's sea pair check, the interval preparation, its guard, the zero points and the body
+## progress), each proof hashing the whole party (1.6 ms for a merged contact frame) and recovering control. Inside one
+## Region step (begin_region_step_reads) a successful proof is kept and returned again while every source it read is the
+## same: the party object, its original Lab, that Lab's Site, bound data, bind receipt, input hash and Slot, the mode, the
+## party's reference, the marker, the control and its two clocks, the generation and the registry revision. A refused
+## proof is not kept; outside a step nothing is kept. A party changed in place (not replaced) inside a step is found by
+## the next step's first proof.
+var _region_step_party_proofs: Dictionary = {} # token -> [key, lab, proof, selected party, live graph], this step only
+
+func _region_step_party_proof_key(token: String, actual: Dictionary) -> Array:
+	var found: Variant = get_meta(&"region_party_owner_labs", {}).get(token)
+	if not is_instance_valid(found) or not found is TerrainLab: return []
+	var lab: TerrainLab = found
+	if lab.terrain == null or lab.site_controller == null: return []
+	var registry := region_registry()
+	var mode: Variant = registry.modes.get("travel:" + token)
+	var journey: Variant = _marker.get("journey", {}) # The marker's own journey (region_travel_journey returns a copy).
+	var player: bool = is_region_travel(journey) and str(journey.get("token", "")) == token
+	var reference: Variant = journey if player else registry.parties.get(token)
+	if not mode is Dictionary or not reference is Dictionary or not control.get("fire_clock") is Dictionary: return []
+	var receipt: Dictionary = lab._region_bind_receipt_value
+	return [[actual, lab, lab.terrain, lab._region_bound_data, receipt, lab.site_controller, lab.site_controller.region_slot, mode, reference,
+			_marker, control, control.fire_clock, registry],
+		[str(lab._region_party_input_hash), str(lab._region_party_token), str(lab.terrain.get_meta(&"region_party_owner", {}).get("party_hash", "")),
+			receipt.get("complete") == true, receipt.get("owners_restored") == true, int(mode.get("revision", -1)), int(mode.get("generation", -1)),
+			str(mode.get("consumer", "")), str(mode.get("backend", "")), float(mode.get("game_seconds", -1.0)), float(mode.get("action_seconds", -1.0)),
+			int(_marker.get("generation", 0)), int(registry.revision), float(control.logical_game_seconds), float(control.fire_clock.action_seconds),
+			str(reference.get("party_path", "")), str(reference.get("party_sha256", "")), str(reference.get("controller", "")), str(reference.get("phase", ""))]]
+
+static func _region_same_party_proof_key(a: Array, b: Array) -> bool:
+	if a.size() != 2 or b.size() != 2 or a[0].size() != b[0].size() or a[1] != b[1]: return false
+	for index: int in a[0].size():
+		if not is_same(a[0][index], b[0][index]): return false
+	return true
+
+func _region_step_reused_party_proof(token: String, actual: Dictionary) -> Dictionary:
+	if _region_step_read_depth <= 0 or not _region_step_party_proofs.has(token): return {}
+	var kept: Array = _region_step_party_proofs[token]
+	if not _region_same_party_proof_key(kept[0], _region_step_party_proof_key(token, actual)): return {}
+	return {"ok": true, "party": actual, "lab": kept[1], "proof": kept[2].duplicate(true), "selected_party": kept[3], "original_live_graph": kept[4]}
+
+func _region_step_remember_party_proof(token: String, proved: Dictionary) -> void:
+	if _region_step_read_depth <= 0: return
+	var key := _region_step_party_proof_key(token, proved.party)
+	if key.is_empty():
+		_region_step_party_proofs.erase(token)
+		return
+	_region_step_party_proofs[token] = [key, proved.lab, proved.proof.duplicate(true), proved.selected_party, proved.original_live_graph]
 
 func region_party_checkpoint_context(token: String, purpose: String, effects_complete: bool,
 		endpoint_payload: Dictionary = {}) -> Dictionary:
