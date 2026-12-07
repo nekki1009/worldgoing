@@ -17440,7 +17440,11 @@ func _advance_original_shared_step(elapsed: float, replay_target: float = -1.0,
 		_audio_batch_serial += 1
 		view.begin_batch()
 		if crowd_site != null and crowd_site.active: crowd_site._audio_native_prepare()
+	# One Region step's slot reads: its known commit's files are checked once (RegionSaveSlot._recover_known_files).
+	var step_slot: RegionSaveSlot = site_controller.region_slot if site_controller != null else null
+	if step_slot != null: step_slot.begin_region_step_reads()
 	var result := _audio_original_shared_step(elapsed, replay_target, fire_replay_interval, formula_interval)
+	if step_slot != null: step_slot.end_region_step_reads()
 	_audio_shared_step_active = false
 	if is_instance_valid(view):
 		if replay_target < 0.0 and terrain == original and result.get("ok", false) and result.get("completed", false) \

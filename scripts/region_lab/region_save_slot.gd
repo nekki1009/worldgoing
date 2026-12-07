@@ -798,6 +798,40 @@ func _recover_read_latest(preserve_live: bool, live_control: Dictionary) -> Dict
 		if sources.registry.entries != clock.faction_registry.entries or int(sources.registry.next_faction_id) != int(clock.faction_registry.next_faction_id): return fail("CORRUPT_SAVE", "faction marker/source disagreement")
 	return {"ok": true, "recorded": recorded, "name": files.back()}
 
+## Perf (2026-12-07, two_npc_sea friendly): a Region step proves each travelling NPC party's original owner about seven
+## times, and every proof recovers control, which opened and hashed the known commit file and looked for its successor
+## (about 0.45 ms a time: 39 s of the test's 477 s, 14 recoveries a step for two fleets). Inside one Region step
+## (TerrainLab._advance_original_shared_step opens it with begin_region_step_reads) the files of the same known commit
+## are checked once. The step runs on the main thread, so meanwhile only this slot writes its commits folder, and its own
+## publish records a new known commit (a new Dictionary), which is checked again. Outside a step every call reads the files.
+var _region_step_read_depth := 0
+var _region_step_known_files: Array = [] # [known commit, commits path, name, sha256, generation, intact, no successor]
+
+func begin_region_step_reads() -> void:
+	if _region_step_read_depth == 0: _region_step_known_files = []
+	_region_step_read_depth += 1
+
+func end_region_step_reads() -> void:
+	_region_step_read_depth = maxi(0, _region_step_read_depth - 1)
+	if _region_step_read_depth == 0: _region_step_known_files = []
+
+## [intact, no successor] of the known commit: its file still holds the bytes it was validated with, and the next
+## generation's file does not exist (no successor is looked for when it is not intact).
+func _recover_known_files(known: Dictionary, commits_path: String) -> Array:
+	if known.is_empty(): return [false, false]
+	var file_name := str(known.get("name", ""))
+	var digest := str(known.get("sha256", ""))
+	var generation := int(known.get("generation", -1))
+	var memo := _region_step_known_files
+	if _region_step_read_depth > 0 and memo.size() == 7 and is_same(memo[0], known) and memo[1] == commits_path \
+			and memo[2] == file_name and memo[3] == digest and memo[4] == generation:
+		return [memo[5], memo[6]]
+	var path := commits_path.path_join(file_name)
+	var intact := FileAccess.file_exists(path) and FileAccess.get_sha256(path) == digest
+	var no_successor := intact and not FileAccess.file_exists(commits_path.path_join("%020d.json" % (generation + 1)))
+	if _region_step_read_depth > 0: _region_step_known_files = [known, commits_path, file_name, digest, generation, intact, no_successor]
+	return [intact, no_successor]
+
 func _recover_control_from_files() -> Dictionary:
 	var live_control: Dictionary = control
 	# Recovery detaches _marker before validation; retain the original read-only owner.
@@ -816,11 +850,11 @@ func _recover_control_from_files() -> Dictionary:
 	var commits_path := folder.path_join("commits")
 	# The known commit is reused only while its file still holds the bytes it was validated with (2026-12-04: a commit
 	# rewritten on disk after this slot wrote it was taken as valid by the live recovery; a sha256 of the ~4 MB file costs
-	# about 10 ms, the full re-read 0.35 s).
-	var known_intact: bool = not known.is_empty() and FileAccess.file_exists(commits_path.path_join(str(known.name))) \
-		and FileAccess.get_sha256(commits_path.path_join(str(known.name))) == str(known.get("sha256", ""))
-	if known_intact and known.get("scope") == scope \
-			and not FileAccess.file_exists(commits_path.path_join("%020d.json" % (int(known.generation) + 1))):
+	# about 10 ms, the full re-read 0.35 s). Inside one Region step the files are checked once (_recover_known_files).
+	var known_files := _recover_known_files(known, commits_path)
+	var known_intact: bool = known_files[0]
+	var no_successor: bool = known_files[1]
+	if known_intact and known.get("scope") == scope and no_successor:
 		# The live owner of this same generation equals the validated record: the full
 		# path below would keep the live control (same generation) and the RAM marker
 		# (equivalent record). Keep both without copying the record first.
@@ -828,8 +862,7 @@ func _recover_control_from_files() -> Dictionary:
 			_marker = live_marker
 			control = live_control
 			return {"ok": true}
-	if known_intact and not bool(known.get("written", false)) and known.get("scope") == scope \
-			and not FileAccess.file_exists(commits_path.path_join("%020d.json" % (int(known.generation) + 1))):
+	if known_intact and not bool(known.get("written", false)) and known.get("scope") == scope and no_successor:
 		recorded = known.recorded.duplicate(true)
 	else:
 		# Only the file read can leave this placeholder (an empty folder); the known
