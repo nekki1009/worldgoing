@@ -3,6 +3,23 @@
 更新：2026-12-08 09:30（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
 
+## 2026-12-08 16:00（台北）長跑找到的四個問題都修了：讀檔後停住、讀檔後編號變小數、昏迷沒人救（戰後收治 A）、離隊後軍官名單對錯人
+- 長跑 SOAK1208A（現成人物 captain／leader／head／chief 各 20 遊戲日、每日存檔，09:25–10:11，四個都跑完）：沒有停住或步錯，但從存下來的世界找到下面幾件。SOAK 的 run 資料夾已被保留規則輪掉，結論以提交訊息為準。
+- 418163f1：讀檔後群眾隊伍的編號是小數（JSON 讀回都是 float），`person_ids.has(<int>)` 一律答否，隊伍查人、離隊、併隊都失效。`SiteStore._normalize_state` 把隊伍欄位和名單轉回整數。之後普查（`.godot-temp/probe/float_ids_after_load.gd --continue-from=<user 資料夾>`，第 16 天的村莊檔）：名單型的編號已經沒有小數；剩下的是座標、顏色和名冊列的單一欄位，crowd_site 讀的時候都過 int()。
+- 14572149：NPC 隊伍剛抵達就存檔、再讀檔，世界停住。抵達提交把目的地存成未完成，讀檔後沒有人收尾。`_resolve_foreign_region_barrier` 在 registry 顯示該檔列出的事件都完成時，把 `region_dematerialize` 檔也收掉。新測試 `region_npc_arrival_resume_test`（25 項檢查，約 54 s）。
+- FULL_1208B_H（968 項，11:06–14:22）：968 平行全過，沒有重跑。含上面兩個提交。
+- registry 成長（離線讀第 16 天的 commit）：464 筆區域事件 95 KB（每遊戲日約 6 KB）、33 筆觀察（65,536 才修剪）。和已知的火災日誌（5,961 列 1.26 MB）比很小，不處理。
+- 昏迷沒人救：16 天長跑裡村長（一人隊）被土匪打昏，每遊戲小時流 25 HP 流到死，旁邊都是同勢力能動的村民；下一次劫掠又死兩個村民。原生救助只救同隊（同 formation、看得到、4 個動作秒）。另外找到一個錯：4 秒是用動作 dt 數的，不看這一步代表多少遊戲秒，x16（玩家睡覺的速度）包紮一次要 64 遊戲分鐘，流血卻照全速。
+- 11:10 問 Nekki 誰來救，11:26 Nekki 選「A」戰後收治。be25c503：(1) `rescue_stage` 改吃這一步代表的動作秒（遊戲秒／60），任何速度都是 4 遊戲分鐘。(2) 戰後收治：Site 沒有戰鬥、昏迷滿 10 遊戲分鐘（`AFTERCARE_GAME_SECONDS` 600）、不是俘虜、沒有人正在救、周圍 3×3 block 沒有能動的敵對者、同勢力（同一個原生 slot）在場有能動的人（在屋裡、駐營的也算），就包紮：昏迷時間降到救助後的一小時、bandaged、發 EV_RESCUED 但沒有救助者（不加醫術）。10 分鐘內隊友親手救的流程照舊、照樣加醫術。
+- 原生模組：新 DLL sha256 643dbf6e154efda1cc249a8e9837e7065e63f9a3203fa29b613359f81c28df7d（14:37 發佈），舊的 1b5ac96e…c8217 備份在 `output/project_command_center/evidence/RESCUE_AFTERCARE_native/previous/`，建置和原生測試記錄在同目錄 `build/20261208_143724_492`（C2/C3 13,548、scenario 59,476、convoy 27,302、fuzz 157,389 項檢查，0 失敗）。舊 DLL 做的存檔都讀不了（使用者資料夾裡只有測試世界）。
+- 相關家族 NATFAM_1208（100 項，新 DLL）：95 平行過；4 項是舊測試直接把人設成「昏了很久」再等隊友救，新規則先包紮了，改成剛昏倒（ko 14400）、K2／K3 改用 Site 自己的時鐘（`crowd.step(DT, DT * 60.0, 0.0)`），import guard 改成預期多一個收治事件，單跑都過；新的 `site_crowd_aftercare_test`（20 項檢查）修了兩處測試自己的寫法後單跑過。
+- 已知、不改：昏迷醒來起身固定 2.2 個動作秒，x16 下約 35 遊戲分鐘（起身時不流血）。中立的玩家站在傷者旁邊算威脅（原生的敵對是「沒有條約」，休息、補給也是這樣讀），會擋住收治；被操控的人被收治時畫面上沒有提示。這三點留給 Nekki 看要不要動。
+- 離隊後軍官名單對錯人（收治測試順帶抓到）：兩個幹部離開匪寨自組一隊後，每次職務 AI 人事檢討都警告「P1d crowd personnel commit refused: INVALID_ROLE」。群眾隊伍的 holder（帶官職和隊長索引的休眠 TerrainArmy）把索引當名冊列號讀，但它在綁定時自己留了一份列陣列；離隊、併隊、新人、分隊只改名冊那份，holder 就用舊列號叫到別人：軍官名單送進原生時變成往前兩列的人，其中有人已離隊就被拒絕（探針 12 次檢討拒絕 10 次），被拒絕前名冊的 officer_service 已經被寫成超出列數的索引；如果被叫到的人都還在隊裡，原生會收下錯的名單。讀檔會重建 holder，所以只在同一次遊玩裡、有人進出之後出現。
+- f6ae978c：`CrowdSite._align_holder_rows` 在人或順序不同時重新拿名冊的列，`team_holder` 和 `project_team_holder` 都先對齊，所以職務檢討、發餉、社會、逃兵、饑荒、文官升遷、軍團命令讀到的都是名冊上的人。新測試 `site_crowd_holder_rows_test`（32 項檢查）：修前失敗在「two gone: the holder's rows are the roster's rows」，修後過。家族 HOLDFAM_1208（隊伍人事相關 123 項）：123 平行全過（15:18–15:55）。
+- 工具：`.godot-temp/probe/float_ids_after_load.gd`（讀檔後小數編號普查）、`.godot-temp/probe/personnel_refuse_probe.gd`（鏡射人事檢討，把被拒絕的寫入攤開印）；scratchpad `godot_var.py`（離線解 commit 控制塊）、`native_rescue_publish.ps1`（建置、測試、發佈原生模組，Godot 在跑時拒絕發佈）。scratchpad 可能被清掉，要用再重寫。
+- 進行中：FULL_1208C_H（headless 970 項：968 加兩個新測試；新 DLL，含 be25c503 與 f6ae978c；15:55 起，約 3 小時）。跑完看 `FULL_1208C_H.log` 的 FINAL 行。有失敗先看是不是舊測試把人直接設成「昏了很久」、或用 `crowd.step(DT, DT, …)` 等隊友救（NATFAM 只掃了相關的 100 項）。visual 119 項這一輪還沒在新 DLL 下跑，要螢幕開著。
+- 本機未推送：上一段清單加 11172d2f、13c7fcea、2f923ba3、655f2a0d、1b615fa1、8227a285、672134ce、418163f1、14572149、be25c503、f6ae978c 和本段文件提交。推送要 Nekki 本人說。
+
 ## 2026-12-08 09:30（台北）戰報測試平行偶發修好；visual 119／119；城鎮 24 fps 到小捷徑的底；自動存檔間隔 30→120 秒
 - `site_battle_log_live_test --band` 平行偶發（12/02、12/05、12/08）：用「每 41 幀停 3 秒」重現。落單幹部（hp 4）每次交換都贏，四個攻擊者全被打暈（stun 108，昏倒時不恢復），戰鬥安靜下來，他站一小時沒事。是測試假設（以為他一定會倒），不是遊戲問題。2f923ba3 把他的 stun 釘在 99、不恢復，平手也會倒；12 次卡頓重現加 3 種變化各 2 次平行都過。重現工具：scratchpad `make_band_diag.py`（`--hitch-ms N --hitch-every K`）。
 - visual FULL_1208V 119／119（07:38–08:45，單工，螢幕 60 fps），HEAD 含 O4／O6 和測試修正。連同 FULL_1208A_H 967 項，全套都過。
