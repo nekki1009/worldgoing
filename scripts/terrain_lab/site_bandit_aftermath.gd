@@ -4,6 +4,7 @@ extends RefCounted
 ## (CARRY per standing bandit, food first, then the rest by name) into its lair hoard; the settlement's owner does not
 ## change (bandits never occupy). Every day after, a band whose teams stand on a Site other than its lair sends one of its
 ## multi-person teams home toward the lair on its captain's word (captain:band) until none is left; never during a fight.
+## 帶走倒地的同伴 (2026-12-08): a team going home takes its unconscious along (_lift_fallen).
 const Bandit = preload("res://scripts/region_lab/region_bandit.gd")
 const Settlement = preload("res://scripts/terrain_lab/site_settlement.gd")
 const Attacked = preload("res://scripts/terrain_lab/site_bandit_attacked.gd")
@@ -184,7 +185,50 @@ static func away_teams(controller: Variant, band: int) -> Array:
 	result.sort()
 	return result
 
-## Sends one away team of `band` home. Returns {ok, team, token} or a refusal (NO_TEAM, IN_BATTLE, NO_LAIR, ...).
+## 帶走倒地的同伴 (2026-12-08). Travel takes only people who can act, so one knocked out raider kept his whole team in
+## the village. A raider who came to beside the village's guards struck at them (a team whose captain is down defends
+## itself, D50), fell, was bandaged by his team-mates and came to there again: the band never left, and with able
+## raiders standing by nobody of the village could tend its own fallen (a replay of 2026-12-08: the head of a village
+## bled to death eleven hours after the raid was over). A team going home takes its unconscious along: the knocked out
+## and the ones getting up of `team_id` are made able for the departure try, when everybody else of the team is ready
+## to leave (an able member in an exchange or at an unfinished action: nothing is touched, and the try is refused as
+## before); a captive keeps the team as before. A lifted captain commands his team in this same call (the native seats
+## him only at its next settle of command, and the departure was refused NO_COMMANDER). Returns {people: {native index:
+## {ko, getup}}, formation, command: the formation's fields as they were} for _lay_down.
+static func _lift_fallen(lab: Variant, team_id: int) -> Dictionary:
+	var crowd: Variant = lab.crowd_site
+	var lifted := {"people": {}, "formation": -1, "command": {}}
+	var fallen := {}
+	for team: Dictionary in crowd.teams:
+		if int(team.team_id) != team_id or bool(team.get("departed", false)): continue
+		lifted.formation = int(team.get("formation", -1))
+		for person: Variant in team.get("person_ids", []):
+			var index := int(crowd._index_by_id.get(int(person), -1))
+			if index < 0: return lifted
+			var state: Dictionary = crowd.soldier_state(index)
+			if float(state.get("hp", 0.0)) <= 0.0: continue # the dead are settled by the departure itself
+			if float(state.get("captive", 0.0)) > 0.0: return lifted
+			if float(state.get("ko", 0.0)) > 0.0 or float(state.get("getup", 0.0)) > 0.0:
+				fallen[index] = {"ko": float(state.get("ko", 0.0)), "getup": float(state.get("getup", 0.0))}
+				continue
+			var owner: Variant = crowd.person_owner(int(person))
+			if owner == null or not (crowd._convoy_driver_ready(owner, int(person), team_id) or crowd._split_exit_ready(owner, index)): return lifted
+	for index: int in fallen:
+		if crowd.set_soldier_fields(index, {"ko": 0.0, "getup": 0.0}): lifted.people[index] = fallen[index]
+	if lifted.people.is_empty() or int(lifted.formation) < 0: return lifted
+	var command: Dictionary = crowd.formation_state(int(lifted.formation))
+	var formal := int(command.get("formal_person", -1))
+	if int(command.get("current_person", -1)) <= 0 and formal > 0 and lifted.people.has(int(crowd._index_by_id.get(formal, -1))):
+		var before := {"current_person": int(command.get("current_person", -1)), "commander_present": int(command.get("commander_present", 0))}
+		if crowd.set_formation_fields(int(lifted.formation), {"current_person": formal, "commander_present": 1}): lifted.command = before
+	return lifted
+
+## A refused try: the lifted lie as they lay, and their team is commanded as it was.
+static func _lay_down(lab: Variant, lifted: Dictionary) -> void:
+	for index: int in lifted.get("people", {}): lab.crowd_site.set_soldier_fields(index, lifted.people[index])
+	if not lifted.get("command", {}).is_empty(): lab.crowd_site.set_formation_fields(int(lifted.formation), lifted.command)
+
+## Sends one away team of `band` home. Returns {ok, team, token, carried} or a refusal (NO_TEAM, IN_BATTLE, NO_LAIR, ...).
 static func go_home(controller: Variant, band: int) -> Dictionary:
 	var lab: Variant = controller.lab
 	var slot: Variant = controller.region_slot
@@ -201,9 +245,13 @@ static func go_home(controller: Variant, band: int) -> Dictionary:
 	if not here.ok: return here
 	var refusals: Array = []
 	for team_id: int in teams:
+		var lifted: Dictionary = _lift_fallen(lab, team_id)
 		var captain := int(controller.departure_captain(team_id)) # a team whose captain fell in the raid seats another
 		var person: Dictionary = lab.crowd_site.combat_target(captain) if captain > 0 else {}
-		if person.is_empty(): refusals.append([team_id, "NO_COMMANDER"]); continue
+		if person.is_empty():
+			_lay_down(lab, lifted)
+			refusals.append([team_id, "NO_COMMANDER"])
+			continue
 		# Travel takes only a team standing at its post (RegionTravel refuses any other order BUSY). A raid's attack order
 		# outlives the raid when nobody is left to fight in the open (the villagers keep to their houses), and nothing took
 		# it back: the team was refused every day and never left (found 2026-12-02: a band's nine stood in a raided
@@ -214,12 +262,20 @@ static func go_home(controller: Variant, band: int) -> Dictionary:
 			if int(team.team_id) == team_id: order = int(lab.crowd_site.formation_state(int(team.formation)).get("order", 0))
 		if order != 0:
 			var held: Dictionary = lab.crowd_site.issue_order(team_id, TerrainArmy.CombatOrder.HOLD, Vector2i(-1, -1), -1, "bandit_home")
-			if not held.get("ok", false): refusals.append([team_id, "HOLD_REFUSED", str(held.get("code", "")), str(held.get("message", ""))]); continue
+			if not held.get("ok", false):
+				_lay_down(lab, lifted)
+				refusals.append([team_id, "HOLD_REFUSED", str(held.get("code", "")), str(held.get("message", ""))])
+				continue
 		var component: int = RegionTravelSite.start_component(slot, here.site, person.cell, lab.terrain)
 		var token := "band_home_%s" % Crypto.new().generate_random_bytes(12).hex_encode()
 		var prepared: Dictionary = slot.prepare_npc_region_dispatch(lab, "captain:band", team_id, goal, component, [], token)
-		if not prepared.ok: refusals.append([team_id, str(prepared.get("code", "")), str(prepared.get("message", "")), prepared.get("preflight", {})]); continue
+		if not prepared.ok:
+			_lay_down(lab, lifted)
+			refusals.append([team_id, str(prepared.get("code", "")), str(prepared.get("message", "")), prepared.get("preflight", {})])
+			continue
 		var committed: Dictionary = slot.commit_npc_region_dispatch(prepared)
-		if not committed.ok: return committed
-		return {"ok": true, "team": team_id, "token": token}
+		if not committed.ok:
+			_lay_down(lab, lifted)
+			return committed
+		return {"ok": true, "team": team_id, "token": token, "carried": lifted.people.size()}
 	return Runtime.fail("NO_DEPARTURE", "隊伍尚不能出發").merged({"refusals": refusals}, true)

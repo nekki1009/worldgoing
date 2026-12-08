@@ -18,6 +18,8 @@ extends SceneTree
 ##   stores and the hoard are untouched.
 ## - 讀檔後還記得劫掠 (2026-12-08): a raid whose start is saved (Bandit.raid_started) is found open again by a slot that
 ##   has lost its rows (a load), and once it is noted it is kept as done.
+## - 帶走倒地的同伴 (2026-12-08): a band team with a knocked out man goes home and takes him along
+##   (SiteBanditAftermath.go_home).
 ## `-- --patch=<res script>|<file>` (repeatable) runs those scripts with other sources (the code as it was) in this
 ## process only.
 ## Output: SITE_BANDIT_RAID_SHELTER_PASS on success; quit(1) on any failure or the deadline.
@@ -270,6 +272,24 @@ func _run() -> void:
 	slot.remove_meta(&"bandit_raids_open")
 	slot.remove_meta(&"bandit_raids_read")
 	if not _ok(not Attacked.raid_open(controller, band) and bool(Bandit.open_raids(slot).get(band, {}).get("done", false)), "after another load it is still over", Bandit.open_raids(slot)): return
+	# 帶走倒地的同伴 (2026-12-08): the knocked out soldier is lifted for a departure try while his captain is ready to
+	# leave, and laid down as he lay when the try is refused. The team then goes home and takes him along (the code as it
+	# was has no lift: it is refused there, a knocked out man kept his whole team).
+	var band_team := int(apart.team_id)
+	var soldier_index := int(lab.crowd_site._index_by_id[soldier])
+	if not _ok(lab.crowd_site.set_soldier_fields(soldier_index, {"ko": 9000.0, "bandaged": 1.0}), "the soldier is knocked out"): return
+	var can_lift := false
+	var aftermath_script: GDScript = Aftermath
+	for method: Dictionary in aftermath_script.get_script_method_list(): can_lift = can_lift or str(method.name) == "_lift_fallen"
+	if can_lift:
+		var lifted: Dictionary = Aftermath._lift_fallen(lab, band_team)
+		var up: Dictionary = lab.crowd_site.soldier_state(soldier_index)
+		if not _ok(lifted.people.size() == 1 and lifted.people.has(soldier_index) and float(up.ko) == 0.0 and float(up.getup) == 0.0, "his team lifts him to go home", [lifted, up.ko, up.getup]): return
+		Aftermath._lay_down(lab, lifted)
+		var down: Dictionary = lab.crowd_site.soldier_state(soldier_index)
+		if not _ok(float(down.ko) == 9000.0 and float(down.bandaged) == 1.0, "laid down he lies as he lay", [down.ko, down.bandaged]): return
+	var home: Dictionary = Aftermath.go_home(controller, band)
+	if not _ok(home.get("ok", false) and int(home.get("carried", 0)) == 1 and Aftermath.away_teams(controller, band).is_empty(), "the team goes home and takes him along", home): return
 	if not _ok(RegionFactionQuery.validate(slot.control.faction_registry, float(slot.control.logical_game_seconds)).ok, "the registry is valid"): return
 	_finished = true
 	TerrainArmy.release_contact_source()

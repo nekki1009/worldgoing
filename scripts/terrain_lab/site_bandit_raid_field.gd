@@ -10,8 +10,9 @@ extends RefCounted
 ##   with nothing (10A.3: a commander withdraws). Half of either side is left to pick up its knocked out: by the rule of
 ##   2026-09-29 the knocked out bleed to death in four hours unless somebody of theirs rescues them, and a raid fought to
 ##   the last killed the whole village, or the whole band (measured 2026-11-25).
-## A band whose raid is done walks back to where it came in and leaves for the lair as soon as the Site lets it (a knocked
-## out man keeps the whole team; tried again every HOME_AGAIN seconds). A raid older than RAID_DAYS is done as well.
+## A band whose raid is done walks back to where it came in and leaves for the lair as soon as the Site lets it, its
+## unconscious taken along (SiteBanditAftermath.go_home; tried again every HOME_AGAIN seconds). A raid older than RAID_DAYS
+## is done as well.
 ## Every raid that ends, whatever it took, is noted in the band's table (SiteBanditAftermath.note_fought): the band rests
 ## and stays away from that settlement for RAID_AGAIN_DAYS.
 const Bandit = preload("res://scripts/region_lab/region_bandit.gd")
@@ -132,6 +133,6 @@ static func _break_off(controller: Variant, band: int, raid: Dictionary, now: fl
 	if float(lab.terrain.site.get("combat_left", 0.0)) > 0.0 or now - float(raid.get("home_at", -INF)) < HOME_AGAIN: return
 	raid["home_at"] = now
 	var home: Dictionary = Aftermath.go_home(controller, band)
-	var row := {"band": band, "orders": [], "plundered": {}, "home": bool(home.get("ok", false)), "code": str(home.get("code", "")), "refusals": home.get("refusals", [])}
+	var row := {"band": band, "orders": [], "plundered": {}, "home": bool(home.get("ok", false)), "code": str(home.get("code", "")), "refusals": home.get("refusals", []), "carried": int(home.get("carried", 0))}
 	result.append(row)
 	controller.region_slot.set_meta(&"bandit_raid_home", row)
