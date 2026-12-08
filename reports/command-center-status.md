@@ -1,7 +1,30 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-09 06:25（台北）
+更新：2026-12-09 07:25（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-09 07:25（台北）附近第一次劫掠後快轉慢 4–5 倍：圍城紀錄永不結束（修正在工作區，等 FULL_1209B_H）
+- 現象：村長局（`--role=head`）第 1–15 日每個遊戲日 55 秒（約 5,500 幀、每幀 10 毫秒），第 16 日附近第一次劫掠起 190–320 秒（約 1,500 幀、每幀 150 毫秒），有沒有打仗都一樣。三次 19–20 日長跑都如此；隊長、領袖、酋長三局附近沒有劫掠，一直是 75 秒上下。
+- 原因：`RegionBattle.prepare_original_siege` 只有「聚落易主」會把圍城設成 finished。土匪到一個沒人看的村（冷綁定的聚落 Site）就開一筆 `siege:<site>:<center>:<seq>`，搶完回山寨後攻方 0 人，這筆紀錄永遠停在 phase "siege"：
+  - `idle_release_block` 回 REGION_BATTLE，那個 Site 永遠不釋放；讀檔後也因為這筆未結束的戰鬥被綁回來（探針 `--memory` 的 Labs 行現在會印 `kept by <理由>`）。
+  - `_finish_original_cold_region_points` 每個區域點對每個綁定的 Lab 呼叫 `refresh_original_region_siege_battle`；有未結束的圍城就重算整份快照（全村人身、建物、路徑，`_siege_persisted`／hash）、整個 registry `duplicate(true)` 再 `validate_registry`。一個遊戲日約 2,500 次、約 100 秒。
+  - `_region_first_player_siege_contact`、`_region_first_npc_siege_contact`：玩家或 NPC 隊伍陸路走進那個村、落腳格旁邊有守方的兵，就會被當成闖進圍城的接觸。
+- 量法（都留在 `output/project_command_center/evidence/SOAK1209A/`）：
+  - 讀第 19 日存檔再跑一日（`--continue-from=…/head_day19_userdata --profile-daily`）：160 秒，`process_total 156.5`、`shared_record 114.9`、`rec_formula_progress 20.2`、`rec_commit_progress 9.3`；平常日 `process_total 37.8`、`shared_record 3.7`。
+  - `scenario_food_log_probe --continue-from=… --hang-trace --hang-trace-total`：取樣最多的是 `site_region_checkpoint:wire`（22%）、`_siege_digest`、`_siege_order`、`validate_event`、`pending_at`。
+  - 同一個探針加 `--stack-of=region_save_slot:refresh_original_region_siege_battle,site_region_checkpoint:make,site_region_checkpoint:state_hash`：一日內 refresh 被呼叫約 4,370 次（冷 Lab 2,554、活躍 Site 1,813），`make`／`state_hash` 只在讀檔和綁定時出現。摘要工具 `<scratchpad>/functrace_summary.py <godot.log> [depth]`。
+- 修正（`scripts/region_lab/region_gameplay_battle.gd`，未提交）：已有圍城紀錄、攻方在場沒有任何 fit（活著、醒著、沒被俘、沒離場）的兵或攻城組員、空中也沒有攻方的投射物時，phase 設 "finished"。之後攻方回來或爬起來再打就另開一筆。舊存檔裡卡住的圍城在下一個區域點結束。
+- 結果：同一份第 19 日存檔，下一個遊戲日 66 秒（圍城在第一個點結束，鄰村閒置 6 小時後釋放），再下一日 45 秒、只剩玩家村一個 Lab。
+- 測試：`site_bandit_raid_cold_test` 加三個檢查（劫掠在場時 Region 有未結束的圍城；沒有 fit 的土匪後圍城結束；閒置釋放不再被戰鬥擋住）和 `--patch=`。SIEGELIFT1：新程式綠（21 checks）；舊規則（`--patch=res://scripts/region_lab/region_gameplay_battle.gd|.godot-temp/probe/old/region_gameplay_battle_before_siege_lift.gd.txt`）在 `with no fit raider left the village is no longer besieged` 失敗，`release block 'REGION_BATTLE'`。
+- 長跑探針新選項（未提交，同一批）：`--continue-from=<存檔的 user 資料夾>`（不出生，複製 region_lab 後像玩家讀檔一樣進世界）、`--keep=<資料夾>`（最後一次存檔後把 region_lab 複製出去），兩個合起來可以把 40、60 日的長跑拆成每段 20 日；`--profile-daily`（每個遊戲日印 Lab 和 slot 最大的 14 個階段計數再清零）。
+- 工作區未提交的檔案：`scripts/region_lab/region_gameplay_battle.gd`、`scripts/tests/site_bandit_raid_cold_test.gd`、`scripts/tests/scenario_existing_person_longrun_probe.gd`。提交訊息在 `<scratchpad>/msg_siege_lift.txt`。FULL_1209B_H（971 列，07:23 起，約 3.5 小時）全過就提交；先前的 FULL_1209A_H 跑了 30 分鐘（過 8 項、0 失敗）後由我停掉，讓出機器量這個問題。
+- 已告訴 Nekki（07:15），並說明這是規則補洞、想用別的結束條件可以改。
+- 順帶看到、還沒動（照影響排）：
+  - `registry.events` 的已完成事件從不清：19 日 692 筆裡 681 筆是完成的 evaluation（每個綁定的 Site 每小時一筆，一日約 36 筆）。`validate_registry`、`pending_at`、`next_endpoint`、`queue_event` 每次都掃全部；`raw.events.size() > 65536` 會讓 registry 不合法（約 5 個遊戲年）。平常日 `shared_record` 從第 1 日 3.6 秒到第 7 日 4.1 秒。evaluation 的 id 帶時間（`evaluation:<owner>:<at>`），過了時間不會重排，可以安全清舊的；`terrain_lab.gd:13733` 讀「最早的 evaluation」要一起看。
+  - 已結束的圍城紀錄也一直留在 `registry.battles`（一筆約 8 KB），`validate_registry` 每次都重驗每一筆的快照。要清得先確定沒有事件還引用它（`battle` 事件找不到戰鬥會回 NO_TARGET）。
+  - `refresh_original_region_siege_battle` 對活躍 Site 每個點也做一次全員清點才發現沒有敵對陣營（一日約 1,800 次）；先看隊伍陣營就能提早返回，估平常日省幾個百分點。
+  - 存檔的 `control.fire_clock.journal` 第 19 日 7,093 列、1.58 MB（已知，12/03 決定格式先不動；壓縮只合併 2 日前的安靜列）。
+  - 隱藏 Lab 的整套控制面板只佔記憶體的一小部分（80 MB 主要是地形和人群資料），不值得為記憶體動它。
 
 ## 2026-12-09 06:25（台北）四種現成人物 20 日長跑全過；旅程專用的隱藏場景沒有釋放（記憶體成長）修正 b4ae2729
 - SOAK1209A（`scenario_existing_person_longrun_probe --role=head|captain|leader|chief --days=20 --save-daily --health --fights-at-x1`，03:12–03:40）：`FINAL total=4 parallel_pass=4`。村長那一局第 16、18 日各被劫掠一次，兩次都正常收尾（打約 17 遊戲分鐘，土匪一分鐘後回程，兩名昏迷村民 10 分鐘後被包紮、一小時後醒），沒有死亡；四局都沒有 CAPTURED／ESCAPED 事件。隊長、領袖、酋長三局沒有事件、記憶體持平。證據在 `output/project_command_center/evidence/SOAK1209A/`。
@@ -19,7 +42,7 @@ CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/
   - 隱藏 Lab 會建整套控制面板（每個約 3,600 節點、80 MB）。冷綁定 2.2 秒裡面板佔多少還沒量；`SiteController.setup` 的 UI 被很多程式直接引用，跳過它是結構性改動，要先寫計畫。
 - 長跑觀察、沒有動：土匪 102 打贏一個沒有東西可搶的鄰村（`plundered: {}`，仍記一次被劫）；同一區四天內三股土匪出動；玩家村子的現場劫掠不留結果列；押著俘虜的土匪整隊走不了；討伐隊回家沒有帶昏迷同伴、留下被俘者兩條規則；民兵不俘虜倒地的土匪；2 倍、4 倍速下打鬥花 2–4 倍遊戲時間；export presets 是舊的。
 - 本機未推送：上一段清單加 11b34a42、b4ae2729 和本段文件提交。推送要 Nekki 本人說。
-- 進行中：FULL_1209A_H（971 列 = FULL_1208D_H 的 970 列加 19 日 `--memory` 長跑，06:23 起，約 3.5 小時），當 b3111e6f、b4ae2729、3dba66e6 的里程碑檢查。開跑前已刪四個舊輸出資料夾。跑完看長跑那一列的 `LONGRUN memory` 各行：收據數應該不再只增不減，Labs 那行會印每個還綁著的聚落為什麼不釋放。
+- FULL_1209A_H 跑了 30 分鐘由我停掉（見上一段 07:25）；裡面那一局 19 日 `--memory` 長跑跑完了：收據數 2、3、2、2（釋放時跟著丟），鄰村 1171:13249 從第 16 日到第 19 日都 `kept by REGION_BATTLE`，山寨 `kept by MUSTER` 一日後釋放。記錄在 `evidence/SOAK1209A/head_memory_after_receipts.godot.log`，第 19 日的存檔在 `evidence/SOAK1209A/head_day19_userdata/`。
 
 ## 2026-12-09 03:15（台北）FULL_1208D_H 970 項全過；土匪撤退兩個漏洞修正（至少一人站著才抬人、被俘的留下）b3111e6f
 - FULL_1208D_H（headless 970 項，含 18c16283、0317652d、f6a2270d；12/08 23:11–12/09 02:42）：`FINAL total=970 parallel_pass=966 parallel_fail=4 alone_pass=4 fail=0`。4 項平行失敗都是上一輪（FULL_1208C_H）留下的輸出資料夾：`crowd_c2_clear_transaction_test` 的 f8c127 restore、f8c128 barrier（`output/crowd_c2_c3_b_atlas_20261001/clear_transaction_f8c127_restore`、`…f8c128_barrier`），`crowd_sustain_query_parity_test`（`output/crowd_stage1/f8c132`），`site_civilian_atlas_admission_test --ca01-out res://output/ca01_hy_1208c`。這四列要求全新的輸出資料夾，重跑複製的 FULL 清單前先刪掉（`<scratchpad>/stale_crowd_outputs.py <manifest> "<上次開跑時間>" [--remove]` 會列出）。清掉後由 launcher 單獨重跑全過。
