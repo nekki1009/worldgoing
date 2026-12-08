@@ -2613,7 +2613,10 @@ void World::step_body(float dt, const std::vector<WorkFatigueState> *work_plan) 
 				for (int i : wake_buf_[ch]) { stats.wakes++; formations[form[i]].command_dirty = true; push_event(EV_WAKE, i, -1); }
 				for (int i : getup_buf_[ch]) formations[form[i]].command_dirty = true;
 			}
-			rescue_stage(dt);
+			// 2026-12-08: the rescue's 4-second count takes the action seconds this step stands for: its game seconds over the
+			// Site rate (60), which is dt at x1. It took dt whatever the speed, so at x16 a bandage needed over a game hour
+			// while the bleeding ran at the full rate, and the wounded of a raided village died beside their neighbours.
+			rescue_stage((float)(gdt / 60.0));
 			bleed_stage(tdt);
 			pt.timers = ms_since(t); t = Clock::now();
 		}

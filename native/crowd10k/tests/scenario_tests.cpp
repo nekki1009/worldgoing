@@ -720,6 +720,70 @@ static void test_fast_forward_motion() {
 	}
 }
 
+// 2026-12-08: the rescue's 4-second count takes the step's own rate. It took dt a step whatever the speed: at x16 sixteen
+// times the game time of x1, while the bleeding ran at the full rate.
+static void test_fast_forward_rescue() {
+	std::printf("[clock] x16 out of combat: a rescue takes the game time it takes at x1\n");
+	auto bandaged_after = [](double speed) {
+		Scene s;
+		s.w.combat_left = 0.0;
+		int f = s.formation(0, 20, 20, 0, 4, sword(), T_MELEE, 0, 2);
+		s.formation(1, 44, 44, 0, 1, sword());
+		s.w.finalize();
+		s.w.order_hold(f);
+		for (int k = 0; k < 15; ++k) checked_step_clock(s.w, DT, DT * 60.0, 0.0);
+		s.w.apply_contact(3, 0.0, 100.0);
+		const double hp = s.w.hp[3];
+		double game = 0.0;
+		for (int k = 0; k < 4000 && !s.w.bandaged[3]; ++k) { checked_step_clock(s.w, DT, DT * 60.0 * speed, 0.0); game += DT * 60.0 * speed; }
+		return std::vector<double>{game, hp - s.w.hp[3], (double)s.w.stats.rescues_done};
+	};
+	const auto slow = bandaged_after(1.0), fast = bandaged_after(16.0);
+	CHECK(slow[2] == 1 && fast[2] == 1, "both are bandaged (%.0f, %.0f)", slow[2], fast[2]);
+	CHECK(slow[0] >= 240.0 && slow[0] < 300.0, "x1: about four game minutes (%.0f game s)", slow[0]);
+	// A rescue starts at a 15-step review and a x16 step is 32 game s: up to 480 game s before it starts, then 240.
+	CHECK(fast[0] >= 240.0 && fast[0] <= 240.0 + 16.0 * 32.0 + 64.0, "x16: four game minutes once it starts (%.0f game s)", fast[0]);
+	CHECK(fast[1] < 6.0, "x16: the patient bleeds for minutes, not for an hour (%.2f HP)", fast[1]);
+}
+
+// 2026-12-08 (Nekki A, 戰後收治): once the fighting is over the able of a faction tend its unconscious, whoever's team they are in.
+static void test_aftercare() {
+	std::printf("[aftercare] after the fight an able person of his faction bandages the unconscious in ten game minutes\n");
+	// Soldier 0 is a one-person team of faction 0 and goes down. mate: 0 none, 1 another team of his faction far away on the
+	// field, 2 the same man inside a house. enemy: 0 none, 1 far away, 2 beside the patient. Returns {bandaged, hp lost,
+	// knockout wait left, game seconds until the bandage (or the whole run), rescues done}.
+	auto lie = [](int mate, int enemy, double combat, double speed, double game_seconds) {
+		Scene s(1, 64, 64);
+		s.w.combat_left = 0.0;
+		s.formation(0, 10, 10, 0, 1, sword());
+		if (mate > 0) s.formation(0, 54, 54, 0, 1, sword());
+		if (enemy > 0) s.formation(1, enemy == 2 ? 13.f : 54.f, 10, 0, 1, sword());
+		s.w.finalize();
+		for (auto &f : s.w.formations) f.ai_enabled = false;
+		for (int f = 0; f < (int)s.w.formations.size(); ++f) s.w.order_hold(f);
+		for (int k = 0; k < 15; ++k) checked_step_clock(s.w, DT, DT * 60.0, 0.0);
+		if (mate == 2) CHECK(s.w.site_person_absent(1, 5), "the mate goes indoors");
+		s.w.apply_contact(0, 0.0, 200.0);
+		CHECK(s.w.ko[0] > 0.0 && !s.w.bandaged[0], "the patient is down");
+		const double hp = s.w.hp[0];
+		double game = 0.0;
+		while (game < game_seconds && !s.w.bandaged[0] && s.w.hp[0] > 0.0) { checked_step_clock(s.w, DT, DT * 60.0 * speed, combat); game += DT * 60.0 * speed; }
+		return std::vector<double>{(double)s.w.bandaged[0], hp - s.w.hp[0], s.w.ko[0], game, (double)s.w.stats.rescues_done};
+	};
+	const auto field = lie(1, 0, 0.0, 1.0, 3600.0), fast = lie(1, 0, 0.0, 16.0, 3600.0), home = lie(2, 0, 0.0, 16.0, 3600.0);
+	CHECK(field[0] == 1 && std::fabs(field[3] - 600.0) <= 4.0, "x1: bandaged ten game minutes after he fell (%.0f game s)", field[3]);
+	CHECK(fast[0] == 1 && fast[3] >= 600.0 && fast[3] <= 600.0 + 2.0 * 32.0, "x16: the same ten game minutes (%.0f game s)", fast[3]);
+	CHECK(field[1] < 4.5 && fast[1] < 4.8, "he bled for those minutes only (%.2f, %.2f HP)", field[1], fast[1]);
+	CHECK(field[2] <= 3600.0 && fast[2] <= 3600.0, "and wakes within a game hour, as after a rescue (%.0f, %.0f)", field[2], fast[2]);
+	CHECK(field[4] == 0 && fast[4] == 0, "nobody's 4-second rescue: no rescuer is counted");
+	CHECK(home[0] == 1 && home[3] <= 600.0 + 2.0 * 32.0, "a faction-mate inside a house counts (%.0f game s)", home[3]);
+	const auto alone = lie(0, 0, 0.0, 16.0, 7200.0), threatened = lie(1, 2, 0.0, 16.0, 7200.0), distant = lie(1, 1, 0.0, 16.0, 3600.0), fought = lie(1, 0, 100.0, 1.0, 1200.0);
+	CHECK(alone[0] == 0 && alone[1] > 45.0, "nobody of his faction is able: he lies and bleeds as before (%.1f HP)", alone[1]);
+	CHECK(threatened[0] == 0 && threatened[1] > 45.0, "an able enemy beside him: nobody comes (%.1f HP)", threatened[1]);
+	CHECK(distant[0] == 1, "an enemy far across the Site does not stop it");
+	CHECK(fought[0] == 0, "not while the Site's fight clock runs");
+}
+
 static void test_game_time_actions() {
 	std::printf("[clock] capture 4 game s, escape 30 game s, fatigue / morale resupply on game time\n");
 	{   // capture in peace completes in 4/60 action s
@@ -2659,6 +2723,8 @@ int main() {
 	test_move_encounter();
 	test_site_clock();
 	test_fast_forward_motion();
+	test_fast_forward_rescue();
+	test_aftercare();
 	test_game_time_actions();
 	test_flow_order();
 	test_state_import_export();

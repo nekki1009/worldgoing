@@ -835,6 +835,39 @@ void World::rescue_stage(float dt) {
 			}
 		}
 	}
+	// 2026-12-08 (Nekki A, 戰後收治): once the fighting at the Site is over, the able of a faction tend its unconscious, whoever's
+	// team they are in: a one-person team has no team-mate to rescue him, and a villager's team-mates may be indoors or out of
+	// sight. A person who has lain AFTERCARE_GAME_SECONDS (his knockout wait says how long: it counts game seconds once the
+	// fight is over) is bandaged as by a rescue when someone of his faction is able at the Site, on the field or inside a house
+	// or a garrison, and no able enemy stands near him (the 3 x 3 blocks of the threat bit that also stops rest and resupply).
+	// No walk and no pose; the 4-second rescue by a team-mate above stays the fast way, and the only one during a fight.
+	if (step_combat_start > 0.0) return;
+	const int n = soldier_count();
+	const double lain = cfg.ko_seconds - AFTERCARE_GAME_SECONDS;
+	auto waits = [&](int p) {
+		return alive(p) && ko[p] > 0.0 && ko[p] <= lain && !captive[p] && rescued_by_[p] < 0 && !(bandaged[p] && ko[p] <= cfg.rescued_ko_seconds);
+	};
+	int first = 0;
+	while (first < n && !waits(first)) ++first;
+	if (first >= n) return;
+	bool able[256] = {};
+	for (int i = 0; i < n; ++i) {
+		const bool indoors = absent[i] && (absent_kind[i] == 4 || absent_kind[i] == 5) && hp[i] > 0.0 && !released[i] && ko[i] <= 0.0 && !captive[i];
+		if (can_act(i) || indoors) able[team[i] & 255] = true;
+	}
+	for (int p = first; p < n; ++p) {
+		if (!waits(p) || !able[team[p] & 255]) continue;
+		const uint16_t *eb = enemy_blocks(team[p]);
+		const int bx = (int)px[p] >> 3, by = (int)py[p] >> 3;
+		bool threat = false;
+		for (int yy = std::max(0, by - 1); yy <= std::min(bh_ - 1, by + 1) && !threat; ++yy)
+			for (int xx = std::max(0, bx - 1); xx <= std::min(bw_ - 1, bx + 1) && !threat; ++xx) threat = eb[yy * bw_ + xx] != 0;
+		if (threat) continue;
+		ko[p] = std::min(ko[p], cfg.rescued_ko_seconds);
+		bandaged[p] = 1;
+		stats.bandaged++;
+		push_event(EV_RESCUED, p, -1); // nobody's 4-second work: the host credits no rescuer
+	}
 }
 
 // Person actions and captive escort run on game time at the sustain point (terrain_lab._advance_fatigue:

@@ -142,7 +142,9 @@ func _run() -> void:
 	var captive_id := int(enemy_ids[1])
 	# A bandaged long-KO original patient does not bleed, but still needs the
 	# native four-action-second rescue that shortens KO to at most one game hour.
-	if not _check(site.set_soldier_fields(int(site.crowd.soldier_index(patient_id)), {"hp": 90.0, "ko": 12000.0, "bandaged": 1.0}), "author an original wounded patient without a bleeding confound"): return
+	# 2026-12-08: a fresh knockout (14400). One who has lain 10 game minutes (12000 left) is tended by aftercare at
+	# once, before the helper's own rescue can start.
+	if not _check(site.set_soldier_fields(int(site.crowd.soldier_index(patient_id)), {"hp": 90.0, "ko": 14400.0, "bandaged": 1.0}), "author an original wounded patient without a bleeding confound"): return
 	var helping := false
 	for tick in range(180):
 		_step()
