@@ -1330,6 +1330,21 @@ static func _normalize_state(state: Dictionary) -> void:
 		corps.version = int(corps.version)
 		corps.commander_person_id = int(corps.commander_person_id)
 		corps.team_ids = _int_array(corps.team_ids)
+	# A crowd team's ids are whole numbers and its readers ask them as they stand: `person_ids.has(<int>)` in some twenty
+	# places (militia, residents leaving, tax and caravan teams, desertion, the player's own team). Read back from JSON
+	# they were floats, so after every load each such question said no (found 2026-12-08). Changed in place, so the lists
+	# stay the ones their holders have; a value that is not a whole number stays as it is, for the validator to refuse.
+	var crowd_teams: Variant = state.get("crowd", {}).get("teams") if state.get("crowd") is Dictionary else null
+	if crowd_teams is Array:
+		for team: Variant in crowd_teams:
+			if not team is Dictionary: continue
+			for field: String in ["slot", "team_id", "formation", "faction", "native_faction", "troop"]:
+				if _whole_float(team.get(field)): team[field] = int(team[field])
+			for field: String in ["person_ids", "departed_person_ids"]:
+				var members: Variant = team.get(field)
+				if not members is Array or members.is_typed() or members.is_read_only(): continue
+				for at: int in range(members.size()):
+					if _whole_float(members[at]): members[at] = int(members[at])
 	if state.has("controlled_person_id"):
 		state["controlled_person_id"] = int(state.controlled_person_id)
 	for event: Dictionary in state.get("region_life_events", []):
@@ -1611,6 +1626,10 @@ static func _normalize_state(state: Dictionary) -> void:
 	state["total_produced"] = int(state.total_produced)
 	if state.has("player_cell"):
 		state["player_cell"] = int(state.player_cell)
+
+## A float that holds a whole number an int can hold exactly.
+static func _whole_float(value: Variant) -> bool:
+	return value is float and is_finite(value) and value == floorf(value) and absf(value) <= 9007199254740992.0
 
 static func _int_array(values: Array) -> Array[int]:
 	var result: Array[int] = []
