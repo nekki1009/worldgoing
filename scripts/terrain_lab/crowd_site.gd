@@ -3019,6 +3019,29 @@ func native_roster(team_id: int) -> Dictionary:
 	return {}
 
 
+# 2026-12-08: the holder's rows are the roster's rows in the roster's order: every index the holder reads or writes
+# (commanders, officer order, officer service) is a roster row index. The holder keeps an array of its own from the bind
+# (TerrainArmy.combat_units.assign), and a leave, a join, a new person or a split changes the roster's array alone, so
+# until the next load the holder named other people by index. After two cadres left a band its officer list went to the
+# native crowd as the people two rows earlier: refused where one of them had left (INVALID_ROLE at every duty review,
+# with the roster's officer_service already overwritten by indices past its rows) and accepted where all still stood.
+# The rows are taken again whenever the people or their order differ; the same people in the same order change nothing.
+func _align_holder_rows(holder: Variant, roster: Dictionary) -> void:
+	if not is_instance_valid(holder) or not roster.get("units") is Array: return
+	var rows: Array = roster.units
+	var held: Array = holder.combat_units
+	var same: bool = held.size() == rows.size()
+	if same:
+		for at: int in range(rows.size()):
+			if int(held[at].get("person_id", -1)) != int(rows[at].get("person_id", -2)):
+				same = false
+				break
+	if same: return
+	holder.combat_units.assign(rows)
+	holder._invalidate_combat_identity_cache()
+	holder._mark_serving_dirty()
+
+
 # P1c (crowd_team_data_survey.md, Option A): refresh a dormant grid holder's team-level commander, officer, office and
 # cohort fields from crowd truth (native formation refs for commanders and officers, roster for offices and cohort) before a
 # crowd-side team call. Read-only for crowd: the holder's hot fields are never read here.
@@ -3029,6 +3052,7 @@ func project_team_holder(holder: Variant) -> void:
 	var owner: Variant = native_owner(int(holder.team_id))
 	var roster: Dictionary = native_roster(int(holder.team_id))
 	if owner == null or roster.is_empty(): return
+	_align_holder_rows(holder, roster)
 	var state: Dictionary = formation_state(int(owner.formation_index))
 	holder.formal_commander = _roster_index_for_person(roster, int(state.get("formal_person", -1)))
 	holder.acting_commander = _roster_index_for_person(roster, int(state.get("acting_person", -1)))
@@ -3051,7 +3075,9 @@ func project_team_holder(holder: Variant) -> void:
 func team_holder(team_id: int) -> Variant:
 	for plan: Dictionary in _original_team_plans:
 		var source: Variant = plan.get("source")
-		if is_instance_valid(source) and int(source.team_id) == team_id: return source
+		if is_instance_valid(source) and int(source.team_id) == team_id:
+			_align_holder_rows(source, native_roster(team_id))
+			return source
 	return null
 
 # P1d: the post holders of one roster (offices seats when present, else the officer service), as _roster_post_holders reads them.
