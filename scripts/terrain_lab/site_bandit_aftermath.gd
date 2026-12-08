@@ -148,6 +148,29 @@ static func apply(controller: Variant, verdict: Dictionary, saver: Variant = nul
 	if lab.terrain.site.get("notices") is Array: lab.terrain.site.notices.append("土匪劫走倉庫存貨")
 	return {"ok": true, "band": band, "taken": taken}
 
+## 打過就記 (2026-12-08, inside Nekki 2026-12-02 A 「不管有沒有搶到，30 天內不再來同一個村」): a live raid that ended with
+## nothing taken (the band broke off beaten, the fight died down with defenders still standing, or its days ran out) is
+## noted as raided on the raid's own day too. Before, only a won raid left a note (apply): a band that took nothing neither
+## rested nor kept away, and came back to the same village every night (found 2026-12-08 in a 20-day run as a village
+## head: three nights running, the same three villagers knocked out each night). `raid` is the slot's row of the raid;
+## it is marked `noted` once the note is saved (or the band is gone), a refused save is tried again at the next look.
+static func note_fought(controller: Variant, band: int, raid: Dictionary, saver: Variant = null) -> Dictionary:
+	var slot: Variant = controller.region_slot
+	var registry: Dictionary = slot.control.get("faction_registry", {})
+	if registry.get("version") != RegionFactionQuery.VERSION or not RegionFactionQuery.is_bandit(registry, band) or registry.entries[str(band)].get("status") != "active":
+		raid["noted"] = true
+		return Runtime.fail("NO_BAND", "山寨已不存在")
+	var site_id := str(controller.lab.terrain.site.get("id", ""))
+	var day := int(raid.get("day", Attacked.today_of(controller)))
+	var row: Variant = RegionFactionQuery.bandit_of(registry, band).get("raided", {}).get(site_id)
+	if not (row is Dictionary and int(row.day) >= day):
+		var noted := Bandit._with_table(registry, band, func(table: Dictionary) -> void: Bandit.note_raided(table, site_id, day, {}, ""), float(slot.control.logical_game_seconds))
+		if not noted.ok: return noted
+		var saved: Dictionary = (saver if saver != null else controller)._commit_diplomacy(noted, "")
+		if not saved.ok: return saved
+	raid["noted"] = true
+	return {"ok": true, "noted": true}
+
 ## The band's multi-person teams standing on this Site when its lair is elsewhere (team ids, sorted).
 static func away_teams(controller: Variant, band: int) -> Array:
 	var lab: Variant = controller.lab

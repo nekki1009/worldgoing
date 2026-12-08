@@ -11,8 +11,9 @@ extends RefCounted
 ##   2026-09-29 the knocked out bleed to death in four hours unless somebody of theirs rescues them, and a raid fought to
 ##   the last killed the whole village, or the whole band (measured 2026-11-25).
 ## A band whose raid is done walks back to where it came in and leaves for the lair as soon as the Site lets it (a knocked
-## out man keeps the whole team; tried again every HOME_AGAIN seconds). A raid older than RAID_DAYS leaves with the daily
-## pass.
+## out man keeps the whole team; tried again every HOME_AGAIN seconds). A raid older than RAID_DAYS is done as well.
+## Every raid that ends, whatever it took, is noted in the band's table (SiteBanditAftermath.note_fought): the band rests
+## and stays away from that settlement for RAID_AGAIN_DAYS.
 const Attacked = preload("res://scripts/terrain_lab/site_bandit_attacked.gd")
 const Aftermath = preload("res://scripts/terrain_lab/site_bandit_aftermath.gd")
 const Settlement = preload("res://scripts/terrain_lab/site_settlement.gd")
@@ -45,7 +46,12 @@ static func watch(controller: Variant, saver: Variant) -> Array:
 		var raid: Dictionary = slot.get_meta(&"bandit_raids_open", {})[band]
 		if str(raid.get("site_id", "")) != str(lab.terrain.site.get("id", "")): continue
 		if not Attacked.raid_open(controller, int(band)):
-			if not bool(raid.get("done", false)) or not RegionFactionQuery.is_bandit(registry, int(band)): continue
+			if not RegionFactionQuery.is_bandit(registry, int(band)): continue
+			# A raid whose days ran out undecided is over as well: the band breaks off (before, it only left with the daily
+			# pass, and with no note of the raid).
+			if not bool(raid.get("done", false)): Attacked.raid_done(controller, int(band))
+			# 打過就記: a raid that ended any way (also by the battle's close, SiteController._battle_effects) is noted.
+			if not bool(raid.get("noted", false)): Aftermath.note_fought(controller, int(band), raid, saver)
 			_break_off(controller, int(band), raid, now, result)
 			continue
 		var row := {"band": int(band), "orders": [], "plundered": {}}
@@ -82,6 +88,7 @@ static func watch(controller: Variant, saver: Variant) -> Array:
 			row["outcome"] = {"won": false, "raiders": raiders.size(), "of": int(raid.raiders), "defenders": defenders.size(), "against": int(raid.defenders)}
 		if row.has("outcome"):
 			Attacked.raid_done(controller, int(band))
+			Aftermath.note_fought(controller, int(band), raid, saver) # a lost raid too (a won one is noted by apply)
 			slot.set_meta(&"bandit_raid_outcome", row)
 			result.append(row)
 			_break_off(controller, int(band), raid, now, result)
