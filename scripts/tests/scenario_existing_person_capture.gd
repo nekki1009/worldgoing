@@ -26,6 +26,23 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
+	# `--patch=<res script>|<file>` (diagnostic, as scenario_existing_person_longrun_probe): this process runs that script
+	# with the source of <file>; nothing is written to disk.
+	for argument: String in OS.get_cmdline_user_args():
+		if not argument.begins_with("--patch="): continue
+		var pair := argument.trim_prefix("--patch=").split("|")
+		var patched := load(pair[0]) as GDScript if pair.size() == 2 else null
+		var candidate := FileAccess.get_file_as_string(pair[1]) if pair.size() == 2 else ""
+		if patched == null or candidate.is_empty():
+			print("EXISTING_PERSON_CAPTURE patch not read %s" % argument)
+			quit(1)
+			return
+		patched.source_code = candidate
+		if patched.reload(true) != OK:
+			print("EXISTING_PERSON_CAPTURE patch does not compile %s" % argument)
+			quit(1)
+			return
+		print("EXISTING_PERSON_CAPTURE patched %s with %s" % [pair[0], pair[1]])
 	var role := _arg("role", "chief")
 	var out := _arg("out", "res://output/scenario_existing_capture")
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(out))
@@ -157,7 +174,7 @@ func _run() -> void:
 		if lab.combat_profile_enabled:
 			var stages: Array = lab.combat_profile_usec.keys()
 			stages.sort_custom(func(x: Variant, y: Variant) -> bool: return float(lab.combat_profile_usec[x]) > float(lab.combat_profile_usec[y]))
-			for stage: Variant in stages.slice(0, 60): print("EXISTING_PERSON_CAPTURE stage %s %.1f ms a frame" % [str(stage), float(lab.combat_profile_usec[stage]) / 1000.0 / measure])
+			for stage: Variant in stages.slice(0, int(_arg("profile-top", "60"))): print("EXISTING_PERSON_CAPTURE stage %s %.1f ms a frame" % [str(stage), float(lab.combat_profile_usec[stage]) / 1000.0 / measure])
 	# `--hide-test`: 120 frames each with one presentation part hidden (diagnostic only; the picture below is taken with all shown).
 	if "--hide-test" in OS.get_cmdline_user_args():
 		lab.combat_profile_enabled = false
