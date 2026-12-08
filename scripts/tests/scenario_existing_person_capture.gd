@@ -144,7 +144,7 @@ func _run() -> void:
 					var before: Dictionary = Engine.get_meta(&"capture_profile_before", {})
 					var stage_names: Array = lab.combat_profile_usec.keys()
 					stage_names.sort_custom(func(x: Variant, y: Variant) -> bool: return int(lab.combat_profile_usec[x]) - int(before.get(x, 0)) > int(lab.combat_profile_usec[y]) - int(before.get(y, 0)))
-					for stage: Variant in stage_names.slice(0, 8): grown.append("%s %.0f" % [str(stage), float(int(lab.combat_profile_usec[stage]) - int(before.get(stage, 0))) / 1000.0])
+					for stage: Variant in stage_names.slice(0, int(_arg("hitch-top", "8"))): grown.append("%s %.0f" % [str(stage), float(int(lab.combat_profile_usec[stage]) - int(before.get(stage, 0))) / 1000.0])
 				var counts: Dictionary = Engine.get_meta(&"capture_counts_before", {})
 				print("EXISTING_PERSON_CAPTURE hitch frame %d: %.0f ms (process start to post-draw %.0f ms), Site minute %s; nodes %d -> %d, objects %d -> %d, texture memory %.1f -> %.1f MB, video memory %.1f -> %.1f MB; %s" % [_frame, times.back(), float(drawn_at - processing) / 1000.0, str(lab.terrain.site.get("minute", "")),
 					int(counts.get("nodes", 0)), int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), int(counts.get("objects", 0)), int(Performance.get_monitor(Performance.OBJECT_COUNT)),
