@@ -5660,6 +5660,40 @@ func release_idle_cold_owner() -> Dictionary:
 		return {"released": owner}
 	return {}
 
+var _party_labs_checked := -INF # the last look (once a game minute)
+
+## The private Labs of parties whose journey is over are freed (2026-12-09). A party on its way owns a whole Lab
+## (TerrainLab.prepare_region_party_original_owner and the party binds, listed in the meta `region_party_owner_labs`).
+## Nothing let go of it when the party entered its destination or joined another party: every raid, expedition and
+## return left a hidden scene of about 2,000 nodes and tens of MB behind for good (found in a 19-day run: three raids
+## on one village left six of them, 13,000 nodes and 300 MB).
+## A journey is over when the registry holds the party as entered or joined, with no mode left for its frame. Only a
+## Lab that is that party's own frame is freed: a restore-only child of another Lab still bound to "travel:<token>",
+## never a Site's Lab and never the scene in front. Called at rest by the active Site's owner. Returns the tokens.
+func release_ended_party_labs() -> Array:
+	var released: Array = []
+	var now := float(control.logical_game_seconds)
+	if now >= _party_labs_checked and now - _party_labs_checked < 60.0: return released
+	_party_labs_checked = now
+	var cached: Dictionary = get_meta(&"region_party_owner_labs", {})
+	if cached.is_empty(): return released
+	var registry := region_registry()
+	var sites: Array = _region_original_labs.values()
+	for token: Variant in cached.keys():
+		var original: Variant = cached[token]
+		if not is_instance_valid(original):
+			cached.erase(token) # freed with the Lab that bound it
+			continue
+		if str(registry.get("parties", {}).get(str(token), {}).get("phase", "")) not in ["entered", "joined"] or registry.get("modes", {}).has("travel:" + str(token)): continue
+		if not original is TerrainLab or not original.restore_only or sites.has(original) or not original.get_parent() is TerrainLab: continue
+		if original.terrain == null or str(original.terrain.site.get("id", "")) != "travel:" + str(token) or str(original._region_party_token) != str(token): continue
+		if original.get_children().any(func(child: Node) -> bool: return child is TerrainLab): continue # it bound a Lab of its own: that one lives on
+		original.get_parent()._region_party_bind_candidates.erase(original.get_instance_id())
+		cached.erase(token)
+		original.queue_free()
+		released.append(str(token))
+	return released
+
 func _close_original_cold_region_points() -> Dictionary:
 	for owner: String in _region_original_labs:
 		if owner == str(control.active_site_id): continue

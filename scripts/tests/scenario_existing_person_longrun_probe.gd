@@ -11,6 +11,7 @@ extends SceneTree
 ## and how many lie unconscious now (bandaged or not). Between the days it also logs the incidents of the live Site
 ## (LONGRUN incident ...): every native death, knockout, wake, rescue, capture and escape with the person's team, place
 ## and last striker, every opening and closing of the fighting clock, and the slot's band raid rows whenever they change.
+## `--memory`: every game day one line of counters, the Labs alive and the node kinds whose count changed (_memory_line).
 ## `--fights-at-x1`: while the live Site's fighting clock is open the run drops to x1, as a player who does not
 ## fast-forward a fight (a fight runs on action seconds: at x16 the 10-second disengage lasts 160 game minutes, and
 ## knockout and bleeding timers hardly move meanwhile).
@@ -84,6 +85,59 @@ func _health_watch(lab: TerrainLab) -> void:
 	if site == null or is_same(site, _health_site): return
 	_health_site = site
 	if not site.events_received.is_connected(_health_events): site.events_received.connect(_health_events)
+
+var _census_before: Dictionary = {}
+
+func _census_key(node: Node) -> String:
+	var script: Variant = node.get_script()
+	return str(script.resource_path).get_file() if script is Script and not str(script.resource_path).is_empty() else node.get_class()
+
+func _census(node: Node, into: Dictionary, labs: Array) -> void:
+	var key := _census_key(node)
+	into[key] = int(into.get(key, 0)) + 1
+	if node is TerrainLab: labs.append(node)
+	for child: Node in node.get_children(true): _census(child, into, labs)
+
+## `--memory`: where the objects are (2026-12-09: each raid on the village left 8,000 to 13,000 objects and 75 to
+## 125 MB behind). Counters, every Lab alive (in the tree or orphan) with its Site and people, and the node kinds whose
+## count changed since the day before (orphans as `orphan:<kind>`).
+func _memory_line(lab: TerrainLab) -> String:
+	var now := {}
+	var labs: Array = []
+	_census(root, now, labs)
+	var inside := labs.size()
+	for id: Variant in Node.get_orphan_node_ids():
+		var node := instance_from_id(int(id)) as Node
+		if node == null: continue
+		var key := "orphan:" + _census_key(node)
+		now[key] = int(now.get(key, 0)) + 1
+		if node is TerrainLab: labs.append(node)
+	var lab_rows: Array[String] = []
+	for index: int in range(labs.size()):
+		var one: TerrainLab = labs[index]
+		var people := -1
+		if one.crowd_site != null and one.crowd_site.active and one.crowd_site.crowd != null: people = int(one.crowd_site.crowd.soldier_count())
+		lab_rows.append("%s%s people %d" % ["" if index < inside else "orphan ", str(one.terrain.site.get("id", "?")) if one.terrain != null else "no terrain", people])
+	var changes: Array = []
+	for key: Variant in now:
+		if int(now[key]) != int(_census_before.get(key, 0)): changes.append([absi(int(now[key]) - int(_census_before.get(key, 0))), "%s %+d (%d)" % [str(key), int(now[key]) - int(_census_before.get(key, 0)), int(now[key])]])
+	for key: Variant in _census_before:
+		if not now.has(key): changes.append([int(_census_before[key]), "%s %+d (0)" % [str(key), -int(_census_before[key])]])
+	changes.sort_custom(func(x: Array, y: Array) -> bool: return int(x[0]) > int(y[0]))
+	var first := _census_before.is_empty()
+	_census_before = now
+	var rows: Array[String] = []
+	for change: Array in changes.slice(0, 16): rows.append(str(change[1]))
+	var held: Array[String] = []
+	for field: String in ["_region_owner_bind_tickets", "_region_party_bind_candidates", "_region_owner_source_receipts", "_region_cold_isolated", "_region_cold_formal", "_region_duty_transient", "_region_private_duty_ledger"]:
+		var value: Variant = lab.get(field)
+		if value is Dictionary and not value.is_empty(): held.append("%s %d" % [field, value.size()])
+	return "static %.0f MB, objects %d, nodes %d, orphan nodes %d, resources %d; Labs %d: %s; teams here %d (departed %d), native rows %d; held: %s; node kinds %s: %s" % [
+		OS.get_static_memory_usage() / 1048576.0, int(Performance.get_monitor(Performance.OBJECT_COUNT)), int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
+		int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)), int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)), labs.size(), "; ".join(lab_rows),
+		lab.crowd_site.teams.size(), lab.crowd_site.teams.filter(func(team: Dictionary) -> bool: return bool(team.get("departed", false))).size(),
+		int(lab.crowd_site.crowd.soldier_count()) if lab.crowd_site.crowd != null else -1, ", ".join(held) if not held.is_empty() else "nothing",
+		"at the start" if first else "changed", ", ".join(rows) if not first else "%d kinds" % now.size()]
 
 func _health_line(lab: TerrainLab) -> String:
 	var site: Variant = lab.crowd_site
@@ -227,6 +281,7 @@ func _run() -> void:
 	var roster_trace := "--roster-trace" in OS.get_cmdline_user_args()
 	var health := "--health" in OS.get_cmdline_user_args()
 	var fights_at_x1 := "--fights-at-x1" in OS.get_cmdline_user_args()
+	var memory := "--memory" in OS.get_cmdline_user_args()
 	print("LONGRUN %s %s at %s, day %d" % [role, str(person.name), str(person.site), first_day])
 	for frame: int in range(4000000):
 		await process_frame
@@ -296,6 +351,7 @@ func _run() -> void:
 		print("LONGRUN day %d in %.1f s (total %.0f s, %d frames), Site %s, world ahead of the Site clock by at most %.9f s" % [day - first_day, float(now_ms - day_ms) / 1000.0, float(now_ms - started_ms) / 1000.0, frames, str(lab.terrain.site.get("id", "")), max_lag])
 		if health: print("LONGRUN health day %d, Site %s: %s; memory static %.0f MB, objects %d" % [day - first_day, str(lab.terrain.site.get("id", "")), _health_line(lab),
 			OS.get_static_memory_usage() / 1048576.0, int(Performance.get_monitor(Performance.OBJECT_COUNT))])
+		if memory: print("LONGRUN memory day %d: %s" % [day - first_day, _memory_line(lab)])
 		max_lag = 0.0
 		day_ms = now_ms
 		if day - first_day >= days: break

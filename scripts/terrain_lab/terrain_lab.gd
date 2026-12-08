@@ -12808,6 +12808,7 @@ func _region_run_due_daily_hooks() -> void:
 		SiteController.BanditFormula.day(site_controller)
 		var released: Dictionary = slot.release_idle_cold_owner()
 		if not released.is_empty(): set_meta(&"idle_release_last", released)
+	slot.release_ended_party_labs() # a journey's own Lab goes once its party has entered (no save, no publish)
 	var owners: Array = slot._region_original_labs.keys()
 	owners.sort()
 	for owner: String in owners:

@@ -52,6 +52,11 @@ func _frame() -> bool:
 	if not lab.site_controller._original_step_fault.is_empty(): return _fail("a step fault", lab.site_controller._original_step_fault)
 	return true
 
+## The Site ids of every Lab under `node` that is a journey's own frame ("travel:<token>").
+func _journey_labs(node: Node, into: Array[String]) -> void:
+	if node is TerrainLab and node.terrain != null and str(node.terrain.site.get("id", "")).begins_with("travel:"): into.append(str(node.terrain.site.id))
+	for child: Node in node.get_children(): _journey_labs(child, into)
+
 func _team_of(where: TerrainLab, person: int) -> Dictionary:
 	if where.crowd_site == null or not where.crowd_site.active: return {}
 	# Asked as the product asks it (site_militia, site_resident_exodus, site_bandit_rout and others).
@@ -184,6 +189,16 @@ func _run() -> void:
 	if not _ok(is_instance_valid(field) and field != lab, "the wild Site is bound as a cold owner", slot._region_original_labs.keys()): return
 	if not _ok(_team_of(field, cadres[0]).get("team_id", -1) == _team_of(field, cadres[1]).get("team_id", -2), "the two cadres stand there in one team", _team_of(field, cadres[0])): return
 	if not _ok(slot._marker.sites.has(wild_key) and FileAccess.file_exists(slot.folder.path_join(str(slot._marker.sites[wild_key].path))), "it has a saved file of its own"): return
+	# 旅途用的 Lab (2026-12-09): the journey's own hidden Lab is let go once its team has entered the destination (every
+	# journey left one behind for good). Asked here directly: the world stands still until it is closed.
+	if slot.has_method("release_ended_party_labs"):
+		slot._party_labs_checked = -INF
+		slot.release_ended_party_labs()
+	await process_frame
+	var journey_labs: Array[String] = []
+	_journey_labs(root, journey_labs)
+	if not _ok(journey_labs.is_empty() and not is_instance_valid(slot.get_meta(&"region_party_owner_labs", {}).get("wild_out")), "the journey's own Lab is let go once the team has entered", journey_labs): return
+	if not _ok(is_instance_valid(slot._region_original_labs.get(wild_id)) and _team_of(field, cadres[0]).get("person_ids", []).size() == 2, "the destination and its two arrivals are as they were"): return
 	var arrived_generation := int(slot._marker.generation)
 	var arrived_file := str(slot._marker.sites[wild_key].path)
 	var arrived_at := float(slot.control.logical_game_seconds)
