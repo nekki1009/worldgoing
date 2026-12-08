@@ -6,6 +6,14 @@ extends SceneTree
 ## 3000 frames (a world standing still). Prints LONGRUN_PASS / LONGRUN_FAIL; quit(1) on failure or the deadline.
 ## `--profile`: TerrainLab's stage profile over the whole run, printed as the top 50 stages (`--profile-top=N`) in seconds a game day.
 ## `--save-daily`: also save at every day's turn and fail on the first refusal.
+## `--health`: every game day one line on the live Site's wounded: native deaths, deaths by bleeding, knockouts,
+## team-mates' rescues, people tended by aftercare (EV_RESCUED with no rescuer) and wakes since the crowd was bound,
+## and how many lie unconscious now (bandaged or not). Between the days it also logs the incidents of the live Site
+## (LONGRUN incident ...): every native death, knockout, wake, rescue, capture and escape with the person's team, place
+## and last striker, every opening and closing of the fighting clock, and the slot's band raid rows whenever they change.
+## `--fights-at-x1`: while the live Site's fighting clock is open the run drops to x1, as a player who does not
+## fast-forward a fight (a fight runs on action seconds: at x16 the 10-second disengage lasts 160 game minutes, and
+## knockout and bleeding timers hardly move meanwhile).
 const SITE := "res://scenes/terrain_lab/TerrainLab.tscn"
 const RegionEntry = preload("res://scripts/region_lab/region_entry.gd")
 const ScenarioPeople = preload("res://scripts/main_menu/scenario_people.gd")
@@ -13,6 +21,83 @@ const Bandit = preload("res://scripts/region_lab/region_bandit.gd")
 const PACKAGE := "res://assets/scenarios/demo_a/demo_a.json"
 
 var _finished := false
+## `--health`: aftercare events seen (kind 3 with no rescuer) and the crowd Site they were counted on.
+var _aftercare := 0
+var _health_site: Variant = null
+var _health_lab: TerrainLab = null
+var _health_fighting := false
+var _health_raids := ""
+const HEALTH_EVENTS := ["DEATH", "KO", "WAKE", "RESCUED", "CAPTURED", "ESCAPED"]
+
+func _health_when() -> String:
+	if not is_instance_valid(_health_lab) or _health_lab.terrain == null: return "?"
+	var minute := int(_health_lab.terrain.site.get("minute", 0))
+	return "day %d %02d:%02d" % [minute / 1440, (minute % 1440) / 60, minute % 60]
+
+func _health_person(person: int) -> String:
+	if person <= 0 or _health_site == null: return str(person)
+	var owner := "?"
+	for team: Dictionary in _health_site.teams:
+		for one: Variant in team.get("person_ids", []):
+			if int(one) == person: owner = "team %d faction %d" % [int(team.get("team_id", -1)), int(team.get("faction", -1))]
+	if not _health_site._index_by_id.has(person): return "%d (%s, off the field)" % [person, owner]
+	var body: Dictionary = _health_site.soldier_state(int(_health_site._index_by_id[person]))
+	return "%d (%s at (%.1f, %.1f) hp %.1f ko %.0f bandaged %d)" % [person, owner, float(body.get("px", 0.0)), float(body.get("py", 0.0)), float(body.get("hp", 0.0)), float(body.get("ko", 0.0)), int(body.get("bandaged", 0))]
+
+func _health_events(values: PackedInt64Array) -> void:
+	for offset: int in range(0, values.size(), 4):
+		var kind := int(values[offset])
+		var person := int(values[offset + 1])
+		var other := int(values[offset + 2])
+		if kind == 3 and other < 0: _aftercare += 1
+		if kind < 0 or kind >= HEALTH_EVENTS.size() or _health_site == null: continue
+		var striker := -1
+		if _health_site._index_by_id.has(person) and _health_site.crowd != null and _health_site.crowd.has_method("last_striker"):
+			striker = int(_health_site.crowd.last_striker(int(_health_site._index_by_id[person])))
+		print("LONGRUN incident %s %s: %s; other %s; last striker %d" % [_health_when(), HEALTH_EVENTS[kind], _health_person(person), _health_person(other), striker])
+
+## The fighting clock's edges and the slot's raid rows, once a frame.
+func _health_frame(lab: TerrainLab) -> void:
+	if lab.terrain == null or lab.site_controller == null or lab.site_controller.region_slot == null: return
+	var fighting := float(lab.terrain.site.get("combat_left", 0.0)) > 0.0
+	if fighting != _health_fighting:
+		_health_fighting = fighting
+		print("LONGRUN incident %s the fighting clock %s; %s" % [_health_when(), "opens" if fighting else "closes", _health_line(lab)])
+	var slot: Variant = lab.site_controller.region_slot
+	# Without the rows' order timers (`back_at`, `home_at` change every ten game minutes) and the refusal texts.
+	var open := {}
+	for band: Variant in slot.get_meta(&"bandit_raids_open", {}):
+		var row: Dictionary = slot.get_meta(&"bandit_raids_open", {})[band].duplicate()
+		row.erase("back_at")
+		row.erase("home_at")
+		open[band] = row
+	var home: Dictionary = slot.get_meta(&"bandit_raid_home", {})
+	var raids := JSON.stringify({"open": open, "outcome": slot.get_meta(&"bandit_raid_outcome", {}), "home": {"band": home.get("band", -1), "home": home.get("home", false), "code": home.get("code", "")}})
+	if raids != _health_raids:
+		_health_raids = raids
+		print("LONGRUN incident %s raid rows: %s" % [_health_when(), raids.left(1500)])
+
+func _health_watch(lab: TerrainLab) -> void:
+	var site: Variant = lab.crowd_site
+	_health_lab = lab
+	_health_frame(lab)
+	if site == null or is_same(site, _health_site): return
+	_health_site = site
+	if not site.events_received.is_connected(_health_events): site.events_received.connect(_health_events)
+
+func _health_line(lab: TerrainLab) -> String:
+	var site: Variant = lab.crowd_site
+	if site == null or not bool(site.active) or site.crowd == null: return "no live crowd"
+	var stats: PackedFloat64Array = site.crowd.stats()
+	var lying := 0
+	var bandaged := 0
+	for soldier: int in range(int(site.crowd.soldier_count())):
+		var state: Dictionary = site.soldier_state(soldier)
+		if float(state.get("hp", 0.0)) <= 0.0 or float(state.get("ko", 0.0)) <= 0.0: continue
+		lying += 1
+		if int(state.get("bandaged", 0)) == 1: bandaged += 1
+	return "people %d on the field %d, deaths %d (bled %d), knockouts %d, rescues %d, aftercare %d, wakes %d, lying now %d (%d bandaged)" % [
+		int(stats[0]), int(stats[1]), int(stats[7]), int(stats[8]), int(stats[9]), int(stats[12]), _aftercare, int(stats[39]), lying, bandaged]
 
 func _arg(name: String, fallback: String) -> String:
 	for argument: String in OS.get_cmdline_user_args():
@@ -140,14 +225,18 @@ func _run() -> void:
 		slot.profile_enabled = true # the Region slot's own stages (qe_*, ...), printed with the Lab's
 		slot.profile_usec = {}
 	var roster_trace := "--roster-trace" in OS.get_cmdline_user_args()
+	var health := "--health" in OS.get_cmdline_user_args()
+	var fights_at_x1 := "--fights-at-x1" in OS.get_cmdline_user_args()
 	print("LONGRUN %s %s at %s, day %d" % [role, str(person.name), str(person.site), first_day])
 	for frame: int in range(4000000):
 		await process_frame
 		if _finished: return
+		if fights_at_x1 and lab.terrain != null: lab.simulation_speed = 1.0 if float(lab.terrain.site.get("combat_left", 0.0)) > 0.0 else 16.0
 		lab._process(1.0 / 30.0)
 		frames += 1
 		controller.person_actions.settle_after_contacts()
 		if roster_trace: _trace_rosters(lab, frames)
+		if health: _health_watch(lab)
 		if not controller._original_step_fault.is_empty():
 			return _fail("a step fault on day %d" % (last_day - first_day), controller._original_step_fault)
 		# An autosave refused for a broken state (not BUSY or a pending handoff) is shown on the Site only: fail on it.
@@ -183,6 +272,7 @@ func _run() -> void:
 				var death: Dictionary = controller.family_continuity.death_tick()
 				if death.get("ok", false) and str(death.get("status", "")) == "DEAD":
 					_finished = true
+					if health: print("LONGRUN health at the death, Site %s: %s" % [str(lab.terrain.site.get("id", "")), _health_line(lab)])
 					print("LONGRUN the controlled person %d died on day %d (clock %.3f, Site minute %s); the game waits for the player's choice. %s" % [int(death.person_id), last_day - first_day, clock, str(lab.terrain.site.get("minute")), _feeding_of(lab, int(death.person_id))])
 					print("LONGRUN_PASS %s ended by the controlled person's death after %d days in %.0f s" % [role, last_day - first_day, float(Time.get_ticks_msec() - started_ms) / 1000.0])
 					TerrainArmy.release_contact_source()
@@ -204,6 +294,8 @@ func _run() -> void:
 		# The world's clock ahead of the Site's own minute clock, the largest seen between points this day (2026-12-04: a lag
 		# of 2.1e-4 s stood the world still).
 		print("LONGRUN day %d in %.1f s (total %.0f s, %d frames), Site %s, world ahead of the Site clock by at most %.9f s" % [day - first_day, float(now_ms - day_ms) / 1000.0, float(now_ms - started_ms) / 1000.0, frames, str(lab.terrain.site.get("id", "")), max_lag])
+		if health: print("LONGRUN health day %d, Site %s: %s; memory static %.0f MB, objects %d" % [day - first_day, str(lab.terrain.site.get("id", "")), _health_line(lab),
+			OS.get_static_memory_usage() / 1048576.0, int(Performance.get_monitor(Performance.OBJECT_COUNT))])
 		max_lag = 0.0
 		day_ms = now_ms
 		if day - first_day >= days: break
