@@ -1,7 +1,22 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-08 23:15（台北）
+更新：2026-12-09 03:15（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-09 03:15（台北）FULL_1208D_H 970 項全過；土匪撤退兩個漏洞修正（至少一人站著才抬人、被俘的留下）b3111e6f
+- FULL_1208D_H（headless 970 項，含 18c16283、0317652d、f6a2270d；12/08 23:11–12/09 02:42）：`FINAL total=970 parallel_pass=966 parallel_fail=4 alone_pass=4 fail=0`。4 項平行失敗都是上一輪（FULL_1208C_H）留下的輸出資料夾：`crowd_c2_clear_transaction_test` 的 f8c127 restore、f8c128 barrier（`output/crowd_c2_c3_b_atlas_20261001/clear_transaction_f8c127_restore`、`…f8c128_barrier`），`crowd_sustain_query_parity_test`（`output/crowd_stage1/f8c132`），`site_civilian_atlas_admission_test --ca01-out res://output/ca01_hy_1208c`。這四列要求全新的輸出資料夾，重跑複製的 FULL 清單前先刪掉（`<scratchpad>/stale_crowd_outputs.py <manifest> "<上次開跑時間>" [--remove]` 會列出）。清掉後由 launcher 單獨重跑全過。
+- 警告掃描（只剩最新 100 個 run 還在）：唯一一種是 `site_region_building_summary_test.gd:92` 自己把 NAN 丟給 JSON.stringify（10 月就有的壞資料檢查），不是產品警告。
+- 讀程式找到的兩個漏洞，都在 f6a2270d「撤離時帶走昏迷的同伴」這條路上：
+  - 全員昏迷的隊伍會被整隊抬起、15 遊戲分鐘後回山寨（等於憑空消失）。現在 `_lift_fallen` 要求至少一個隊員站著而且可以出發，否則誰也不抬，隊伍躺在原地。
+  - 一個被俘的土匪讓整隊永遠走不了（俘虜過不了原生出場檢查，`departure_plan` 對整隊回 NOT_READY；村民在有土匪時不出門，和昏迷那次同一種僵局）。現在 `_leave_held` 把被俘的隊員各自分到同一股土匪的一人隊（`CrowdSite.detach_to_new_team(..., remember_origin=true, held=true)`：靜止中的俘虜，不在船上、不在押送任何一步，可以原地換名冊；俘虜紀錄和供糧歸屬不動）。被俘的是隊長時先補現任隊長（`SiteController.departure_captain(team_id, leave_held=true)`）。之後被放走而且站著，`away_teams` 會把他當成一隊送回家（看名冊的 `left_from_team_id`）；還被押著、倒地或死亡就不算。`go_home` 和劫掠現場的 home 列多回報 `left`。
+  - 被留下的動作在派遣被拒時不會收回（例如路線檢查不過）：俘虜已經在自己的一人隊，下一次再試時隊伍就沒有他。
+- 測試：`site_bandit_raid_shelter_test` 加「隊長也昏倒時不走」「第三個土匪昏倒＋隊長被俘：帶 1 留 1」「被俘者獨自一隊仍被押」「放走後自己回家」。SHELTER1209D 綠；SHELTER1209RED（`--patch=` 換回 `.godot-temp/probe/old/site_bandit_aftermath_before_standing.gd.txt`）在「a team with nobody on his feet stays where it fell」失敗（carried 2）。BANDITFAM4 36／36，沒有警告。提交 b3111e6f。
+- 測試佈置的兩個坑（都表現成派遣被拒 `CORRUPT_SAVE`）：把村民用 `join_team(..., true)` 併進別的勢力時，(1) 他的住宅登記要像 `SiteResidentExodus` 那樣先結束（`site.housing.erase(str(id))`），不然是「住宅與原住戶陣營不符」；(2) 不能挑聚落職位或繼承名單上的人，不然是「聚落首長須是同陣營原人物」。
+- 新工具 `tools/acceptance/unmangle_log_message.py <CODE> <stderr.log>`（f0b98a8a）：驗證日誌的中文經過 cp950 主控台變成亂碼，用殘留的漢字對回原始碼裡是哪一行訊息；同錯誤碼旁找不到時改比對 scripts/ 下所有含漢字的字串。上面兩個 CORRUPT_SAVE 都是靠它對出來的。
+- 等待方式：這一段開始，背景等待工作在回合結束時會先收到一次空的「completed」通知（工作其實還在跑），有一次還附了和實際不符的結果文字。一律以 `.detached.done` 和 `<label>.log` 的實際內容為準；現在改用前景 `until [ -f <label>.detached.done ]; do sleep 5; done`（單次最長約 9 分鐘）接著更新看板。
+- 沒做、記一筆：討伐隊回家（`SiteBanditSuppression.go_home`）沒有「帶走昏迷同伴」也沒有「留下被俘的人」，有成員被俘時一樣走不了；押著俘虜的土匪（俘虜者過不了出場檢查）整隊也走不了；民兵不會俘虜倒地的土匪；2 倍、4 倍速下打鬥花 2–4 倍遊戲時間。
+- 本機未推送：上一段清單加 8af83c10、b3111e6f、f0b98a8a 和本段文件提交。推送要 Nekki 本人說。
+- 進行中：SOAK1209A（四種現成人物各 20 遊戲日，`--save-daily --health --fights-at-x1`，03:12 起，約 80 分鐘）。
 
 ## 2026-12-08 23:15（台北）村長夜裡流血身亡查到底：劫掠結束後土匪永遠走不了。三個修正（打過就記、讀檔後記得劫掠、撤離帶走昏迷同伴）
 - 有畫面 FULL_1208W（119 項，新 DLL）：118 過；1 項是駐營群眾測試自己把傷者設成「昏了很久」，被戰後收治先包紮。2e222e49 改成剛昏倒，單獨過。
@@ -16,11 +31,11 @@ CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/
 - 修正「撤離時帶走昏迷的同伴」（f6a2270d）：`SiteBanditAftermath.go_home` 在全隊能動的人都能出發時，把昏迷和起身中的隊員設成可行動再出發（`_lift_fallen`），隊長是被抬的人時同一次呼叫裡補上現任指揮；被拒絕就原樣放回（`_lay_down`）。俘虜照舊擋住全隊。重播結果：土匪第一次檢查就全隊離開，村長立刻被包紮，一小時後醒來，14 小時後還活著（HP 49.1）。這是行為改變（土匪不再因同伴昏迷滯留或減員），22:47 已告訴 Nekki，可否決。
 - 測試：`site_bandit_raid_shelter_test` 加一段（打昏土匪兵、抬起、放回、帶著他回家；舊程式在「帶著他回家」失敗，CARRY3 紅綠）。
 - BANDITFAM3（36 項，22:54–23:09）：36 平行全過，輸出沒有產品警告。提交 f6a2270d。長跑探針另外提交 6369a934（事故記錄、每天印記憶體、`--fights-at-x1` 戰鬥時回到 1 倍速）。
-- 待 Nekki 決定（未改）：加速時戰鬥仍照實際秒數進行。`SiteRuntime.advance` 的脫戰倒數扣的是每幀實際秒數，原生戰鬥也用動作秒，所以 16 倍速（玩家睡覺、長跑探針）下「脫戰 10 秒」是 160 遊戲分鐘，30 秒的打鬥要 8 遊戲小時；這段期間昏迷和流血計時幾乎不動、不能戰後收治、土匪不能走。玩家睡覺時會被戰鬥驚醒並回到原本的速度，所以實際遊玩要玩家自己在戰鬥中開快轉才會遇到；長跑探針是全程強制 16 倍，夜裡的打鬥因此被拉長。建議：Site 有戰鬥時遊戲時鐘自動回到 1 倍速，脫戰後恢復；探針也照這個規則跑。
+- 探針造成、不用決定（23:25 更正，已向 Nekki 撤回這題）：加速時戰鬥仍照實際秒數進行。`SiteRuntime.advance` 的脫戰倒數扣的是每幀實際秒數，原生戰鬥也用動作秒，所以 16 倍速（玩家睡覺、長跑探針）下「脫戰 10 秒」是 160 遊戲分鐘，30 秒的打鬥要 8 遊戲小時；這段期間昏迷和流血計時幾乎不動、不能戰後收治、土匪不能走。實際遊戲遇不到 16 倍打仗：按鍵最快 4 倍（`SIMULATION_SPEEDS` 0.5／1／2／4），8 和 16 倍只在睡覺時有，而現場一開打就驚醒回原速。4 倍時一場仗花 4 倍遊戲時間、脫戰 40 遊戲分鐘，維持現狀。長跑探針是全程強制 16 倍，夜裡的打鬥因此被拉長；之後的長跑一律加 `--fights-at-x1`。
 - 沒做、記一筆：討伐隊回家（`SiteBanditSuppression.go_home`）沒有加「帶走昏迷同伴」；民兵不會俘虜倒地的土匪（NPC 隊伍沒有開戰術 AI，自動俘虜只在 AI 隊伍守位時發生）。匯出檢查：`export_presets.cfg` 還是 10/09 的，列的是 `native/army_idle` 不是 crowd10k，`Image.load_from_file` 讀 res:// 的 PNG 在匯出版不能用。
 - 工具：`scenario_existing_person_longrun_probe.gd --health`（事故記錄、每天印記憶體）；`.godot-temp/probe/raid_stay_diag.gd`（`--raid=` 補劫掠列、`--captain-check=<隊>`、每 0.1 小時印脫戰倒數和原生戰鬥標記）；舊版原始碼在 `.godot-temp/probe/old/` 供紅燈對照。
 - 本機未推送：上一段清單加 1c29e795、d02e330f、2e222e49、18c16283、0317652d、f6a2270d、6369a934 和本段文件提交。推送要 Nekki 本人說。
-- 進行中：FULL_1208D_H（headless 970 項，含 18c16283、0317652d、f6a2270d；23:11 起，約 3 小時）。
+- FULL_1208D_H 的結果在上一段（12/09 03:15）。
 
 ## 2026-12-08 19:00（台北）長跑找到的四個問題都修了，FULL_1208C_H 970 項全過：讀檔後停住、讀檔後編號變小數、昏迷沒人救（戰後收治 A）、離隊後軍官名單對錯人
 - 長跑 SOAK1208A（現成人物 captain／leader／head／chief 各 20 遊戲日、每日存檔，09:25–10:11，四個都跑完）：沒有停住或步錯，但從存下來的世界找到下面幾件。SOAK 的 run 資料夾已被保留規則輪掉，結論以提交訊息為準。
