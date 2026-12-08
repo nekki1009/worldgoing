@@ -43,7 +43,9 @@ func _run() -> void:
 	assert(not supply.is_empty())
 	supply.sustain.open_rations = 0.375
 	source.combat_hot_set(2, &"hp", 63.0)
-	source.combat_hot_set(2, &"ko", 30.0)
+	# 2026-12-08: a fresh knockout (14400). With 30 game seconds left he had lain past the 10 game minutes of aftercare,
+	# and his garrisoned team-mates bandaged him at the first step, before the bleeding this test measures.
+	source.combat_hot_set(2, &"ko", 14400.0)
 	source.combat_hot_set(2, &"pose", "unconscious")
 	source._cell_owners.erase(source.cells[2])
 	assert(Garrison.admit(lab, key, source.team_id).ok)
