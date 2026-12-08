@@ -1,7 +1,25 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-09 03:15（台北）
+更新：2026-12-09 06:25（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-09 06:25（台北）四種現成人物 20 日長跑全過；旅程專用的隱藏場景沒有釋放（記憶體成長）修正 b4ae2729
+- SOAK1209A（`scenario_existing_person_longrun_probe --role=head|captain|leader|chief --days=20 --save-daily --health --fights-at-x1`，03:12–03:40）：`FINAL total=4 parallel_pass=4`。村長那一局第 16、18 日各被劫掠一次，兩次都正常收尾（打約 17 遊戲分鐘，土匪一分鐘後回程，兩名昏迷村民 10 分鐘後被包紮、一小時後醒），沒有死亡；四局都沒有 CAPTURED／ESCAPED 事件。隊長、領袖、酋長三局沒有事件、記憶體持平。證據在 `output/project_command_center/evidence/SOAK1209A/`。
+- 長跑探針加 `--memory`：每個遊戲日印一行 `LONGRUN memory day N`（static MB、物件數、節點數、孤兒節點數、資源數；每個 Lab 的聚落與人數；本地隊伍數和其中已離開的、原生列數；主 Lab 各個 `_region_*` 字典的大小；和前一日相比數量有變的節點種類）。找記憶體成長先跑這個。
+- 量到的成長（村長局 19 日，修正前，MEMSOAK1209A）：第 15 日 1 個 Lab／20,600 物件／2442 MB，第 19 日 9 個 Lab／54,078 物件／2747 MB。原因：每一趟從已綁定聚落出發或抵達的 NPC 旅程都會替隊伍生一個隱藏的 restore-only TerrainLab（"travel:<token>" 畫面，`prepare_region_party_original_owner`），快取在存檔槽 meta `region_party_owner_labs`、掛在綁它的 Lab 底下；旅程結束（`commit_npc_region_arrival` 等）後沒有任何地方釋放。一個隱藏 Lab 約 3,600 個節點（整套控制面板：Button 273、PanelContainer 160…）、約 80 MB。
+- 修正：`RegionSaveSlot.release_ended_party_labs()`（每遊戲分鐘最多看一次）釋放隊伍階段已是 entered／joined、而且 `registry.modes` 已沒有 `travel:<token>` 的旅程 Lab。其他條件：是 restore-only 的 TerrainLab、不是任何聚落的 Lab（不在 `_region_original_labs`）、父節點是 TerrainLab、`terrain.site.id` 和 `_region_party_token` 都對得上、自己沒有再綁出子 Lab。先從父 Lab 的 `_region_party_bind_candidates` 拿掉再 `queue_free`。由主 Lab 的休息掛勾呼叫（`combat_left <= 0`，和閒置釋放同一處）。不存檔、不發布。
+- 修正後同一局：第 16 日 3 個 Lab、17 日 4、18 日 3、19 日 3 個 Lab／29,348 物件／2588 MB，`LONGRUN_PASS`。剩下的 3 個是玩家聚落和兩個還綁著的鄰近聚落。
+- 測試：`region_npc_arrival_resume_test` 加「旅程自己的 Lab 在隊伍進場後放掉」「目的地和兩名抵達者不變」。PARTYLAB1 綠；PARTYLAB1RED（暫存還原兩個產品檔）在 `the journey's own Lab is let go once the team has entered ["travel:wild_out"]` 失敗。PARTYFAM1（FULL 清單裡檔名含 region／travel／npc／party／caravan／tax／raid／bandit／sea_／journey／expedition／suppress／family／ship／fleet／longrun／scenario／trade_route／far_ 的 275 列，加上 19 日 `--memory` 長跑）：`FINAL total=276 parallel_pass=276 parallel_fail=0`（04:32–06:15），警告只有 `site_region_building_summary_test` 自己的 NaN。
+- 新小工具（scratchpad，下一任要用再重寫）：`estimate_batch.py <label> <上一次的 label> [workers]` 用上一輪各項耗時估這一輪還要多久（PARTYFAM1 估 06:13，實際 06:15）。
+- 還在的較小殘留，照大小排：
+  - `_region_owner_source_receipts`（主 Lab）：冷聚落每次重播綁定登記一份 TerrainData，只有玩家抵達那條路會清，所以每綁一次留一份（19 日 2→3→4）。修正 3dba66e6：閒置釋放聚落時把它的收據一起丟掉（`_region_forget_released_sources`；還綁在進行中抵達 `endpoint_event` 或綁定票上的留著）。`region_idle_release_test` 加兩個檢查；IDLEREL1209A 新程式綠，舊 terrain_lab.gd（`--patch=`）在 `released, the village leaves no source receipt behind 2` 失敗。
+  - 訪客的原生列：來過又走的人（每次劫掠 9 個土匪）在原生 blob 裡留下已釋放的空位（G6.4b 墓碑；原生沒有刪列，只有同一人回來時重用，`crowd_core.hpp:805`），`crowd_site.teams` 也留著 departed 名冊。村長局 12 人的村子兩次劫掠後原生 30 列。每步成本和存檔大小跟著列數走。要動就是原生加「清掉已釋放的列」，換 DLL 會讓舊存檔被拒，先記著，量到痛再排。
+  - 聚落 1171:13249（22 人）第 16 日綁上後到第 19 日都沒有被閒置釋放。原因還沒讀到；探針下一次會把 `idle_release_block` 的理由印在 Labs 那一行。
+  - 第 17 日起 143 個孤兒 Node2D（一次性的，不再增加）。
+  - 隱藏 Lab 會建整套控制面板（每個約 3,600 節點、80 MB）。冷綁定 2.2 秒裡面板佔多少還沒量；`SiteController.setup` 的 UI 被很多程式直接引用，跳過它是結構性改動，要先寫計畫。
+- 長跑觀察、沒有動：土匪 102 打贏一個沒有東西可搶的鄰村（`plundered: {}`，仍記一次被劫）；同一區四天內三股土匪出動；玩家村子的現場劫掠不留結果列；押著俘虜的土匪整隊走不了；討伐隊回家沒有帶昏迷同伴、留下被俘者兩條規則；民兵不俘虜倒地的土匪；2 倍、4 倍速下打鬥花 2–4 倍遊戲時間；export presets 是舊的。
+- 本機未推送：上一段清單加 11b34a42、b4ae2729 和本段文件提交。推送要 Nekki 本人說。
+- 進行中：FULL_1209A_H（971 列 = FULL_1208D_H 的 970 列加 19 日 `--memory` 長跑，06:23 起，約 3.5 小時），當 b3111e6f、b4ae2729、3dba66e6 的里程碑檢查。開跑前已刪四個舊輸出資料夾。跑完看長跑那一列的 `LONGRUN memory` 各行：收據數應該不再只增不減，Labs 那行會印每個還綁著的聚落為什麼不釋放。
 
 ## 2026-12-09 03:15（台北）FULL_1208D_H 970 項全過；土匪撤退兩個漏洞修正（至少一人站著才抬人、被俘的留下）b3111e6f
 - FULL_1208D_H（headless 970 項，含 18c16283、0317652d、f6a2270d；12/08 23:11–12/09 02:42）：`FINAL total=970 parallel_pass=966 parallel_fail=4 alone_pass=4 fail=0`。4 項平行失敗都是上一輪（FULL_1208C_H）留下的輸出資料夾：`crowd_c2_clear_transaction_test` 的 f8c127 restore、f8c128 barrier（`output/crowd_c2_c3_b_atlas_20261001/clear_transaction_f8c127_restore`、`…f8c128_barrier`），`crowd_sustain_query_parity_test`（`output/crowd_stage1/f8c132`），`site_civilian_atlas_admission_test --ca01-out res://output/ca01_hy_1208c`。這四列要求全新的輸出資料夾，重跑複製的 FULL 清單前先刪掉（`<scratchpad>/stale_crowd_outputs.py <manifest> "<上次開跑時間>" [--remove]` 會列出）。清掉後由 launcher 單獨重跑全過。
@@ -16,7 +34,7 @@ CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/
 - 等待方式：這一段開始，背景等待工作在回合結束時會先收到一次空的「completed」通知（工作其實還在跑），有一次還附了和實際不符的結果文字。一律以 `.detached.done` 和 `<label>.log` 的實際內容為準；現在改用前景 `until [ -f <label>.detached.done ]; do sleep 5; done`（單次最長約 9 分鐘）接著更新看板。
 - 沒做、記一筆：討伐隊回家（`SiteBanditSuppression.go_home`）沒有「帶走昏迷同伴」也沒有「留下被俘的人」，有成員被俘時一樣走不了；押著俘虜的土匪（俘虜者過不了出場檢查）整隊也走不了；民兵不會俘虜倒地的土匪；2 倍、4 倍速下打鬥花 2–4 倍遊戲時間。
 - 本機未推送：上一段清單加 8af83c10、b3111e6f、f0b98a8a 和本段文件提交。推送要 Nekki 本人說。
-- 進行中：SOAK1209A（四種現成人物各 20 遊戲日，`--save-daily --health --fights-at-x1`，03:12 起，約 80 分鐘）。
+- SOAK1209A 的結果在上一段（06:25）。
 
 ## 2026-12-08 23:15（台北）村長夜裡流血身亡查到底：劫掠結束後土匪永遠走不了。三個修正（打過就記、讀檔後記得劫掠、撤離帶走昏迷同伴）
 - 有畫面 FULL_1208W（119 項，新 DLL）：118 過；1 項是駐營群眾測試自己把傷者設成「昏了很久」，被戰後收治先包紮。2e222e49 改成剛昏倒，單獨過。
