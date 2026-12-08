@@ -63,6 +63,10 @@ func _bind(id: String) -> Dictionary:
 	print("REGION_IDLE_RELEASE BIND %s ok=%s code=%s %d ms" % [id, str(bound.get("ok")), str(bound.get("code", "")), Time.get_ticks_msec() - began])
 	return bound
 
+## How many receipts of replayed sources the Lab in front holds for the Site `id`.
+func _source_receipts(id: String) -> int:
+	return lab._region_owner_source_receipts.values().filter(func(receipt: Dictionary) -> bool: return receipt.get("data") is TerrainData and str(receipt.data.site.get("id", "")) == id).size()
+
 func _frame() -> bool:
 	await process_frame
 	if _finished: return false
@@ -214,6 +218,10 @@ func _run() -> void:
 		if not await _frame(): return
 		if float(slot.control.logical_game_seconds) - on_from > 3600.0: break
 	if not _ok(float(slot.control.logical_game_seconds) - on_from > 3600.0 and slot._region_original_labs.size() == 2, "an hour goes on with both bound again"): return
+	# 釋放後的來源收據 (2026-12-09): bound again from its published file, the village's catch-up left a receipt that holds
+	# its whole terrain data; a released Site takes it along (each stayed for good).
+	var receipts_bound := _source_receipts(village)
+	if not _ok(receipts_bound >= 1, "bound again from its file, the village's catch-up left a source receipt", lab._region_owner_source_receipts.size()): return
 
 	# Released a second time, then the world is saved and loaded: the village's record is history only, and its hours
 	# away are settled by the hour all the same when it is bound.
@@ -222,6 +230,7 @@ func _run() -> void:
 		if not await _frame(): return
 		if not slot._region_original_labs.has(village) or float(slot.control.logical_game_seconds) - again_from > 9.0 * 3600.0: break
 	if not _ok(not slot._region_original_labs.has(village), "the village is released a second time", slot.idle_release_block(village)): return
+	if not _ok(_source_receipts(village) == 0, "released, the village leaves no source receipt behind", _source_receipts(village)): return
 	var away_from := float(slot.control.logical_game_seconds)
 	for frame: int in range(8000):
 		if not await _frame(): return

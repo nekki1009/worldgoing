@@ -10744,6 +10744,20 @@ func _region_selected_bind_source(data: TerrainData, slot: RegionSaveSlot) -> Di
 		return SiteRuntime.fail("STALE_REGION_SOURCE", "Source must be the selected snapshot or this original Lab's completed replay")
 	return SiteRuntime.ok("", {"proof": proof, "body_hash": body_hash, "replayed": true, "canonical_data": data})
 
+## A bound Site that was released takes the receipts of its replayed sources with it (2026-12-09). Each receipt holds
+## the Site's whole TerrainData; nothing dropped it when the Site's Lab was freed, so every catch-up and bind of a Site
+## left one more behind for good. A later need binds the Site from its published file and writes a new receipt. One
+## still tied to an arrival under way (endpoint_event) or to a bind ticket stays.
+func _region_forget_released_sources(owner: String) -> void:
+	for source_key: Variant in _region_owner_source_receipts.keys():
+		var receipt: Dictionary = _region_owner_source_receipts[source_key]
+		var kept: Variant = receipt.get("data")
+		if not kept is TerrainData or str(kept.site.get("id", "")) != owner or receipt.has("endpoint_event"): continue
+		var ticketed := false
+		for ticket: Dictionary in _region_owner_bind_tickets.values():
+			if ticket.get("source") == kept or ticket.get("data") == kept: ticketed = true
+		if not ticketed: _region_owner_source_receipts.erase(source_key)
+
 ## Call before the original retained replay child is freed. This is a receipt
 ## for its actual completed body, not a metadata switch that admits a caller copy.
 func _region_register_replayed_bind_source(input_source: TerrainData, accepted: TerrainData,
@@ -12808,6 +12822,7 @@ func _region_run_due_daily_hooks() -> void:
 		SiteController.BanditFormula.day(site_controller)
 		var released: Dictionary = slot.release_idle_cold_owner()
 		if not released.is_empty(): set_meta(&"idle_release_last", released)
+		if released.has("released"): _region_forget_released_sources(str(released.released))
 	slot.release_ended_party_labs() # a journey's own Lab goes once its party has entered (no save, no publish)
 	var owners: Array = slot._region_original_labs.keys()
 	owners.sort()

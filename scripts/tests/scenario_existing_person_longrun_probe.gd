@@ -117,7 +117,11 @@ func _memory_line(lab: TerrainLab) -> String:
 		var one: TerrainLab = labs[index]
 		var people := -1
 		if one.crowd_site != null and one.crowd_site.active and one.crowd_site.crowd != null: people = int(one.crowd_site.crowd.soldier_count())
-		lab_rows.append("%s%s people %d" % ["" if index < inside else "orphan ", str(one.terrain.site.get("id", "?")) if one.terrain != null else "no terrain", people])
+		var site_id := str(one.terrain.site.get("id", "?")) if one.terrain != null else "no terrain"
+		var kept := ""
+		var slot: Variant = lab.site_controller.region_slot
+		if slot != null and one != lab and slot._region_original_labs.get(site_id) == one: kept = " kept by %s" % str(slot.idle_release_block(site_id))
+		lab_rows.append("%s%s people %d%s" % ["" if index < inside else "orphan ", site_id, people, kept])
 	var changes: Array = []
 	for key: Variant in now:
 		if int(now[key]) != int(_census_before.get(key, 0)): changes.append([absi(int(now[key]) - int(_census_before.get(key, 0))), "%s %+d (%d)" % [str(key), int(now[key]) - int(_census_before.get(key, 0)), int(now[key])]])
