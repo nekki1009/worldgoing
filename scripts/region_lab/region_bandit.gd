@@ -134,6 +134,38 @@ static func pursued(registry: Dictionary, band: int, faction: int, day: int, hom
 static func set_heat(registry: Dictionary, band: int, heat: int, now: float) -> Dictionary:
 	return _with_table(registry, band, func(table: Dictionary) -> void: table.heat = clampi(heat, 0, RegionFactionQuery.BANDIT_HEAT_MAX), now)
 
+## 讀檔後還記得劫掠 (2026-12-08). A live raid goes out (SiteBanditDay.raid, SiteBanditFarRaid.raid): the heat it costs and,
+## in the same candidate, the raid itself (`raid` {site_id, day, done}). Before, an open raid was kept only on the running
+## slot: saving and loading forgot it, and the band stood at the village without orders until a daily pass sent it home.
+static func raid_started(registry: Dictionary, band: int, heat: int, site_id: String, day: int, now: float) -> Dictionary:
+	return _with_table(registry, band, func(table: Dictionary) -> void:
+		table["heat"] = clampi(heat, 0, RegionFactionQuery.BANDIT_HEAT_MAX)
+		table["raid"] = {"site_id": site_id, "day": maxi(0, day), "done": false}, now) # String keys: the validator refuses StringName keys
+
+## The open raid rows of the slot, {band: {site_id, day, done, ...}} (SiteBanditAttacked.note_raid; SiteBanditRaidField adds
+## what only the running game needs: who came, where they came in, the order timers). What a save keeps is each band's
+## `raid` (raid_started; note_raided marks it done), and the rows are filled in from there whenever the registry is
+## another one than at the last look: a band with no row here, or with an older one, gets its kept raid back.
+static func open_raids(slot: Variant) -> Dictionary:
+	var rows: Dictionary = slot.get_meta(&"bandit_raids_open", {})
+	var registry: Variant = slot.control.get("faction_registry")
+	if not registry is Dictionary or (slot.has_meta(&"bandit_raids_read") and is_same(registry, slot.get_meta(&"bandit_raids_read"))): return rows
+	slot.set_meta(&"bandit_raids_read", registry)
+	var entries: Variant = registry.get("entries")
+	if not entries is Dictionary: return rows
+	for key: Variant in entries:
+		var entry: Variant = entries[key]
+		if not entry is Dictionary or entry.get("kind") != "bandit" or not entry.get("bandit") is Dictionary or not entry.bandit.get("raid") is Dictionary: continue
+		var kept: Dictionary = entry.bandit.raid
+		var band := int(key)
+		var row: Dictionary = rows.get(band, {})
+		if row.is_empty() or int(kept.get("day", -1)) > int(row.get("day", -1)):
+			row = {"site_id": str(kept.get("site_id", "")), "day": int(kept.get("day", 0))}
+			rows[band] = row
+		if bool(kept.get("done", false)) and str(row.get("site_id", "")) == str(kept.get("site_id", "")) and int(row.get("day", -1)) == int(kept.get("day", 0)): row["done"] = true
+	slot.set_meta(&"bandit_raids_open", rows)
+	return rows
+
 ## Quiet days for several bands in one candidate: each active band of `bands` with heat cools by heat_after(quiet, days).
 ## {ok, registry, cooled: [band]}; the given registry itself when none cools. (SiteBanditDay used to save one commit a
 ## band: fifteen bands were fifteen saves on the same frame, 42 s on the 30th day of a long run, 2026-12-02.)
@@ -455,6 +487,9 @@ static func note_raided(table: Dictionary, site_id: String, day: int, taken: Dic
 		source = str(before.source) # a really fought raid keeps only its day: what is owed stays owed
 	rows[site_id] = {"day": maxi(0, day), "taken": owed, "source": source}
 	table["raided"] = rows
+	# The live raid on it that was under way (raid_started) is over with this note.
+	var open: Variant = table.get("raid")
+	if open is Dictionary and str(open.get("site_id", "")) == site_id and day >= int(open.get("day", 0)): open["done"] = true
 
 ## A formula raid (region_bandit_formula.gd): heat +10, the loot joins the hoard, the Site owes it; `lost` of the band's
 ## people did not come back (they still stand in the lair's saved file until it is opened).

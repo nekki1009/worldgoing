@@ -5614,7 +5614,7 @@ func idle_release_block(owner: String) -> String:
 		if owner in [str(mission.get("from_site", "")), str(mission.get("to_site", ""))]: return "CARAVAN"
 	for route: Dictionary in region_registry().get("tax_routes", {}).get("routes", []):
 		if owner == str(route.get("home_site", "")) or route.get("stops", []).has(owner): return "TAX"
-	for raid: Dictionary in get_meta(&"bandit_raids_open", {}).values():
+	for raid: Dictionary in TollBandit.open_raids(self).values():
 		if str(raid.get("site_id", "")) == owner and not bool(raid.get("done", false)): return "RAID"
 	# A lair bound to go out (region_bandit_formula.gd) keeps its bodies over the next day's move.
 	if int(float(control.logical_game_seconds) / 86400.0) - int(get_meta(&"bandit_musters", {}).get(owner, -100)) <= 1: return "MUSTER"

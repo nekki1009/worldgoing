@@ -14,6 +14,7 @@ extends RefCounted
 ## out man keeps the whole team; tried again every HOME_AGAIN seconds). A raid older than RAID_DAYS is done as well.
 ## Every raid that ends, whatever it took, is noted in the band's table (SiteBanditAftermath.note_fought): the band rests
 ## and stays away from that settlement for RAID_AGAIN_DAYS.
+const Bandit = preload("res://scripts/region_lab/region_bandit.gd")
 const Attacked = preload("res://scripts/terrain_lab/site_bandit_attacked.gd")
 const Aftermath = preload("res://scripts/terrain_lab/site_bandit_aftermath.gd")
 const Settlement = preload("res://scripts/terrain_lab/site_settlement.gd")
@@ -41,9 +42,10 @@ static func watch(controller: Variant, saver: Variant) -> Array:
 	var settlement: Dictionary = Settlement.record(lab.terrain)
 	if settlement.is_empty() or not settlement.has("owner_faction"): return result
 	var owner := int(settlement.owner_faction)
-	for band: Variant in slot.get_meta(&"bandit_raids_open", {}):
+	var open_rows: Dictionary = Bandit.open_raids(slot) # filled in from the bands' tables after a load
+	for band: Variant in open_rows.keys(): # the keys as they are now: a save inside the loop reads the rows again
 		if int(band) == owner: continue
-		var raid: Dictionary = slot.get_meta(&"bandit_raids_open", {})[band]
+		var raid: Dictionary = open_rows[band]
 		if str(raid.get("site_id", "")) != str(lab.terrain.site.get("id", "")): continue
 		if not Attacked.raid_open(controller, int(band)):
 			if not RegionFactionQuery.is_bandit(registry, int(band)): continue

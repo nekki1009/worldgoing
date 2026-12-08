@@ -36,8 +36,10 @@ static func targets(controller: Variant, band: int, chief: int) -> Array:
 		result.append({"kind": "settlement", "id": object, "site_id": object, "strength": strength, "faction": owner, "far": true})
 	return result
 
-## Sends the band's teams toward `target.site_id`. Returns {ok, sent: [{team, token}], heat_saved, refusals}.
-static func raid(controller: Variant, band: int, target: Dictionary) -> Dictionary:
+## Sends the band's teams toward `target.site_id`; the open raid is kept in the band's table with the heat
+## (Bandit.raid_started; `raid_day` = the raid's day, today when not given). Returns {ok, sent: [{team, token}], heat_saved,
+## refusals}.
+static func raid(controller: Variant, band: int, target: Dictionary, raid_day: int = -1) -> Dictionary:
 	var lab: Variant = controller.lab
 	var slot: Variant = controller.region_slot
 	if lab.crowd_site == null or not lab.crowd_site.active: return {"ok": false, "code": "UNSUPPORTED"}
@@ -68,7 +70,8 @@ static func raid(controller: Variant, band: int, target: Dictionary) -> Dictiona
 		break # One team per dispatch: the departure saves the Site; the next team leaves on a later day.
 	if sent.is_empty(): return {"ok": false, "code": "NO_DEPARTURE", "refusals": refusals}
 	var registry: Dictionary = slot.control.faction_registry
-	var hotter := Bandit.set_heat(registry, band, Bandit.heat_after(int(RegionFactionQuery.bandit_of(registry, band).get("heat", 0)), "raid"), float(slot.control.logical_game_seconds))
+	var hotter := Bandit.raid_started(registry, band, Bandit.heat_after(int(RegionFactionQuery.bandit_of(registry, band).get("heat", 0)), "raid"), str(target.get("site_id", "")),
+		raid_day if raid_day >= 0 else int(float(slot.control.logical_game_seconds) / Bandit.DAY), float(slot.control.logical_game_seconds))
 	var saved: Dictionary = controller.registry_saver()._commit_diplomacy(hotter, "") if hotter.ok else hotter
 	if lab.terrain.site.get("notices") is Array: lab.terrain.site.notices.append("土匪出寨劫掠")
 	return {"ok": true, "sent": sent, "heat_saved": bool(saved.get("ok", false)), "refusals": refusals}

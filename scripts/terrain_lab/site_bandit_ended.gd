@@ -31,7 +31,7 @@ static func people_elsewhere(controller: Variant, band: int) -> bool:
 	for token: Variant in slot.region_registry().get("parties", {}):
 		var party: Variant = slot.region_registry().parties[token]
 		if party is Dictionary and str(party.get("phase", "")) != "arrived" and Bandit.party_faction(party) == band: return true
-	var raid: Dictionary = slot.get_meta(&"bandit_raids_open", {}).get(band, {})
+	var raid: Dictionary = Bandit.open_raids(slot).get(band, {})
 	if not raid.is_empty() and str(raid.get("site_id", "")) != here and Attacked.today_of(controller) - int(raid.get("day", -100)) <= Attacked.RAID_DAYS: return true
 	var labs: Array = slot._region_original_labs.values()
 	for other: Variant in labs:

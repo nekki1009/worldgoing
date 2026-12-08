@@ -136,6 +136,13 @@ func _run() -> void:
 	var token := str(row.sent[0].token)
 	if not _check(slot.region_registry().parties.has(token) and _team_of(lab, chief).is_empty(), "its journey is in the Region registry; the chief has left the Site", slot.region_registry().parties.keys()): return
 	if not _check(int(RegionFactionQuery.bandit_of(slot.control.faction_registry, band).get("heat", 0)) == Bandit.heat_after(heat_before, "raid") and row.heat_saved, "heat rises and is saved"): return
+	# 讀檔後還記得劫掠 (2026-12-08): the raid is kept in the band's table, and a slot that has lost its rows (a load) reads it back.
+	var kept: Variant = RegionFactionQuery.bandit_of(slot.control.faction_registry, band).get("raid")
+	if not _check(kept is Dictionary and kept == {"site_id": neighbour, "day": 40, "done": false}, "the raid under way is kept in the band's table", kept): return
+	slot.remove_meta(&"bandit_raids_open")
+	slot.remove_meta(&"bandit_raids_read")
+	var read_back: Dictionary = Bandit.open_raids(slot).get(band, {})
+	if not _check(read_back == {"site_id": neighbour, "day": 40}, "a slot that lost its rows reads the raid back", read_back): return
 	var noticed := false
 	for notice: Variant in lab.terrain.site.get("notices", []).slice(notices_before):
 		if str(notice).contains("出寨劫掠"): noticed = true

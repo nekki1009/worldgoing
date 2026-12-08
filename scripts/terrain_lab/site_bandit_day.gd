@@ -107,7 +107,7 @@ static func run(controller: Variant, today: int) -> Dictionary:
 				if done.ok: controller.adjust_reputation(chief, float(Reputation.FOUND_KING), 0.0)
 			"raid":
 				var far := bool(decision.target.get("far", false))
-				done = FarRaid.raid(controller, band, decision.target) if far else raid(controller, band, decision.target)
+				done = FarRaid.raid(controller, band, decision.target, today) if far else raid(controller, band, decision.target, today)
 				# The battle this raid starts there is the band's own, not an official attack on it (site_bandit_attacked.gd).
 				if bool(done.get("ok", false)): Attacked.note_raid(controller, band, str(decision.target.get("site_id", "")) if far else str(controller.lab.terrain.site.get("id", "")), today)
 			"lie_low": done = {"ok": true} # Nekki 2026-11-22 B: hot, nobody attacked it: no raid, no fence today
@@ -160,8 +160,9 @@ static func raid_facts(controller: Variant, band: int) -> Dictionary:
 	return result
 
 ## Every team of the band attacks the defender nearest to its captain; heat rises by 10 (saved with the Site when the
-## Site can be saved). Returns {ok, orders: [{team, target}], heat_saved}.
-static func raid(controller: Variant, band: int, target: Dictionary) -> Dictionary:
+## Site can be saved), and with it the open raid is kept in the band's table (Bandit.raid_started; `raid_day` = the raid's
+## day, today when not given). Returns {ok, orders: [{team, target}], heat_saved}.
+static func raid(controller: Variant, band: int, target: Dictionary, raid_day: int = -1) -> Dictionary:
 	var lab: Variant = controller.lab
 	if lab.crowd_site == null or not lab.crowd_site.active: return {"ok": false, "code": "UNSUPPORTED"}
 	var defenders: Array[Dictionary] = []
@@ -185,7 +186,8 @@ static func raid(controller: Variant, band: int, target: Dictionary) -> Dictiona
 	if orders.is_empty(): return {"ok": false, "code": "NO_ORDER"}
 	var slot: Variant = controller.region_slot
 	var registry: Dictionary = slot.control.faction_registry
-	var hotter := Bandit.set_heat(registry, band, Bandit.heat_after(int(RegionFactionQuery.bandit_of(registry, band).get("heat", 0)), "raid"), float(slot.control.logical_game_seconds))
+	var hotter := Bandit.raid_started(registry, band, Bandit.heat_after(int(RegionFactionQuery.bandit_of(registry, band).get("heat", 0)), "raid"), str(lab.terrain.site.get("id", "")),
+		raid_day if raid_day >= 0 else int(float(slot.control.logical_game_seconds) / Bandit.DAY), float(slot.control.logical_game_seconds))
 	var saved: Dictionary = controller.registry_saver()._commit_diplomacy(hotter, "") if hotter.ok else hotter
 	if lab.terrain.site.get("notices") is Array: lab.terrain.site.notices.append("%s 劫掠本地聚落" % str(RegionFactionQuery.display(registry, band).name))
 	return {"ok": true, "orders": orders, "heat_saved": bool(saved.get("ok", false))}

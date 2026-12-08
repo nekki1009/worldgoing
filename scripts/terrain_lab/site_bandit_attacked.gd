@@ -11,7 +11,8 @@ extends RefCounted
 ## so `watch` reads the standing people there: once a game minute, where an active band's people and an official
 ## faction's people stand on one Site, a drop on either side since the last look is their fight. One record per band,
 ## Site and day (meta `bandit_attacked_marked`), shared with the battle log's own note. A band's open raid is kept on
-## the Region slot (meta `bandit_raids_open`), so the owner of the Site it raids reads it too.
+## the Region slot (meta `bandit_raids_open`), so the owner of the Site it raids reads it too; a save keeps it in the
+## band's table (`raid`), and the rows are read through Bandit.open_raids, which fills them in from there after a load.
 const Bandit = preload("res://scripts/region_lab/region_bandit.gd")
 const Runtime = preload("res://scripts/terrain_lab/site_runtime.gd")
 
@@ -45,20 +46,20 @@ static func attacked_bands(battle: Dictionary, registry: Dictionary, raids: Dict
 ## Notes a band's raid on `site_id` (site_bandit_day.run), so the battle it starts there is not counted as an attack.
 static func note_raid(controller: Variant, band: int, site_id: String, today: int) -> void:
 	if controller.region_slot == null: return
-	var raids: Dictionary = controller.region_slot.get_meta(&"bandit_raids_open", {})
+	var raids: Dictionary = Bandit.open_raids(controller.region_slot)
 	raids[band] = {"site_id": site_id, "day": today}
 	controller.region_slot.set_meta(&"bandit_raids_open", raids)
 
 ## True while `band`'s raid on this Site is open (noted in the last RAID_DAYS days and not yet fought): its teams stay.
 static func raid_open(controller: Variant, band: int) -> bool:
 	if controller.region_slot == null: return false
-	var raid: Dictionary = controller.region_slot.get_meta(&"bandit_raids_open", {}).get(band, {})
+	var raid: Dictionary = Bandit.open_raids(controller.region_slot).get(band, {})
 	return not raid.is_empty() and not bool(raid.get("done", false)) and str(raid.get("site_id", "")) == str(controller.lab.terrain.site.get("id", "")) and today_of(controller) - int(raid.get("day", -100)) <= RAID_DAYS
 
 ## Notes that `band`'s raid on this Site has been fought (or found nobody to fight).
 static func raid_done(controller: Variant, band: int) -> void:
 	if controller.region_slot == null: return
-	var raids: Dictionary = controller.region_slot.get_meta(&"bandit_raids_open", {})
+	var raids: Dictionary = Bandit.open_raids(controller.region_slot)
 	var raid: Dictionary = raids.get(band, {})
 	if raid.is_empty() or str(raid.get("site_id", "")) != str(controller.lab.terrain.site.get("id", "")): return
 	raid["done"] = true
@@ -110,7 +111,7 @@ static func watch(controller: Variant) -> Array:
 	if seen.is_empty() or int(seen.get("official", 0)) <= 0: return noted
 	var today := today_of(controller)
 	var here := str(lab.terrain.site.get("id", ""))
-	var raids: Dictionary = controller.region_slot.get_meta(&"bandit_raids_open", {})
+	var raids: Dictionary = Bandit.open_raids(controller.region_slot)
 	var official_fell: bool = int(current.official) < int(seen.official)
 	var before: Dictionary = seen.get("bands", {})
 	for band: Variant in before:
@@ -131,7 +132,7 @@ static func note_battle(controller: Variant, closed: Dictionary) -> Array[int]:
 	var registry: Dictionary = controller.region_slot.control.get("faction_registry", {})
 	if registry.get("version") != RegionFactionQuery.VERSION: return result
 	var today := today_of(controller)
-	result = attacked_bands(closed.battle, registry, controller.region_slot.get_meta(&"bandit_raids_open", {}), today)
+	result = attacked_bands(closed.battle, registry, Bandit.open_raids(controller.region_slot), today)
 	for band: int in result: _mark(controller, band, today)
 	return result
 

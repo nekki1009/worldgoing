@@ -16,6 +16,8 @@ extends SceneTree
 ## - 打過就記 (2026-12-08): a raid that ends with nothing decided (the battle closed with defenders standing:
 ##   SiteController._battle_effects marks it done) is noted at the next look, and so is a raid whose days ran out; the
 ##   stores and the hoard are untouched.
+## - 讀檔後還記得劫掠 (2026-12-08): a raid whose start is saved (Bandit.raid_started) is found open again by a slot that
+##   has lost its rows (a load), and once it is noted it is kept as done.
 ## `-- --patch=<res script>|<file>` (repeatable) runs those scripts with other sources (the code as it was) in this
 ## process only.
 ## Output: SITE_BANDIT_RAID_SHELTER_PASS on success; quit(1) on any failure or the deadline.
@@ -250,6 +252,24 @@ func _run() -> void:
 	table = RegionFactionQuery.bandit_of(slot.control.faction_registry, band)
 	if not _ok(bool(slot.get_meta(&"bandit_raids_open", {})[band].get("done", false)) and int(table.get("raided", {}).get(here, {}).get("day", -1)) == maxi(0, today - Attacked.RAID_DAYS - 1),
 		"a raid whose days ran out is done and noted on its own day", [slot.get_meta(&"bandit_raids_open", {})[band], table.get("raided", {})]): return
+	# 讀檔後還記得劫掠: the start of a raid is saved in the band's table; a slot without its rows (as after a load) reads it
+	# back, the raid is open again, and its end is kept too.
+	if not _ok(_take_note_back(slot, band, here, today, saver), "the note is taken back a last time"): return
+	var started := Bandit.raid_started(slot.control.faction_registry, band, int(RegionFactionQuery.bandit_of(slot.control.faction_registry, band).get("heat", 0)), here, today, float(slot.control.logical_game_seconds))
+	if not _ok(started.ok and saver._commit_diplomacy(started, "").ok and RegionFactionQuery.bandit_of(slot.control.faction_registry, band).get("raid") == {"site_id": here, "day": today, "done": false},
+		"the start of a raid is saved in the band's table", RegionFactionQuery.bandit_of(slot.control.faction_registry, band).get("raid")): return
+	slot.remove_meta(&"bandit_raids_open")
+	slot.remove_meta(&"bandit_raids_read")
+	if not _ok(Attacked.raid_open(controller, band), "a slot that lost its rows finds the raid open again", slot.get_meta(&"bandit_raids_open", {})): return
+	var text_form: Variant = JSON.parse_string(JSON.stringify(slot.control.faction_registry))
+	if not _ok(text_form is Dictionary and RegionFactionQuery.bandit_of(text_form, band).get("raid") == {"site_id": here, "day": today, "done": false}, "the kept raid reads back whole numbers from a text form"): return
+	Attacked.raid_done(controller, band)
+	_watch(controller, band, saver)
+	table = RegionFactionQuery.bandit_of(slot.control.faction_registry, band)
+	if not _ok(table.get("raid") == {"site_id": here, "day": today, "done": true} and int(table.get("raided", {}).get(here, {}).get("day", -1)) == today, "the raid that ended is kept as done", [table.get("raid"), table.get("raided", {})]): return
+	slot.remove_meta(&"bandit_raids_open")
+	slot.remove_meta(&"bandit_raids_read")
+	if not _ok(not Attacked.raid_open(controller, band) and bool(Bandit.open_raids(slot).get(band, {}).get("done", false)), "after another load it is still over", Bandit.open_raids(slot)): return
 	if not _ok(RegionFactionQuery.validate(slot.control.faction_registry, float(slot.control.logical_game_seconds)).ok, "the registry is valid"): return
 	_finished = true
 	TerrainArmy.release_contact_source()
