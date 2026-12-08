@@ -1,7 +1,16 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-08 07:05（台北）
+更新：2026-12-08 09:30（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-08 09:30（台北）戰報測試平行偶發修好；visual 119／119；城鎮 24 fps 到小捷徑的底；自動存檔間隔 30→120 秒
+- `site_battle_log_live_test --band` 平行偶發（12/02、12/05、12/08）：用「每 41 幀停 3 秒」重現。落單幹部（hp 4）每次交換都贏，四個攻擊者全被打暈（stun 108，昏倒時不恢復），戰鬥安靜下來，他站一小時沒事。是測試假設（以為他一定會倒），不是遊戲問題。2f923ba3 把他的 stun 釘在 99、不恢復，平手也會倒；12 次卡頓重現加 3 種變化各 2 次平行都過。重現工具：scratchpad `make_band_diag.py`（`--hitch-ms N --hitch-every K`）。
+- visual FULL_1208V 119／119（07:38–08:45，單工，螢幕 60 fps），HEAD 含 O4／O6 和測試修正。連同 FULL_1208A_H 967 項，全套都過。
+- 城鎮（溪前鎮、leader、37 人、visual、1 倍速）：24.1 fps、p50 39.9 ms（11/29 是 21.8 fps）。模擬 32.7 ms／幀，每幀一個整步，所以城鎮裡時間約 0.83 倍。細目和選工作 98%–100% 與上一步相同的量測在 plan §3.9。答案相同的小捷徑到這裡拿完；再往下要動結構，寫在 plan §5 第 5 點，我的建議是先不追、轉去長跑找問題。
+- 自動存檔卡頓：城鎮每 30 秒一幀約 520 ms，存檔本身 470 ms（擷取與編碼 235、讀回驗證 162、邊界／發布／寫檔約 70），沒有重複可省。1b615fa1 把間隔改成 120 秒（`SiteController.AUTO_SAVE_SECONDS`）：直接相關的 5 項 headless、`crowd_c2_c3_test` visual 都過；城鎮 900 幀最長一幀 525→80 ms。這是行為改變，Nekki 可否決（還原 1b615fa1）。全套還沒跑，下一次 FULL 一起驗。
+- 工具：655f2a0d 城鎮擷取工具加 `--patch`、`--profile-top`；8227a285 加 `--hitch-top`（卡頓那一幀列出前 N 個階段）。存檔路徑的逐段剖析副本在 scratchpad `lr18/`。
+- 進行中：SOAK1208A（`scenario_existing_person_longrun_probe.gd` captain／leader／head／chief 各 20 遊戲日、`--save-daily`，3 平行，09:25 起）。12/03 之後沒有跑過多日長跑，M2、R、P、Q、O 之後要再看一次有沒有停住或步錯。跑完接 FULL headless（含自動存檔間隔）。
+- 本機未推送：上一段清單加 2f923ba3、655f2a0d、1b615fa1、8227a285 和本段文件提交。推送要 Nekki 本人說。
 
 ## 2026-12-08 07:05（台北）O4、O6 提交（11172d2f）：補給點投影少算、住宅門口格按值保留，約 −3.1 s／遊戲日
 - 用 HEAD 重量現成人物 captain 一遊戲日：65.8 s，2,890 個開步窗口。前幾名：工作前綴 30.8、收工作 15.2、推戰鬥 16.4、身體前綴 6.9、共用記錄 6.3、補給點 4.8（細目在 plan §3.8）。
