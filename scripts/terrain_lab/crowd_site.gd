@@ -3741,7 +3741,11 @@ static func cadre_index(roster: Dictionary, index: int) -> bool:
 ## the spot and becomes the captain of his own one-person team of `faction` (normally neutral), in this Site. The person
 ## keeps his row (life, items, abilities); his posts in the old team are vacated. Supply follows the person first, so a
 ## refusal before the native move changes nothing. Returns {team_id, formation}.
-func detach_to_new_team(identity: int, faction: int, remember_origin: bool = false) -> Dictionary:
+## 留下被俘的人 (2026-12-08): `held` is a member held captive here whose team goes home without him
+## (SiteBanditAftermath._leave_held). The exit gate admits only people who can act, so it is not his: he must be alive,
+## held, not aboard and at no step of an escort (_held_at_rest). In his new team he stays his captor's captive and is
+## fed as before (SiteCaptivitySupply: a captive who changes rosters keeps his feeding owner).
+func detach_to_new_team(identity: int, faction: int, remember_origin: bool = false, held: bool = false) -> Dictionary:
 	if not active or crowd == null: return SiteRuntime.fail("UNSUPPORTED", "群眾未啟用")
 	if not crowd.has_method("leave_member"): return SiteRuntime.fail("UNSUPPORTED", "原生群眾未提供離隊轉投")
 	if _actors.has(identity) or not _index_by_id.has(identity) or not _owner_by_id.has(identity): return SiteRuntime.fail("UNSUPPORTED", "此人不在原生群眾名冊")
@@ -3757,7 +3761,9 @@ func detach_to_new_team(identity: int, faction: int, remember_origin: bool = fal
 	var owner: Variant = _owner_by_id[identity]
 	var native_index := int(_index_by_id[identity])
 	# The controlled person may leave too (Nekki 2026-11-11 A); the host-held soldier is queried as the split gate does.
-	if not _split_exit_ready(owner, native_index): return SiteRuntime.fail("NOT_READY", "此人作業或動作尚未收束")
+	if held:
+		if not _held_at_rest(owner, native_index): return SiteRuntime.fail("NOT_READY", "被俘者正在押送中或不在場上")
+	elif not _split_exit_ready(owner, native_index): return SiteRuntime.fail("NOT_READY", "此人作業或動作尚未收束")
 	var team_id := native_next_team_id()
 	var ids: Array[int] = [identity]
 	var supplied: Dictionary = lab.site_controller.captivity_supply._change_membership_supply(owner,
@@ -3811,6 +3817,15 @@ func detach_to_new_team(identity: int, faction: int, remember_origin: bool = fal
 	var synced: Dictionary = sync_to_site()
 	if not synced.ok: return synced
 	return SiteRuntime.ok("", {"team_id": team_id, "formation": formation})
+
+## A captive who may change rosters where he is: alive, held, not aboard, at no step of an escort.
+func _held_at_rest(owner: Variant, index: int) -> bool:
+	var state := soldier_state(index)
+	if float(state.get("hp", 0.0)) <= 0.0 or float(state.get("captive", 0.0)) <= 0.0: return false
+	var aboard: Array = owner.native_aboard(index)
+	if aboard.size() == 2 and bool(aboard[0]): return false
+	var escort: PackedInt64Array = crowd.escort_state(index)
+	return escort.size() == 2 and int(escort[0]) == 0 and int(escort[1]) < 0
 
 func _seat_lone_member(roster: Dictionary, formation: int) -> Dictionary:
 	if roster.get("units", []).size() != 1 or int(roster.get("formal_commander", -1)) >= 0: return SiteRuntime.ok()

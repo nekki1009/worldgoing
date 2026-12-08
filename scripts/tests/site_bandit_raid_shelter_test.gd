@@ -19,7 +19,9 @@ extends SceneTree
 ## - 讀檔後還記得劫掠 (2026-12-08): a raid whose start is saved (Bandit.raid_started) is found open again by a slot that
 ##   has lost its rows (a load), and once it is noted it is kept as done.
 ## - 帶走倒地的同伴 (2026-12-08): a band team with a knocked out man goes home and takes him along
-##   (SiteBanditAftermath.go_home).
+##   (SiteBanditAftermath.go_home); with nobody of it on his feet it stays where it fell.
+## - 留下被俘的人 (2026-12-08): a team whose captain is held captive by the village goes home under a field captain
+##   and leaves him in a team of his own, still held; set free, he goes home by himself.
 ## `-- --patch=<res script>|<file>` (repeatable) runs those scripts with other sources (the code as it was) in this
 ## process only.
 ## Output: SITE_BANDIT_RAID_SHELTER_PASS on success; quit(1) on any failure or the deadline.
@@ -273,8 +275,7 @@ func _run() -> void:
 	slot.remove_meta(&"bandit_raids_read")
 	if not _ok(not Attacked.raid_open(controller, band) and bool(Bandit.open_raids(slot).get(band, {}).get("done", false)), "after another load it is still over", Bandit.open_raids(slot)): return
 	# 帶走倒地的同伴 (2026-12-08): the knocked out soldier is lifted for a departure try while his captain is ready to
-	# leave, and laid down as he lay when the try is refused. The team then goes home and takes him along (the code as it
-	# was has no lift: it is refused there, a knocked out man kept his whole team).
+	# leave, and laid down as he lay when the try is refused.
 	var band_team := int(apart.team_id)
 	var soldier_index := int(lab.crowd_site._index_by_id[soldier])
 	if not _ok(lab.crowd_site.set_soldier_fields(soldier_index, {"ko": 9000.0, "bandaged": 1.0}), "the soldier is knocked out"): return
@@ -288,8 +289,57 @@ func _run() -> void:
 		Aftermath._lay_down(lab, lifted)
 		var down: Dictionary = lab.crowd_site.soldier_state(soldier_index)
 		if not _ok(float(down.ko) == 9000.0 and float(down.bandaged) == 1.0, "laid down he lies as he lay", [down.ko, down.bandaged]): return
+	# 至少一人站著 (2026-12-08): with nobody of the team on his feet nobody is carried, and the team lies where it fell
+	# (the code as it was lifted them all: a party knocked out to the last man was gone a quarter of an hour later).
+	var captain_index := int(lab.crowd_site._index_by_id[captain])
+	if not _ok(lab.crowd_site.set_soldier_fields(captain_index, {"ko": 9000.0, "bandaged": 1.0}), "his captain is knocked out too"): return
+	var lying: Dictionary = Aftermath.go_home(controller, band)
+	if not _ok(not lying.get("ok", false) and Aftermath.away_teams(controller, band) == [band_team] and float(lab.crowd_site.soldier_state(soldier_index).ko) == 9000.0 and float(lab.crowd_site.soldier_state(captain_index).ko) == 9000.0,
+		"a team with nobody on his feet stays where it fell", lying): return
+	if not _ok(lab.crowd_site.set_soldier_fields(captain_index, {"ko": 0.0}) and lab.crowd_site.set_soldier_fields(soldier_index, {"ko": 0.0}), "both come to"): return
+	# 留下被俘的人 (2026-12-08): a third raider joins the team and is knocked out, and the soldier (the team's captain) is
+	# taken captive by a resident. The team goes home under a field captain, takes the knocked out man along and leaves
+	# the captured one: he stands in a one-person team of his own, still held (the code as it was refused the whole team
+	# for good). Set free, he goes home by himself.
+	var joiner := -1
+	# (An ordinary villager: one named in the settlement's offices or succession must stay of its faction.)
+	var seated := JSON.stringify([lab.terrain.site.get("settlement", {}).get("offices", {}), lab.terrain.site.get("settlement", {}).get("succession", {})])
+	for resident: int in residents:
+		var named := RegEx.create_from_string("(?<![0-9])%d(?![0-9])" % resident)
+		if joiner >= 0 or not RaidField._able(lab, resident) or named.search(seated) != null: continue
+		if controller.work_team.is_assigned(resident): controller.work_team.cancel(resident)
+		if lab.crowd_site.join_team(resident, band_team, true).get("ok", false): joiner = resident
+	if not _ok(joiner > 0, "a third raider joins the team"): return
+	lab.terrain.site.get("housing", {}).erase(str(joiner)) # he gives up his house, as a resident who leaves does (SiteResidentExodus)
+	var guard := -1
+	for resident: int in residents:
+		if guard < 0 and resident != joiner and RaidField._able(lab, resident): guard = resident
+	if not _ok(guard > 0, "a resident stands guard"): return
+	if not _ok(lab.crowd_site.set_soldier_fields(int(lab.crowd_site._index_by_id[joiner]), {"ko": 9000.0, "bandaged": 1.0}), "the third raider is knocked out"): return
+	if not _ok(lab.crowd_site.set_soldier_fields(soldier_index, {"captive": 1.0, "captor_person": guard}), "a resident takes the soldier captive"): return
+	lab.crowd_site.pending_captivity.append({"kind": 4, "person": soldier, "other": guard, "ammo_synced": false})
+	lab.crowd_site.settle_events()
+	if not _ok(lab.crowd_site.pending_captivity.is_empty() and lab.terrain.site.captivity.has(str(soldier)), "the capture is settled into a captivity record", lab.crowd_site.last_event_error): return
 	var home: Dictionary = Aftermath.go_home(controller, band)
-	if not _ok(home.get("ok", false) and int(home.get("carried", 0)) == 1 and Aftermath.away_teams(controller, band).is_empty(), "the team goes home and takes him along", home): return
+	if not _ok(home.get("ok", false) and int(home.get("team", -1)) == band_team and int(home.get("carried", 0)) == 1 and int(home.get("left", 0)) == 1,
+		"the team goes home, takes the knocked out man along and leaves the captured one", home): return
+	var own: Dictionary = {}
+	for team: Dictionary in lab.crowd_site.teams:
+		if not bool(team.get("departed", false)) and team.get("person_ids", []).has(soldier): own = team
+	soldier_index = int(lab.crowd_site._index_by_id.get(soldier, -1))
+	if not _ok(not own.is_empty() and own.person_ids.size() == 1 and int(own.team_id) != band_team and int(own.faction) == band and soldier_index >= 0
+			and float(lab.crowd_site.soldier_state(soldier_index).captive) > 0.0 and lab.terrain.site.captivity.has(str(soldier)),
+		"the captured raider stands in a team of his own, still held", own): return
+	if not _ok(Aftermath.away_teams(controller, band).is_empty(), "held, he is no team to send home", Aftermath.away_teams(controller, band)): return
+	if not _ok(lab.crowd_site.set_soldier_fields(soldier_index, {"captive": 0.0, "captor_person": -1}), "he is set free"): return
+	lab.crowd_site.pending_captivity.append({"kind": 5, "person": soldier, "other": guard, "ammo_synced": false})
+	lab.crowd_site.settle_events()
+	if not _ok(lab.crowd_site.pending_captivity.is_empty() and not lab.terrain.site.captivity.has(str(soldier)), "the release is settled", lab.crowd_site.last_event_error): return
+	if not _ok(Aftermath.away_teams(controller, band) == [int(own.team_id)], "free again he is a team to send home", Aftermath.away_teams(controller, band)): return
+	# (The world stands still here: the native would seat him in command of his team at its next step.)
+	lab.crowd_site.set_formation_fields(int(own.formation), {"current_person": soldier, "commander_present": 1})
+	var alone: Dictionary = Aftermath.go_home(controller, band)
+	if not _ok(alone.get("ok", false) and int(alone.get("team", -1)) == int(own.team_id) and Aftermath.away_teams(controller, band).is_empty(), "he goes home by himself", alone): return
 	if not _ok(RegionFactionQuery.validate(slot.control.faction_registry, float(slot.control.logical_game_seconds)).ok, "the registry is valid"): return
 	_finished = true
 	TerrainArmy.release_contact_source()

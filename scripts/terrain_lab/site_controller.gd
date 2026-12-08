@@ -10841,7 +10841,9 @@ func team_captain_of_team(team_id: int) -> int:
 ## the higher prestige, the lower id, becomes an officer (a captain is a cadre, Nekki 2026-11-01) and takes the
 ## captaincy (CrowdSite.hand_over_captain). Only out of battle, for a team of a non-player faction without the controlled
 ## person, not solo, not garrisoned (a residents' team has no military member and stays captainless). -1 when none.
-func departure_captain(team_id: int) -> int:
+## 留下被俘的人 (2026-12-08): with `leave_held`, a captain held captive here is to be left behind
+## (SiteBanditAftermath._leave_held), and the team seats a field captain as when he fell.
+func departure_captain(team_id: int, leave_held: bool = false) -> int:
 	if not _crowd_active(): return team_captain_of_team(team_id)
 	var crowd: Variant = lab.crowd_site
 	var team: Dictionary = {}
@@ -10850,7 +10852,8 @@ func departure_captain(team_id: int) -> int:
 	if team.is_empty(): return team_captain_of_team(team_id)
 	# The native's formal captain (the roster's copy follows it at the next sync; a fallen captain is cleared there first).
 	var formal := int(crowd.formation_state(int(team.get("formation", -1))).get("formal_person", -1))
-	if formal > 0: return formal
+	var held_captain: bool = leave_held and formal > 0 and crowd._index_by_id.has(formal) and float(crowd.soldier_state(int(crowd._index_by_id[formal])).get("captive", 0.0)) > 0.0
+	if formal > 0 and not held_captain: return formal
 	if float(lab.terrain.site.get("combat_left", 0.0)) > 0.0: return -1
 	if bool(team.get("solo", false)) or team.get("person_ids", []).has(int(lab.controlled_person_id())): return -1
 	if region_slot != null and str(region_slot.control.get("faction_registry", {}).get("entries", {}).get(str(team.get("faction", -1)), {}).get("kind", "")) == "player": return -1
