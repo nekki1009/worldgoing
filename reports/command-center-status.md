@@ -3,7 +3,7 @@
 更新：2026-12-08 09:30（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
 
-## 2026-12-08 16:00（台北）長跑找到的四個問題都修了：讀檔後停住、讀檔後編號變小數、昏迷沒人救（戰後收治 A）、離隊後軍官名單對錯人
+## 2026-12-08 19:00（台北）長跑找到的四個問題都修了，FULL_1208C_H 970 項全過：讀檔後停住、讀檔後編號變小數、昏迷沒人救（戰後收治 A）、離隊後軍官名單對錯人
 - 長跑 SOAK1208A（現成人物 captain／leader／head／chief 各 20 遊戲日、每日存檔，09:25–10:11，四個都跑完）：沒有停住或步錯，但從存下來的世界找到下面幾件。SOAK 的 run 資料夾已被保留規則輪掉，結論以提交訊息為準。
 - 418163f1：讀檔後群眾隊伍的編號是小數（JSON 讀回都是 float），`person_ids.has(<int>)` 一律答否，隊伍查人、離隊、併隊都失效。`SiteStore._normalize_state` 把隊伍欄位和名單轉回整數。之後普查（`.godot-temp/probe/float_ids_after_load.gd --continue-from=<user 資料夾>`，第 16 天的村莊檔）：名單型的編號已經沒有小數；剩下的是座標、顏色和名冊列的單一欄位，crowd_site 讀的時候都過 int()。
 - 14572149：NPC 隊伍剛抵達就存檔、再讀檔，世界停住。抵達提交把目的地存成未完成，讀檔後沒有人收尾。`_resolve_foreign_region_barrier` 在 registry 顯示該檔列出的事件都完成時，把 `region_dematerialize` 檔也收掉。新測試 `region_npc_arrival_resume_test`（25 項檢查，約 54 s）。
@@ -17,7 +17,7 @@ CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/
 - 離隊後軍官名單對錯人（收治測試順帶抓到）：兩個幹部離開匪寨自組一隊後，每次職務 AI 人事檢討都警告「P1d crowd personnel commit refused: INVALID_ROLE」。群眾隊伍的 holder（帶官職和隊長索引的休眠 TerrainArmy）把索引當名冊列號讀，但它在綁定時自己留了一份列陣列；離隊、併隊、新人、分隊只改名冊那份，holder 就用舊列號叫到別人：軍官名單送進原生時變成往前兩列的人，其中有人已離隊就被拒絕（探針 12 次檢討拒絕 10 次），被拒絕前名冊的 officer_service 已經被寫成超出列數的索引；如果被叫到的人都還在隊裡，原生會收下錯的名單。讀檔會重建 holder，所以只在同一次遊玩裡、有人進出之後出現。
 - f6ae978c：`CrowdSite._align_holder_rows` 在人或順序不同時重新拿名冊的列，`team_holder` 和 `project_team_holder` 都先對齊，所以職務檢討、發餉、社會、逃兵、饑荒、文官升遷、軍團命令讀到的都是名冊上的人。新測試 `site_crowd_holder_rows_test`（32 項檢查）：修前失敗在「two gone: the holder's rows are the roster's rows」，修後過。家族 HOLDFAM_1208（隊伍人事相關 123 項）：123 平行全過（15:18–15:55）。
 - 工具：`.godot-temp/probe/float_ids_after_load.gd`（讀檔後小數編號普查）、`.godot-temp/probe/personnel_refuse_probe.gd`（鏡射人事檢討，把被拒絕的寫入攤開印）；scratchpad `godot_var.py`（離線解 commit 控制塊）、`native_rescue_publish.ps1`（建置、測試、發佈原生模組，Godot 在跑時拒絕發佈）。scratchpad 可能被清掉，要用再重寫。
-- 進行中：FULL_1208C_H（headless 970 項：968 加兩個新測試；新 DLL，含 be25c503 與 f6ae978c；15:55 起，約 3 小時）。跑完看 `FULL_1208C_H.log` 的 FINAL 行。有失敗先看是不是舊測試把人直接設成「昏了很久」、或用 `crowd.step(DT, DT, …)` 等隊友救（NATFAM 只掃了相關的 100 項）。visual 119 項這一輪還沒在新 DLL 下跑，要螢幕開著。
+- FULL_1208C_H（headless 970 項：968 加兩個新測試；新 DLL，含 be25c503 與 f6ae978c；15:55–18:56）：970 平行全過，沒有重跑。跑的時候每隔幾分鐘把各測試 combined.log 裡的 WARNING／ERROR 行收起來（scratchpad `scan_batch_warnings.py <label>`，趕在保留規則輪掉之前）：970 個輸出只有 6 種警告，都是測試故意餵錯輸入（音效契約 4 種、音效設定存檔失敗 1 種、建築摘要測試自己把 NaN 丟進 JSON 1 種），沒有產品警告。visual 119 項這一輪還沒在新 DLL 下跑，要螢幕開著。
 - 本機未推送：上一段清單加 11172d2f、13c7fcea、2f923ba3、655f2a0d、1b615fa1、8227a285、672134ce、418163f1、14572149、be25c503、f6ae978c 和本段文件提交。推送要 Nekki 本人說。
 
 ## 2026-12-08 09:30（台北）戰報測試平行偶發修好；visual 119／119；城鎮 24 fps 到小捷徑的底；自動存檔間隔 30→120 秒
