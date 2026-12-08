@@ -76,7 +76,7 @@ func run() -> void:
 	npc.faction_id = actor.faction_id
 	actor.fatigue = 60
 	actor.fatigue_rest = 30
-	lab.site_controller._save_elapsed = 30
+	lab.site_controller._save_elapsed = lab.site_controller.AUTO_SAVE_SECONDS
 	lab._process(1)
 	var automatic := Store.load_site(save_path)
 	assert(automatic.ok)

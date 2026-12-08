@@ -261,6 +261,10 @@ var _ui_elapsed := 0.0
 var _work_elapsed := 0.0
 var _settlement_elapsed := 0.0 # Real-time throttle; the capture timer itself is in Site game seconds.
 var _settlement_game_seconds := 0.0
+## Action seconds of unpaused play between automatic saves (the same at every game speed). A checked save of a 37-person
+## town holds one frame about 470 ms (capture and its codec 235, the read-back proof 162, boundaries, publish and the
+## write 60; measured 2026-12-08): at 30 seconds that was a stutter the player felt twice a minute.
+const AUTO_SAVE_SECONDS := 120.0
 var _save_elapsed := 0.0
 var _navigation_revision := -1
 var _zone_signature := ""
@@ -2849,10 +2853,10 @@ func finish_tick() -> void:
 	if data == null or data.site.is_empty() or bool(data.site.paused):
 		return
 	if _finish_region_departure(): return
-	if _save_elapsed >= 30 and float(data.site.combat_left) <= 0 and not _auto_save_blocked:
+	if _save_elapsed >= AUTO_SAVE_SECONDS and float(data.site.combat_left) <= 0 and not _auto_save_blocked:
 		var result := save_to(save_path)
 		# A due save waits for the original pending death/capture handoff. It must
-		# not lose its deadline and wait another 30 seconds after a BUSY response.
+		# not lose its deadline and wait another whole interval after a BUSY response.
 		if result.ok or str(result.get("code", "")) != "BUSY": _save_elapsed = 0.0
 		show_result(result)
 

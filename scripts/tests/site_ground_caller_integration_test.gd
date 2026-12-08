@@ -463,7 +463,7 @@ func _caller_fault_halt() -> void:
 	lab._advance_action_time(10.0)
 	var second: Dictionary = lab._advance_original_shared_step(TerrainLab.EXCHANGE_ACTION_STEP)
 	assert(not second.ok and second.code == "STEP_FAULT")
-	lab.site_controller._save_elapsed = 31.0
+	lab.site_controller._save_elapsed = lab.site_controller.AUTO_SAVE_SECONDS + 1.0
 	lab.site_controller.finish_tick()
 	assert(var_to_bytes([lab.terrain.site, lab.character.capture_state()]) == stopped)
 	assert(not lab.site_controller.save_to(lab.site_controller.save_path).ok)
