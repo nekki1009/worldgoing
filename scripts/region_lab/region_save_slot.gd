@@ -317,8 +317,14 @@ func site_path(site: Vector2i) -> String:
 ## 2026-11-10: the player arrived at a besieged Site; the Site just left was saved under the arrival's barrier by the
 ## travelling Slot, the arrival completed in the reopened world's Slot, and the left Site's next evaluation was refused.)
 ## A barrier with an endpoint payload, an event of this Site, or any event not yet complete stays a barrier.
+## The file a commit stored the Site to (region_dematerialize: an NPC arrival's destination, a dispatch's source) carries
+## that barrier's context too, with the event the commit itself completed, often the Site's own, still listed as pending.
+## It is the very state the committed owner went on from in memory, so once the registry shows every listed event complete
+## it settles forward the same way. (Found 2026-12-08: a band came home to its lair, the game ended before the next save,
+## and the continued world stood still at the lair's next evaluation, REGION_RECOVERY_REQUIRED.)
 func _resolve_foreign_region_barrier(data: TerrainData, context: Dictionary) -> bool:
-	if str(context.get("mode", "")) != "cold_exact" or str(context.get("purpose", "")) != "region_barrier": return false
+	var stored_by_commit := str(context.get("purpose", "")) == "region_dematerialize"
+	if str(context.get("mode", "")) != "cold_exact" or (str(context.get("purpose", "")) != "region_barrier" and not stored_by_commit): return false
 	if bool(context.get("effects_complete", true)) or not context.get("endpoint_payload") is Dictionary or not context.endpoint_payload.is_empty(): return false
 	if float(context.game_seconds) > float(control.logical_game_seconds): return false
 	var events: Variant = context.get("events")
@@ -328,7 +334,7 @@ func _resolve_foreign_region_barrier(data: TerrainData, context: Dictionary) -> 
 	var committed := {}
 	for event: Dictionary in region_registry().events: committed[str(event.id)] = event
 	for event: Variant in events:
-		if not event is Dictionary or str(event.get("owner", "")) == owner: return false
+		if not event is Dictionary or (str(event.get("owner", "")) == owner and not stored_by_commit): return false
 		var now: Variant = committed.get(str(event.get("id", "")))
 		if not now is Dictionary or str(now.get("status", "")) != "complete" or str(now.get("owner", "")) != str(event.owner) 				or str(now.get("kind", "")) != str(event.get("kind", "")) or int(now.get("sequence", -1)) != int(event.get("sequence", -2)): return false
 	# The owner graph carries the same context beside the snapshot's own; both resolve together.
