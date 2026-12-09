@@ -5,6 +5,13 @@ extends SceneTree
 ## the real seconds it took and the active Site; it fails on a step fault, or when the Region clock does not move for
 ## 3000 frames (a world standing still). Prints LONGRUN_PASS / LONGRUN_FAIL; quit(1) on failure or the deadline.
 ## `--profile`: TerrainLab's stage profile over the whole run, printed as the top 50 stages (`--profile-top=N`) in seconds a game day.
+## `--profile-daily`: the same counters, printed at every day's turn (the 14 largest of the Lab and of the slot, in
+## seconds for that day) and then cleared: where a slow day spent its time.
+## `--profile-keys=a,b,c` (with `--profile-daily`): those counters of the day too, whatever their rank.
+## `--registry`: every game day the size of the Region's books: events (pending), battles (open), parties, modes,
+## observations, reports, and the rows of the fire clock's journal.
+## `--drop-completed-evaluations` (an experiment, never a rule): before the run, completed evaluation events older than
+## a game day are taken out of the Region's books in memory, to measure what their number costs a day.
 ## `--save-daily`: also save at every day's turn and fail on the first refusal.
 ## `--health`: every game day one line on the live Site's wounded: native deaths, deaths by bleeding, knockouts,
 ## team-mates' rescues, people tended by aftercare (EV_RESCUED with no rescuer) and wakes since the crowd was bound,
@@ -12,6 +19,10 @@ extends SceneTree
 ## (LONGRUN incident ...): every native death, knockout, wake, rescue, capture and escape with the person's team, place
 ## and last striker, every opening and closing of the fighting clock, and the slot's band raid rows whenever they change.
 ## `--memory`: every game day one line of counters, the Labs alive and the node kinds whose count changed (_memory_line).
+## `--continue-from=<a saved user folder>`: no birth; that folder's region_lab is copied into user:// and its last world
+## is entered as a player who loads the game does, then run for `--days` more. `--keep=<folder>`: after the last save
+## the run's region_lab is copied to <folder>/region_lab (it must not exist yet). Together they run a long game in
+## pieces that each fit the verifier's hour: `--days=20 --keep=A`, then `--continue-from=A --days=20 --keep=B`, ...
 ## `--fights-at-x1`: while the live Site's fighting clock is open the run drops to x1, as a player who does not
 ## fast-forward a fight (a fight runs on action seconds: at x16 the 10-second disengage lasts 160 game minutes, and
 ## knockout and bleeding timers hardly move meanwhile).
@@ -101,6 +112,18 @@ func _census(node: Node, into: Dictionary, labs: Array) -> void:
 ## `--memory`: where the objects are (2026-12-09: each raid on the village left 8,000 to 13,000 objects and 75 to
 ## 125 MB behind). Counters, every Lab alive (in the tree or orphan) with its Site and people, and the node kinds whose
 ## count changed since the day before (orphans as `orphan:<kind>`).
+## The size of the Region's books (`--registry`).
+func _registry_line(slot: RegionSaveSlot) -> String:
+	var registry: Dictionary = slot.region_registry()
+	var pending := 0
+	for event: Dictionary in registry.events:
+		if str(event.status) == "pending": pending += 1
+	var open := 0
+	for battle: Dictionary in registry.battles.values():
+		if str(battle.get("phase", "")) != "finished": open += 1
+	return "events %d (pending %d), battles %d (open %d), parties %d, modes %d, observations %d, reports %d, journal rows %d" % [registry.events.size(), pending,
+		registry.battles.size(), open, registry.parties.size(), registry.modes.size(), registry.observations.size(), registry.reports.size(), slot.control.fire_clock.journal.size()]
+
 func _memory_line(lab: TerrainLab) -> String:
 	var now := {}
 	var labs: Array = []
@@ -165,6 +188,15 @@ func _arg(name: String, fallback: String) -> String:
 func _initialize() -> void:
 	create_timer(3300.0).timeout.connect(func() -> void: _fail("3300-second deadline"))
 	_run.call_deferred()
+
+func _copy_tree(from: String, to: String) -> bool:
+	var source := DirAccess.open(from)
+	if source == null or DirAccess.make_dir_recursive_absolute(to) != OK: return false
+	for file: String in source.get_files():
+		if source.copy(from.path_join(file), to.path_join(file)) != OK: return false
+	for folder: String in source.get_directories():
+		if not _copy_tree(from.path_join(folder), to.path_join(folder)): return false
+	return true
 
 func _fail(message: String, detail: Variant = null) -> void:
 	if _finished: return
@@ -248,7 +280,13 @@ func _run() -> void:
 			continue
 		person = row
 		break
-	if person.is_empty() or not RegionEntry.request_new_world(person.site, {"name": str(person.name)}, "長跑", "", PACKAGE, {"mode": "neutral"}, {"surname": str(person.name).left(1)}, {"free_points": false, "template": "", "scenario": {"id": "demo_a_kaiken", "version": 1}}, [], {"name": str(person.name)}):
+	var continued := _arg("continue-from", "")
+	var keep := _arg("keep", "")
+	if not keep.is_empty() and DirAccess.dir_exists_absolute(keep.path_join("region_lab")): return _fail("the folder to keep the world in already holds one", keep)
+	if not continued.is_empty():
+		if person.is_empty() or not _copy_tree(continued.path_join("region_lab"), "user://region_lab") or not RegionEntry.request_resume():
+			return _fail("the saved world was not entered", [continued, RegionEntry.menu_message])
+	elif person.is_empty() or not RegionEntry.request_new_world(person.site, {"name": str(person.name)}, "長跑", "", PACKAGE, {"mode": "neutral"}, {"surname": str(person.name).left(1)}, {"free_points": false, "template": "", "scenario": {"id": "demo_a_kaiken", "version": 1}}, [], {"name": str(person.name)}):
 		return _fail("refused", RegionEntry.menu_message)
 	change_scene_to_file(SITE)
 	var lab: TerrainLab = null
@@ -256,6 +294,7 @@ func _run() -> void:
 	while Time.get_ticks_msec() < deadline:
 		await process_frame
 		var scene := current_scene as TerrainLab
+		if not continued.is_empty() and not str(RegionEntry.menu_message).is_empty(): return _fail("the saved world was refused", RegionEntry.menu_message)
 		if scene != null and scene.site_controller != null and scene.site_controller.region_slot != null and scene.site_controller._boot_request.is_empty() and scene.crowd_site != null and scene.crowd_site.active:
 			lab = scene
 			break
@@ -277,11 +316,20 @@ func _run() -> void:
 	var day_ms := started_ms
 	var frames := 0
 	var save_due := -1 # the frame a daily save became due (`--save-daily`), -1 when none waits
-	if "--profile" in OS.get_cmdline_user_args():
+	var profile_daily := "--profile-daily" in OS.get_cmdline_user_args()
+	if "--profile" in OS.get_cmdline_user_args() or profile_daily:
 		lab.combat_profile_enabled = true
 		lab.combat_profile_usec = {}
 		slot.profile_enabled = true # the Region slot's own stages (qe_*, ...), printed with the Lab's
 		slot.profile_usec = {}
+	var profile_keys: PackedStringArray = _arg("profile-keys", "").split(",", false)
+	var registry_line := "--registry" in OS.get_cmdline_user_args()
+	if "--drop-completed-evaluations" in OS.get_cmdline_user_args():
+		var books: Dictionary = slot.region_registry()
+		var before: int = books.events.size()
+		var horizon := float(slot.control.logical_game_seconds) - Bandit.DAY
+		books.events = books.events.filter(func(event: Dictionary) -> bool: return not (str(event.kind) == "evaluation" and str(event.status) == "complete" and float(event.at) < horizon))
+		print("LONGRUN experiment: %d of %d events dropped (completed evaluations older than a game day)" % [before - books.events.size(), before])
 	var roster_trace := "--roster-trace" in OS.get_cmdline_user_args()
 	var health := "--health" in OS.get_cmdline_user_args()
 	var fights_at_x1 := "--fights-at-x1" in OS.get_cmdline_user_args()
@@ -356,6 +404,16 @@ func _run() -> void:
 		if health: print("LONGRUN health day %d, Site %s: %s; memory static %.0f MB, objects %d" % [day - first_day, str(lab.terrain.site.get("id", "")), _health_line(lab),
 			OS.get_static_memory_usage() / 1048576.0, int(Performance.get_monitor(Performance.OBJECT_COUNT))])
 		if memory: print("LONGRUN memory day %d: %s" % [day - first_day, _memory_line(lab)])
+		if registry_line: print("LONGRUN registry day %d: %s" % [day - first_day, _registry_line(slot)])
+		if profile_daily and not profile_keys.is_empty():
+			print("LONGRUN day %d keys: %s" % [day - first_day, ", ".join(Array(profile_keys).map(func(name: Variant) -> String: return "%s %.2f" % [str(name), float(lab.combat_profile_usec.get(name, slot.profile_usec.get(name, 0))) / 1000000.0]))])
+		if profile_daily:
+			for pair: Array in [["stages", lab.combat_profile_usec], ["slot stages", slot.profile_usec]]:
+				var counters: Dictionary = pair[1]
+				var names: Array = counters.keys()
+				names.sort_custom(func(x: Variant, y: Variant) -> bool: return float(counters[x]) > float(counters[y]))
+				print("LONGRUN day %d %s: %s" % [day - first_day, str(pair[0]), ", ".join(names.slice(0, 14).map(func(name: Variant) -> String: return "%s %.1f" % [str(name), float(counters[name]) / 1000000.0]))])
+				counters.clear()
 		max_lag = 0.0
 		day_ms = now_ms
 		if day - first_day >= days: break
@@ -364,6 +422,10 @@ func _run() -> void:
 		if "--save-daily" in OS.get_cmdline_user_args(): save_due = frame
 	var saved: Dictionary = controller.save_to(controller.save_path)
 	if not saved.get("ok", false): return _fail("the world does not save", saved)
+	if not keep.is_empty():
+		for _frame: int in range(5): await process_frame
+		if not _copy_tree("user://region_lab", keep.path_join("region_lab")): return _fail("the world was not kept", keep)
+		print("LONGRUN kept the world in %s (day %d)" % [keep, last_day])
 	if lab.combat_profile_enabled:
 		var stages: Array = lab.combat_profile_usec.keys()
 		stages.sort_custom(func(x: Variant, y: Variant) -> bool: return float(lab.combat_profile_usec[x]) > float(lab.combat_profile_usec[y]))
