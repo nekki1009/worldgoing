@@ -10,6 +10,8 @@ extends RefCounted
 ##   with nothing (10A.3: a commander withdraws). Half of either side is left to pick up its knocked out: by the rule of
 ##   2026-09-29 the knocked out bleed to death in four hours unless somebody of theirs rescues them, and a raid fought to
 ##   the last killed the whole village, or the whole band (measured 2026-11-25).
+## A fight that dies down with both sides on their feet does not end the raid (SiteBanditAttacked.battle_closed,
+## 2026-12-09): the next look orders the band at the next defender in the open.
 ## A band whose raid is done walks back to where it came in and leaves for the lair as soon as the Site lets it, its
 ## unconscious taken along and its captured left behind (SiteBanditAftermath.go_home; tried again every HOME_AGAIN
 ## seconds; a captured raider set free later goes home by himself the same way). A raid older than RAID_DAYS
@@ -54,7 +56,8 @@ static func watch(controller: Variant, saver: Variant) -> Array:
 			# A raid whose days ran out undecided is over as well: the band breaks off (before, it only left with the daily
 			# pass, and with no note of the raid).
 			if not bool(raid.get("done", false)): Attacked.raid_done(controller, int(band))
-			# 打過就記: a raid that ended any way (also by the battle's close, SiteController._battle_effects) is noted.
+			# 打過就記: a raid that ended any way (also by a battle one side did not stand through,
+			# SiteBanditAttacked.battle_closed) is noted.
 			if not bool(raid.get("noted", false)): Aftermath.note_fought(controller, int(band), raid, saver)
 			_break_off(controller, int(band), raid, now, result)
 			continue

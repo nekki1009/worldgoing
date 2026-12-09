@@ -10813,7 +10813,8 @@ var battle_effects_due: Array = []
 
 ## `saver` = the active Site's controller, the only one that may save the registry.
 func _battle_effects(due: Dictionary, saver: Variant) -> Dictionary:
-	for side: Variant in due.battle.get("sides", {}): BanditAttacked.raid_done(self, int(due.battle.sides[side].get("faction", -1)))
+	var raided: Dictionary = Settlement.record(lab.terrain)
+	BanditAttacked.battle_closed(self, due.battle, due.standing, int(raided.get("owner_faction", -1)) if not raided.is_empty() else -1) # 打一場不算完
 	return {"plunder": BanditAftermath.after_battle(self, due.standing, saver), # B4d-3b: a band that won a raid takes the stock.
 		"bands_ended": BanditEnded.after_battle(self, due.battle, due.commanders, saver), # O3
 		"caravans_lost": (load("res://scripts/terrain_lab/site_caravan.gd") as Script).call("sweep_lost", region_slot, lab), # 土匪 B5: TR-55

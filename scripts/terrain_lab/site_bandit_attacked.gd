@@ -66,6 +66,21 @@ static func raid_done(controller: Variant, band: int) -> void:
 	raids[band] = raid
 	controller.region_slot.set_meta(&"bandit_raids_open", raids)
 
+## 打一場不算完 (2026-12-09): what a battle that closed on this Site means for the raids on it. `standing` = faction ->
+## people still able to fight (SiteController.close_battle), `owner` = the settlement's faction (-1 without one). The
+## fighting clock closes after ten quiet minutes, also with both sides on their feet: a band's teams go for one
+## defender each, and once those are down nobody fights. Such a close leaves the raid open, and the raid field
+## (SiteBanditRaidField.watch) goes on by its own rules: new orders, the stores once half of the defenders are down or
+## nobody is left in the open, breaking off with half of the band down, RAID_DAYS. Only a battle that left the band or
+## the settlement with nobody standing ends the raid here. Before, every close ended it: a band walked into a village
+## at night, knocked out the two men outside and went home with nothing, where a village with nobody outside lost its
+## stores (found in 19-day runs as a village head: two raids, both over after two knockouts).
+static func battle_closed(controller: Variant, battle: Dictionary, standing: Dictionary, owner: int) -> void:
+	for side: Variant in battle.get("sides", {}):
+		var faction := int(battle.sides[side].get("faction", -1))
+		if owner >= 0 and int(standing.get(faction, 0)) > 0 and int(standing.get(owner, 0)) > 0: continue
+		raid_done(controller, faction)
+
 ## Queues `band` as attacked today on this Site, once per band and day here. False when already noted.
 static func _mark(controller: Variant, band: int, today: int) -> bool:
 	var marked: Dictionary = controller.get_meta(&"bandit_attacked_marked", {})

@@ -13,9 +13,10 @@ extends SceneTree
 ## - with all of them indoors the band wins at once: the stores go into its hoard (seed and tools stay), the raid is
 ##   done, the settlement is noted as raided today, so the band stays away for RAID_AGAIN_DAYS;
 ## - a won raid with nothing to carry off is noted all the same (SiteBanditAftermath.apply), and the hoard is unchanged;
-## - 打過就記 (2026-12-08): a raid that ends with nothing decided (the battle closed with defenders standing:
-##   SiteController._battle_effects marks it done) is noted at the next look, and so is a raid whose days ran out; the
-##   stores and the hoard are untouched.
+## - 打一場不算完 (2026-12-09): a battle that closes with both sides on their feet leaves the raid open
+##   (SiteBanditAttacked.battle_closed, what SiteController._battle_effects calls), and the next look goes on with it;
+## - 打過就記 (2026-12-08): a raid that ends with nothing taken (a battle that left the band with nobody standing) is
+##   noted at the next look, and so is a raid whose days ran out; the stores and the hoard are untouched.
 ## - 讀檔後還記得劫掠 (2026-12-08): a raid whose start is saved (Bandit.raid_started) is found open again by a slot that
 ##   has lost its rows (a load), and once it is noted it is kept as done.
 ## - 帶走倒地的同伴 (2026-12-08): a band team with a knocked out man goes home and takes him along
@@ -229,8 +230,8 @@ func _run() -> void:
 	table = RegionFactionQuery.bandit_of(slot.control.faction_registry, band)
 	if not _ok(empty.get("ok", false) and empty.get("taken", {"x": 1}).is_empty() and int(table.get("raided", {}).get(here, {}).get("day", -1)) == today and table.get("hoard", {}) == hoard_now,
 		"a won raid with nothing to carry off is noted, and the hoard is unchanged", [empty, table.get("raided", {})]): return
-	# 打過就記: a new raid on the village; the residents come out, the fight dies down with nothing decided (the battle's
-	# close marks the raid done, as SiteController._battle_effects does): the next look notes it.
+	# 打一場不算完, 打過就記: a new raid on the village; the residents come out. A fight that dies down with both sides on
+	# their feet leaves the raid open; one that left the band with nobody standing ends it, and the next look notes it.
 	if not _ok(_take_note_back(slot, band, here, today, saver), "the note is taken back again"): return
 	for resident: int in residents:
 		if lab.crowd_site.is_at_home(resident): lab.crowd_site.home_leave(resident)
@@ -240,11 +241,18 @@ func _run() -> void:
 	var fourth: Dictionary = _watch(controller, band, saver)
 	if not _ok(Attacked.raid_open(controller, band) and not fourth.has("outcome") and not Bandit.raided_lately(RegionFactionQuery.bandit_of(slot.control.faction_registry, band), here, today),
 		"a new raid with the residents outside goes on, not noted yet", fourth): return
-	Attacked.raid_done(controller, band)
+	var fight := {"site_id": here, "sides": {"0": {"faction": band}, "1": {"faction": owner}}}
+	Attacked.battle_closed(controller, fight, {band: 2, owner: residents.size()}, owner)
+	if not _ok(Attacked.raid_open(controller, band), "a battle that closes with both sides on their feet leaves the raid open", slot.get_meta(&"bandit_raids_open", {}).get(band)): return
+	var fifth: Dictionary = _watch(controller, band, saver)
+	if not _ok(Attacked.raid_open(controller, band) and not fifth.has("outcome") and not Bandit.raided_lately(RegionFactionQuery.bandit_of(slot.control.faction_registry, band), here, today),
+		"the next look goes on with the raid: nothing decided, nothing noted", fifth): return
+	Attacked.battle_closed(controller, fight, {band: 0, owner: residents.size()}, owner)
+	if not _ok(not Attacked.raid_open(controller, band), "a battle that left the band with nobody standing ends the raid"): return
 	_watch(controller, band, saver)
 	table = RegionFactionQuery.bandit_of(slot.control.faction_registry, band)
 	if not _ok(int(table.get("raided", {}).get(here, {}).get("day", -1)) == today and Bandit.raided_lately(table, here, today + Bandit.RAID_AGAIN_DAYS - 1),
-		"a raid that ended with nothing decided is noted: the band stays away %d days" % Bandit.RAID_AGAIN_DAYS, table.get("raided", {})): return
+		"a raid that ended with nothing taken is noted: the band stays away %d days" % Bandit.RAID_AGAIN_DAYS, table.get("raided", {})): return
 	if not _ok(table.get("hoard", {}) == hoard_open and Aftermath.stock_of(lab.terrain.site, owner) == stock_open, "nothing was taken", [hoard_open, table.get("hoard", {})]): return
 	# A raid whose days ran out undecided is over and noted on its own day.
 	if not _ok(_take_note_back(slot, band, here, today, saver), "the note is taken back once more"): return
