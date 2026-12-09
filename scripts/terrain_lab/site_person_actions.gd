@@ -157,6 +157,25 @@ func save_guard(walks_saved: bool = true) -> Dictionary:
 func _timetable_walk(job: Dictionary) -> bool:
 	return str(job.get("kind", "")) in ["housing_return", "cart_walk"] and int(job.get("requester_id", 0)) == Housing.SCHEDULE_REQUESTER
 
+## A long absence settled by hour steps runs without the timetable (SiteController.coarse_offline): the daily formula stands
+## for the residents' routine. A timetable walk that an exact step of that catch-up began (a journal remainder, a world at
+## 1x while a fight goes on elsewhere, the new year) ends there as a save ends it: no further step is ordered, a crowd
+## walker finishes the cell step he is in (the native cancel keeps it, as a save keeps a step under way) and stands, and
+## the timetable sends him on when the Site runs again. Found 2026-12-10: two villagers sent home at 05:00 of day 35 turned
+## the 10 days left of a 45-day catch-up into exact steps (a band's arrival waited about ten minutes for it), and on day 37
+## the same two, mid-step through a fight's 1x rows elsewhere, did it again. Returns how many walks ended.
+func end_timetable_walks_offline() -> int:
+	var ended := 0
+	var keys: Array = _jobs.keys()
+	keys.sort_custom(func(a: String, b: String) -> bool: return int(a) < int(b))
+	for key: String in keys:
+		var job: Dictionary = _jobs[key]
+		if not _timetable_walk(job): continue
+		_cancel_housing_job(job, "長期離開按小時結算；作息表之後再派")
+		_finish(key, Runtime.ok(str(job.reason)))
+		ended += 1
+	return ended
+
 func job_for(identity: int) -> Dictionary:
 	return _jobs.get(_job_key_for(identity), {}).duplicate(true)
 

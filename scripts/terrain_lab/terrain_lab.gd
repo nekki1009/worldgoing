@@ -13455,7 +13455,8 @@ var _coarse_work_minutes: Dictionary = {}
 var _coarse_raids: Array = []
 var _coarse_raids_done: Dictionary = {}
 
-## Offline, residents on scheduled work stop (the daily formula stands for their work). Returns whether any stopped.
+## Offline, residents on scheduled work stop (the daily formula stands for their work), and timetable walks end
+## (SitePersonActions.end_timetable_walks_offline). Returns whether any stopped.
 func _coarse_release_residents() -> bool:
 	var released := false
 	for identity: Variant in site_controller.work_team.active_ids():
@@ -13463,6 +13464,7 @@ func _coarse_release_residents() -> bool:
 		if SiteHousing.schedule_authority(self, person):
 			site_controller.work_team.cancel(int(identity))
 			released = true
+	if site_controller.person_actions.end_timetable_walks_offline() > 0: released = true
 	return released
 
 ## Hunger that would start to hurt (48 h of deficit) stops the coarse prefix: the exact path settles deaths.
