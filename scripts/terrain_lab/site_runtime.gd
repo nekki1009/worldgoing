@@ -3366,10 +3366,12 @@ static func water_demand(feature: Dictionary) -> float:
 	var recipe_water := float(feature_recipe(feature).get("water", 0.0))
 	if int(feature.get("layout_version", 0)) == 0:
 		return recipe_water * (feature.cells.size() if kind in FARM_KINDS else 1)
-	var spec := building_spec(kind, _feature_options(feature))
+	# The building spec is built only where its water is read (2026-12-10: every water allocation built it for every
+	# facility, a field's and a workshop's too, about 216,000 times in a village head's game day).
 	if kind in FARM_KINDS:
 		return recipe_water * mini(feature.cells.size(), FARM_WORK_SIDE * FARM_WORK_SIDE)
-	return recipe_water * building_productivity(feature) if FEATURES[kind].has("cycle") else float(spec.water)
+	if FEATURES[kind].has("cycle"): return recipe_water * building_productivity(feature)
+	return float(building_spec(kind, _feature_options(feature)).water)
 
 static func cancel_feature(data: TerrainData, key: String, occupied: Callable = Callable(), requester_faction: int = -1) -> Dictionary:
 	if _ship_runtime_pending(data): return fail("BUSY", "原固定目標仍待補算或交接；暫不能接受新設施操作")

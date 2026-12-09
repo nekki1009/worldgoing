@@ -414,7 +414,32 @@ const SiegeCheckpoint = preload("res://scripts/terrain_lab/site_region_checkpoin
 
 
 static func _siege_hash(value: Variant) -> String:
-	return Marshalls.raw_to_base64(var_to_bytes(SiegeCheckpoint.wire(_siege_order(value)))).sha256_text()
+	return Marshalls.raw_to_base64(var_to_bytes(_siege_ordered_wire(value))).sha256_text()
+
+## SiegeCheckpoint.wire(_siege_order(value)) in one pass, the same bytes (2026-12-10): a Dictionary's keys are wired and
+## encoded once each, for the sort and for the entry, where _siege_order encoded both keys again in every comparison of
+## its sort and wire() walked the ordered copy a second time. The keys sort by the same encoded wire (their positions are
+## sorted, so even equal encodings would keep the same order) and every value takes the same path. In a village head's
+## raid day the siege hashes took about a third of every frame (3.6 million _siege_order calls).
+static func _siege_ordered_wire(value: Variant) -> Variant:
+	if value is Dictionary:
+		var keys: Array = value.keys()
+		var wired: Array = []
+		var encoded: Array[String] = []
+		for key: Variant in keys:
+			var key_wire: Variant = SiegeCheckpoint.wire(key)
+			wired.append(key_wire)
+			encoded.append(var_to_bytes(key_wire).hex_encode())
+		var order: Array = range(keys.size())
+		order.sort_custom(func(left: int, right: int) -> bool: return encoded[left] < encoded[right])
+		var entries: Array = []
+		for index: int in order: entries.append([wired[index], _siege_ordered_wire(value[keys[index]])])
+		return {"@region_type": "dict", "entries": entries}
+	if value is Array:
+		var listed: Array = []
+		for entry: Variant in value: listed.append(_siege_ordered_wire(entry))
+		return listed
+	return SiegeCheckpoint.wire(value)
 
 ## The original siege snapshot is compared across a selected reopen. Saved
 ## Sites come back through the Store's JSON reader, which can move a fractional
