@@ -11,6 +11,11 @@ extends SceneTree
 ## - 解圍 (2026-12-09): while the raid stood there the Region's books held an open siege of the village; once nobody
 ##   of the band is left on its Site alive and free (gone, dead or held; a knocked out raider still lies there) the
 ##   siege is finished and no battle keeps the Site from the idle release.
+## - the lift holds (2026-12-09): for the next game quarter of an hour no siege of the village opens again and no new
+##   siege record of it is written, while the raid's arrival is still on record.
+## `-- --raiders-fall`: once the Region holds the siege, every raider on the village's Site falls there, knocked out and
+## bleeding to death (a band that died in the village it raided: the bodies stay, its arrival stays on record). The run
+## then checks the lift and that it holds, and passes without the plunder outcome.
 ## Prints what stands there every two game hours; when the battle ends in neither it prints SITE_BANDIT_RAID_COLD_OBSERVED
 ## and quit(1). `-- --patch=<res script>|<file>` runs that script with the source of <file> (to show a check failing on
 ## the code as it was); nothing is written.
@@ -91,7 +96,26 @@ func _fit_raiders(field: Variant, band: int) -> int:
 			if not raider.is_empty() and float(raider.hp) > 0.0 and not bool(raider.captive) and raider.body.get("site_exited") != true and raider.body.get("departed") != true: fit += 1
 	return fit
 
+## Every raider on the target falls there: knocked out, unbandaged and a breath from death, so he bleeds to death where he
+## lies. Returns how many fell.
+func _raiders_fall(field: Variant, band: int) -> int:
+	var fell := 0
+	for team: Dictionary in field.crowd_site.teams:
+		if int(team.get("faction", -1)) != band or bool(team.get("departed", false)): continue
+		for person: Variant in team.get("person_ids", []):
+			var index := int(field.crowd_site._index_by_id.get(int(person), -1))
+			if index >= 0 and field.crowd_site.set_soldier_fields(index, {"hp": 0.02, "ko": 14400.0, "bandaged": 0.0}): fell += 1
+	return fell
+
+## The siege records of a Site, finished or not.
+func _siege_records(slot: RegionSaveSlot, site: String) -> int:
+	var count := 0
+	for battle: Dictionary in slot.region_registry().battles.values():
+		if str(battle.get("site_id", "")) == site and str(battle.get("kind", "")) == "siege": count += 1
+	return count
+
 func _run() -> void:
+	var fall := "--raiders-fall" in OS.get_cmdline_user_args()
 	for argument: String in OS.get_cmdline_user_args():
 		if not argument.begins_with("--patch="): continue
 		var pair := argument.trim_prefix("--patch=").split("|")
@@ -235,6 +259,10 @@ func _run() -> void:
 		var active: bool = field != null and is_instance_valid(field) and field.crowd_site != null and field.crowd_site.active
 		if active and field.crowd_site.battle.open: fought = true
 		if besieged.is_empty(): besieged = _open_battles(slot, target)
+		# --raiders-fall: once the Region holds the siege, the band falls in the village and bleeds to death there.
+		if fall and active and not besieged.is_empty():
+			if not _ok(_raiders_fall(field, band) > 0, "the raiders in the village fall there, knocked out and bleeding to death"): return
+			break
 		if fought and active and not field.crowd_site.battle.open and field.site_controller.battle_effects_due.is_empty() and int(RegionFactionQuery.bandit_of(slot.control.faction_registry, band).get("hoard", {}).get("grain", 0)) != hoard_before: break
 		# The band lost: none of its people stands there any more (they broke off and left for home).
 		if fought and active and not field.crowd_site.battle.open:
@@ -252,14 +280,18 @@ func _run() -> void:
 	var lifted := false
 	var lift_clock := float(slot.control.logical_game_seconds)
 	var gone_frames := 0
+	var lift_records := _siege_records(slot, target)
 	for frame: int in range(60000):
 		field = slot._region_original_labs.get(target)
+		if _siege_records(slot, target) != lift_records: break # a new siege of the village opened (checked below)
 		if _fit_raiders(field, band) == 0:
 			gone_frames += 1
 			if _open_battles(slot, target).is_empty():
 				lifted = true
 				break
-			if gone_frames > 400: break # the band left long ago and the village is still besieged
+			# The band left long ago and the village is still besieged. A band that fell there is lifted at the next
+			# region point after the last of it died: a game minute is up to 450 frames here.
+			if gone_frames > (2400 if fall else 400): break
 		else: gone_frames = 0
 		if (float(slot.control.logical_game_seconds) - lift_clock) / 3600.0 >= 12.0: break
 		await process_frame
@@ -271,14 +303,37 @@ func _run() -> void:
 			return
 	print("SITE_BANDIT_RAID_COLD SIEGE seen %s; %.1f game hours later raiders left there %d, open %s, release block '%s'" % [str(besieged), (float(slot.control.logical_game_seconds) - lift_clock) / 3600.0, _fit_raiders(field, band), str(_open_battles(slot, target)), slot.idle_release_block(target)])
 	if not _ok(not besieged.is_empty(), "while the raid stood there the Region held an open siege of the village", besieged): return
+	if not _ok(_siege_records(slot, target) == lift_records, "no new siege of the village is opened while it is lifted", [lift_records, _siege_records(slot, target), _open_battles(slot, target)]): return
 	if not _ok(lifted, "with no raider left there alive and free the village is no longer besieged", [_fit_raiders(field, band), _open_battles(slot, target)]): return
 	if not _ok(slot.idle_release_block(target) != "REGION_BATTLE", "no battle keeps the village's Site from the idle release", slot.idle_release_block(target)): return
+	# The lift holds: the next game quarter of an hour opens no siege of the village again and writes no new siege record.
+	var records := _siege_records(slot, target)
+	var hold_clock := float(slot.control.logical_game_seconds)
+	var reopened: Array = []
+	for frame: int in range(12000):
+		if float(slot.control.logical_game_seconds) - hold_clock >= 900.0: break
+		await process_frame
+		if _finished: return
+		lab._process(1.0 / 30.0)
+		controller.person_actions.settle_after_contacts()
+		if not controller._original_step_fault.is_empty():
+			_fail("a frame fault after the lift", controller._original_step_fault)
+			return
+		reopened = _open_battles(slot, target)
+		if not reopened.is_empty() or _siege_records(slot, target) != records: break
+	var held := float(slot.control.logical_game_seconds) - hold_clock
+	if not _ok(reopened.is_empty() and _siege_records(slot, target) == records, "%.0f game seconds after the lift the village is not besieged again and keeps %d siege records" % [held, records], [reopened, _siege_records(slot, target)]): return
+	if not _ok(held >= 300.0, "the lift is watched for at least five game minutes (%.0f s)" % held): return
 	var final_report := _field_report(field)
 	var hoard_after := int(RegionFactionQuery.bandit_of(slot.control.faction_registry, band).get("hoard", {}).get("grain", 0))
 	print("SITE_BANDIT_RAID_COLD FINAL fought=%s hoard %d -> %d stock %d -> %d %s" % [str(fought), hoard_before, hoard_after, stock_before, int(final_report.get("grain", -1)), JSON.stringify(final_report).left(1500)])
 	TerrainArmy.release_contact_source()
 	await process_frame
 	_finished = true
+	if fall:
+		print("SITE_BANDIT_RAID_COLD_PASS: ", checks, " checks; the band fell in the village, the siege was lifted and stays lifted")
+		quit(0)
+		return
 	if broke_off and hoard_after == hoard_before:
 		print("SITE_BANDIT_RAID_COLD_PASS: ", checks, " checks; the band lost, broke off and left for home with nothing")
 		quit(0)

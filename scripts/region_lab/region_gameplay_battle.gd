@@ -754,6 +754,14 @@ static func prepare_original_siege(lab: TerrainLab, battle: Dictionary = {}) -> 
 			assault = true
 			break
 	if not activity and existing.is_empty(): return {"ok": true, "present": false}
+	var shooting: bool = flights.values().any(func(flight: Dictionary) -> bool: return int(flight.faction) == attacker)
+	# No besieger, no new siege (2026-12-09): it takes one of the attacker's people on the Site alive and free (on his
+	# feet or down) or a shot of his in the air, the same test that lifts a siege below. Before, a band that fell in the
+	# village (dead or held) still had its party's arrival on record: every region point opened a new siege there and the
+	# next one finished it, a new record each game minute, and every frame checked them all (found 2026-12-09 in a 37-day
+	# run as a captain: the band bled to death in the village it raided; two game hours later 109 sieges were on record
+	# and a frame took 4 s).
+	if existing.is_empty() and not besieging and not shooting: return {"ok": true, "present": false, "reason": "NO_BESIEGER"}
 	var phase := "capture" if int(capture.get("attacker", -1)) == attacker else ("assault" if assault else ("breach" if breach else "siege"))
 	if int(settlement.owner_faction) != defender:
 		if int(settlement.owner_faction) != attacker or int(fall.last_fall.get("from", -1)) != defender or int(fall.last_fall.get("to", -1)) != attacker:
@@ -766,7 +774,7 @@ static func prepare_original_siege(lab: TerrainLab, battle: Dictionary = {}) -> 
 	# good. Its Site was never released when idle and was bound again after every load, and every region point took a
 	# whole new siege snapshot of it (found 2026-12-09 in a 19-day run as a village head: from the first raid nearby a
 	# game day took four times as long). A besieger who comes back and attacks opens a new siege.
-	elif not existing.is_empty() and not besieging and not flights.values().any(func(flight: Dictionary) -> bool: return int(flight.faction) == attacker): phase = "finished"
+	elif not existing.is_empty() and not besieging and not shooting: phase = "finished"
 	var source := {"owner": str(data.site.id), "generation": int(slot._marker.generation), "runtime_revision": int(slot.region_registry().revision),
 		"game_seconds": float(slot.control.logical_game_seconds), "action_seconds": float(slot.control.fire_clock.action_seconds),
 		"fire_epoch": str(slot.control.fire_clock.epoch), "fire_sequence": int(slot.control.fire_clock.sequence),
