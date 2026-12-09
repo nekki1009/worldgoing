@@ -1,7 +1,50 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-09 14:05（台北）
+更新：2026-12-09 20:50（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-09 20:50（台北）四種人物 45 日長跑跑完；閒著的工人堵住倉庫修正（de546472，行為改變，已告知 Nekki 可否決）；劫掠日的代價量清楚了；隊長局斷糧修正（b1a64778）；開打那日世界停住（1ee6f0c8）、土匪死在村裡後每分鐘重開圍城（72144701）都修好
+- SOAK1209B（`--flat-out`，每段 15 日、接續上一段的存檔；紀錄和存檔在 `evidence/SOAK1209B/<role>_piece<n>(.godot.log)`）三段 12 局程式都沒有報錯：
+  - 第一段（第 1–15 日，14:02–14:27）：酋長每日約 17 秒（10 人）、村長約 41 秒（12 人）、隊長和領袖約 70–78 秒（同一個 37 人的鎮 `1169:13251`）。沒有劫掠、沒有人倒下。
+  - 第二段（第 16–30 日，15:48–16:13，de546472 已在裡面）：兩個鎮局 15 日每日 67–82 秒，`cw_work_team_requests` 最高 9.24 秒，沒有再出現倉庫被堵的慢日。村長的村子第 16 日（土匪 103，9 人）和第 25 日（土匪 102，10 人）各被劫一次，隔壁村 `1171:13249` 第 15 日被劫一次；兩次都是土匪贏，村民 12 人次被打昏、全部救醒，沒有人死，第一次被搶 140 糧。酋長局第 29 日 00:00 餓死 4 人（2、3、4、5 號），之後 6 人穩定：這是 12/01 的規則（囤糧吃完、餓滿 148 小時每日減員三分之一，山寨的地養 6 人），不是錯誤。
+  - 第三段（第 31–45 日，16:30–17:08）：酋長、村長 15 日平穩。鎮在第 37 日被土匪 101（10 人）劫掠、第 44 日被土匪 102（10 人）劫掠。領袖局兩次都守住，鎮民沒有人死，土匪 101 的 10 人全倒在鎮上、四小時後流血而死（`bled 10`）。隊長局見下面「隊長那一隊斷糧」。
+  - 記憶體：劫掠期間多開一個 Lab 時高 50–100 MB，結束後回落（村長局 2441 → 2493 → 2497 → 2363 MB）；物件數每次劫掠後多約 140 個（20741 → 20864 → 21007），第三段回到 20912。沒有持續成長。
+- 鎮上每隔幾日有一日特別慢（第一段隊長局第 5、8、11、13 日；領袖局第 4、8、11 日）：`cw_work_team_requests` 從約 7 秒升到 12–57 秒，隔日恢復。
+  - 追法：長跑探針 `--days=7 --keep=evidence/SOAK1209B/leader_day7`（另有 `captain_day7`、`captain_day4`）做出慢日前一日的存檔；`scenario_food_log_probe --continue-from=… --hang-trace --hang-trace-total` 取樣。
+  - 走錯的一步：以為是鎮上來了別勢力的人讓休息威脅的快照不再是 quiet，診斷一行也沒印，排除。HANGTOTAL 把函式返回後呼叫者迴圈的時間也記在最後進去的函式頭上，所以 `_exchange_rest_threat` 的樣本其實是搜尋迴圈本身。
+  - `<scratchpad>/make_work_search_patch.py`（`--patch=res://scripts/terrain_lab/site_work_team.gd|.godot-temp/probe/site_work_team_search_count.gd.txt`）每遊戲小時印一行 `WORKSEARCH`（選工作幾次、失敗幾次、問了幾格、毫秒、問最多的人）和 `WORKDEPOT`（倉庫格兩格內的人）；`<scratchpad>/make_reach_fail_patch.py` 印 `REACHFAIL`。
+  - 原因：交貨只能站在倉庫格或它旁邊四格（`SiteRuntime.choose_task`）。2、3、5、9 號交完貨後找不到工作（`目標不存在：無可用工作／等待資源恢復`），原地站在那四格上；揹著貨的五個人被回 `UNREACHABLE 回營地路線受阻`，每遊戲分鐘重試一次，每次 `path_between` 走遍 9,502 格才知道走不到（一遊戲小時 1,710,540 格、15 秒）。要等四個人裡有人找到工作離開才解開，那幾個小時沒有人交得了貨。
+  - 修正（de546472）：`SiteWorkTeam._leave_depot_cell`（選不到工作、手上沒貨、站在倉庫旁四格之一的工人退一格，先直直往外，不行就往兩側；離倉庫兩格以後不再動；行為改變，15:03 和 15:48 已在討論串告知 Nekki 可否決）。`SiteRuntime._work_cell_pocket`（`_reachable_work` 在搜尋前先問：從目的地倒著走，照 `path_between` 自己的規則，24 格以內走完都沒碰到起點就是走不到；區域比較大的交給原來的搜尋；答案不變，開關 `SiteRuntime.reach_pocket_test_enabled` 只給等價測試用）。
+  - 同一份 `leader_day7` 存檔的第 8 日：修正前 124.0 秒、`cw_work_team_requests` 54.7–57.2 秒；修正後 71.1 秒、6.68 秒。
+  - 測試：新的 `site_depot_yield_crowd_test`（36 項檢查；倉庫四周站滿時有檢查問 9 格、沒有問 9,856 格；拿掉讓位用 `--patch=res://scripts/terrain_lab/site_work_team.gd|.godot-temp/probe/old/site_work_team_without_depot_yield.gd.txt` 變紅），`scenario_route_blocker_parity_test` 多比「有／沒有這個檢查」乘「有／沒有 reach memo」。DEPOT1（綠、紅、等價、慢日量測）、WORKFAM1（工作、路線、居民、工匠、生態、帳本共 210 項，全過；其中兩項拒絕上一輪 FULL 留下的輸出資料夾，清掉後單獨重跑通過）。FULL 清單 `FULL_1209E_H.json`（974 項）。
+- 附近有劫掠的那一日為什麼慢三到四倍（村長局第 15 日 181 秒、第 16 日 146 秒，平常 41 秒；鎮被劫的三日 245–296、258–263、121–192 秒）。沒有改程式，量到的是：
+  - 重現：`--continue-from=evidence/SOAK1209B/head_piece1 --days=1`（長跑探針 178.8 秒）。取樣 `head_day15_hangtotal.godot.log`、誰在走 owner references `head_day15_owner_refs.godot.log`（`--stack-of=terrain_lab:_region_owner_references`，一日 209 次）、慢幀 `head_day15_slow_frames.godot.log`（`--hang-trace-slow=500`）。
+  - （一）土匪隊的每一筆交易讓世界停住：出發 12.0 秒、抵達 8.3 秒、回程出發 6.4 秒、回程抵達 3.9 秒（取樣時的數字，含取樣本身的拖慢）。時間幾乎全在 `_region_owner_references`（把整個 Site 樹走一遍登記參考，每次約 80–160 毫秒）和接著的 owner capture：一筆出發 30–36 次、一筆抵達 39–53 次。每次 `save` 自己就三次（`capture_region_checkpoint`、`_region_scene_capture_guard`、`capture_region_fire_transport` 各抓一次來互相比對），一筆抵達裡 `save` 又有六七次（checkpoint、bind candidate、verify canonical bind source、can publish bind）。
+  - （二）很久沒人去的地點要先補算：巢穴 11 幀各約 530 毫秒（5.9 秒）、目標村 26 幀各約 590 毫秒（15.4 秒，15 日約 714 步、每步 30 遊戲分鐘）。`COLD_REPLAY_CONTINUE_BUDGET_USEC` 是 250 毫秒，一幀其餘的時間是重新打開世界和本來的一幀。
+  - （三）隔壁村開打的那幾個遊戲小時，每幀約 145 毫秒（平常 45）：多一個 Lab 在原生步進。
+  - （一）（二）動的是「存檔時全驗」和冷地點補算的結構，照規則要先寫計畫給 Nekki，這一輪只記錄。能想到的方向：同一筆交易裡沒有變動的 Lab 不重抓（要有「沒有變動」的證明）、補算續作不重開世界、補算每步的固定成本（`water_demand` 每個設施每步都組一次 `building_spec`，目標村補算的 18%）。
+- 隊長那一隊斷糧（b1a64778）：隊長局（`captain_piece3.godot.log`）第 37 日鎮民 19 人全被徵召進隊長的兵隊（隊伍 3，12 → 31 人），打退土匪後解編時 9、16、17 號（單獨重跑和 TOWNRAID1 的長跑都一樣；長跑第三段是 7 人）還倒在地上。`Militia.release` 先把人改回平民、再用 `join_team` 送回原隊，`join_team` 回 `NOT_READY`（`_split_exit_ready`）被忽略，紀錄清掉，之後沒有人再送他們回去。一隊兵裡夾了有家的人，`SiteResidentLife.ration_day` 整隊拒發（`HOMELESS`），隊伍 3 從此沒有補糧：第 43 日 16、19、9 號餓死，第 44 日土匪 102 來時守軍餓到只剩一點血，土匪贏、搶走 140 糧，隊長 26 號戰死（`LONGRUN_PASS captain ended by the controlled person's death after 14 days`；死時隊伍 3 餓了 128 小時、存糧 0）。
+  - 證據：`evidence/SOAK1209B/captain_day38`（第 38 日起的存檔，隊伍 3 名冊裡有 9、16、17）、`captain_day38_longrun.godot.log`（三人 00:31–00:36 倒地、01:49 才醒）、`captain_foodlog_retry.godot.log`（第 38 日 `teams 1:f1 16, 3:f1 15`）。存檔不用 Godot 也能看：`<scratchpad>/godot_var.py`（commit 的 godot_var_v1）；Site generation 是 `zstd-base64-json-v1`（Python 3.14 `compression.zstd`）。
+  - 修正：解編時先回原隊、回得去才改回平民；回不去的人留在鄉勇紀錄裡，下一次居民檢查（遊戲十分鐘）再解編；解編訊息會說幾個人還不能歸隊。只是讓「解編歸鄉」真的做到。
+  - 測試：`site_militia_crowd_test` 加「倒地的人」一段（15 項檢查；`--patch=res://scripts/terrain_lab/site_militia.gd|.godot-temp/probe/old/site_militia_release_role_first.gd.txt` 在那一項失敗）；MILITIA1（鄉勇、居民回家、NPC 到站續跑共 4 項）全過。
+  - 沒動：一隊兵裡夾著有家的人仍然整隊不發口糧（`HOMELESS` 規則，`RegionBanditFormula` 也照這條推算）；徵召期間鎮民隊伍被清空時可能被 `_reusable_team` 拿去重用，那時解編會一直重試回不去。
+- 領袖局同一個鎮：解編後兵隊回到 12 人（`leader_foodlog_timeout.godot.log` 第 38 日 `teams 1:f1 18, 3:f1 12, 4:f1 1`），鎮民都回去了；第 37 日土匪 101 的 10 人全倒在鎮上、流血而死，第 44 日土匪 102 輸了退走，鎮民沒有人死。那一份診斷跑了 3000 秒還在第 38 日，逾時結束（劫掠日在三個一起跑時很慢）。
+- 開打那一日世界停住（1ee6f0c8）：TOWNRAID1 三個一起跑時，隊長局的診斷在第 37 日停住 3000 幀（`evidence/SOAK1209B/captain_foodlog_standstill.godot.log`，訊息 `COMMITTED_UNBOUND 目的地原 owner 尚未完整 bind（REGION_OWNER_UNCLIPPED_ENDPOINT）`）；單獨重跑沒停。UNCLIP1 再三個一起跑，三個裡一個停在同一處，存下它的世界 `evidence/UNCLIP1/stuck_world`，載入後每次都停（UNCLIP2），可以穩定除錯。
+  - 診斷：`<scratchpad>/make_unclipped_patch.py` 產生 `.godot-temp/probe/terrain_lab_unclipped.gd.txt`，在兩處 `REGION_OWNER_UNCLIPPED_ENDPOINT` 印 `UNCLIPPED`（區間、owner 限制、phase、pending deaths、formal）。用 `<scratchpad>/godot_var.py` 解開 commit 123 的 fire journal 對照。
+  - 原因：土匪隊伍（從 1168:13250 的巢穴出發）抵達要打的村子 1167:13249，村子要從 3126752（第 36 日 04:32，上次結算）補算 27 小時。長時間沒人去，`_join_quiet_segments` 把補算尾段以前相鄰的安靜紀錄併成一段。紀錄 104703–104708 本來是 28、32 秒交替（x16 的 32 秒一步，在整分鐘 32 秒處被切），六段加起來 0.1875 動作秒；`_fire_replay_build_boundaries` 對多步的段找「當時的步寬」，平均寬度 1/32 加六次剛好等於終點，於是當成當時就是六步 30 秒，走 formal 的逐步重現。第一步 3126752 → 3126782 跨過村子在 3126780 的整分鐘，`_region_owner_action_limit` 要在 28 秒處切，formal 步拒絕（`REGION_OWNER_UNCLIPPED_ENDPOINT`），每幀重開村子的 Lab 重試，世界停住。要數字剛好湊上（浮點加總剛好等於終點）才會發生，所以只在部分局出現。
+  - 修正：`_join_quiet_segments` 把併過的段標 `joined`；`_fire_replay_build_boundaries` 在長時間補算模式下遇到併過的段不找步寬，直接照平均寬度、記為 averaged（走一般補算，本來就是併段的設計）。單一紀錄的多步段照舊找當時的步寬。
+  - 測試：新的 `site_fire_replay_joined_rows_test`（用 104703–104709 的真實數字，6 項檢查；`--patch=res://scripts/terrain_lab/terrain_lab.gd|.godot-temp/probe/old/terrain_lab_joined_rows_live_width.gd.txt` 在「併段記為 averaged」失敗，舊的邊界是 3257.65833 → 3257.68958 那一步 30 秒）。修正後載入 `stuck_world`，村子只開了 6 次 Lab 就補完、世界繼續走（JOINED1_STUCK）。REPLAYFAM2（補算、回放、火攻時鐘、劫掠冷算 27 項，加上圍城、土匪 63 項和新的 `--raiders-fall`，共 91 項，兩個修正都在裡面）20:07–20:41 全過。
+- 修正後越跑越慢（72144701）：卡住的世界走下去，第 37 日晚上起每幀多約 10 毫秒（到 4 秒），而且不再存檔。取樣（`--hang-trace --stack-of=region_gameplay_battle:validate_siege_metadata`，`evidence/UNCLIP1/grow_hangslow.godot.log`）顯示時間都在 `refresh_original_region_siege_battle` → `validate_registry` 檢查每一份圍城紀錄，每次檢查的份數一幀一幀變多。印出每次開新圍城（`evidence/UNCLIP1/newsiege_every_point.godot.log`）：土匪 10 人在村裡流血死光後，上午的「解圍」規則把圍城結束，但這隊土匪「已進村」的紀錄還在，`prepare_original_siege` 在沒有進行中的圍城時只看有沒有動靜（進村紀錄也算），下一個區域點就開一份新的，再下一點又因沒人圍而結束，一遊戲分鐘一份，兩小時 109 份。
+  - 修正：沒有進行中的圍城時，要有攻方的人在場上活著且沒被抓（站著或倒地都算），或他射出的東西還在飛，才開新的圍城（否則 `NO_BESIEGER`），和解圍用同一個判斷。
+  - 測試：`site_bandit_raid_cold_test` 加「解除後一刻鐘內不再被圍、圍城紀錄份數不變」和「解除期間不准出現新紀錄」；新模式 `--raiders-fall`（Region 有圍城後，土匪全部倒地、沒包紮、只剩一口氣，流血死在村裡）。舊規則（`.godot-temp/probe/old/region_gameplay_battle_new_siege_without_besieger.gd.txt`）在「解除期間不准出現新紀錄」失敗（第二份 `…:156 siege`）。修正後變慢的世界（`evidence/UNCLIP1/grow_world`）那一段 112 秒跑完，沒有慢幀。
+  - 還沒處理：已經結束的圍城紀錄仍永遠留在 `registry.battles`（舊的遺留）。
+- 沒動、記著：
+  - 閒著的工人每遊戲分鐘重試一次選工作（一小時 540–840 次，大多是不必搜尋的 `NO_TARGET`，一小時約 50–150 毫秒），目前不是熱點。
+  - 讓位只處理倉庫。工坊的工作位被閒人站住是另一種情形，沒有看到實例。
+  - 安靜日子每步約 13 毫秒（12 人的村）到 25 毫秒（37 人的鎮），沒有單一的大頭。
+  - 劫掠者在聚落名冊裡留著（鎮局 `people 47 → 57`，實際在場 37）：先前記的「劫掠者墓碑列」。
+- 接下來：OWNERREFS1（20:42 起，村長局第 16 日，`<scratchpad>/make_owner_refs_patch.py` 的診斷版 terrain_lab.gd）量一次 owner references 走一遍和打包一遍的時間與內容，再寫「交易存檔／冷地點補算」的計畫給 Nekki（結構改動，先給計畫）；之後跑 FULL_1209E_H（976 項，含 `site_fire_replay_joined_rows_test` 和 `site_bandit_raid_cold_test --raiders-fall`；跑前刪掉會被拒的舊輸出資料夾（`output/crowd_stage1/f8c132/crowd_sustain_query_parity_test`、`output/ca01_hy_1208c` 和兩個 clear_transaction 資料夾））。
+- 本機未推送：上一段清單加 b1a64778、1ee6f0c8、72144701 和本段文件提交。推送要 Nekki 本人說。
 
 ## 2026-12-09 14:05（台北）FULL_1209C_H 全過；動作時鐘的欠帳有了上限（b6b8f69d，行為改變，已告知 Nekki 可否決）；四種人物 45 日長跑進行中
 - FULL_1209C_H：972 項全過（09:25–12:43），da349d7b、1ed5cc39、69f8c35c、93b814b5 都在裡面。
