@@ -724,8 +724,11 @@ static func prepare_original_siege(lab: TerrainLab, battle: Dictionary = {}) -> 
 	var assault := false
 	var goals: Array = SiteSettlement.capture_zone(data).keys()
 	goals.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return data.index(a) < data.index(b))
+	var besieging := false # a soldier or siege crew of the attacker is on the Site, alive and not held (on his feet or down)
 	for identity: int in factions.get(attacker, []):
 		var person: Dictionary = lab.site_controller.person_actions._person(identity, false)
+		if not person.is_empty() and float(person.hp) > 0.0 and not bool(person.captive) and person.body.get("site_exited") != true and person.body.get("departed") != true \
+				and SiteSettlement._role(person) != "civilian": besieging = true
 		if not SiteSettlement._fit(person) or SiteSettlement._role(person) == "civilian" or lab.site_controller.vehicles.is_siege_crew(identity): continue
 		# G6: a native crowd attacker takes the same ATTACK / MOVE-into-the-capture-zone rule. Its formation
 		# order and goal are the native formation's; its route proof is the same original path from its cell.
@@ -756,6 +759,14 @@ static func prepare_original_siege(lab: TerrainLab, battle: Dictionary = {}) -> 
 		if int(settlement.owner_faction) != attacker or int(fall.last_fall.get("from", -1)) != defender or int(fall.last_fall.get("to", -1)) != attacker:
 			return _fail("SIEGE_CENTER_CHANGED")
 		phase = "finished"
+	# 解圍 (2026-12-09): a siege whose besieger has nobody left on the Site alive and free (all gone, dead or held) and no
+	# shot of his in the air is over, whatever arrival of his is still on record. A knocked out besieger still lies
+	# there: the siege stands until he is carried off, held or dead (a party entering beside him still meets the siege).
+	# Before, only the settlement's fall ended one: a band that raided a village and went home left it besieged for
+	# good. Its Site was never released when idle and was bound again after every load, and every region point took a
+	# whole new siege snapshot of it (found 2026-12-09 in a 19-day run as a village head: from the first raid nearby a
+	# game day took four times as long). A besieger who comes back and attacks opens a new siege.
+	elif not existing.is_empty() and not besieging and not flights.values().any(func(flight: Dictionary) -> bool: return int(flight.faction) == attacker): phase = "finished"
 	var source := {"owner": str(data.site.id), "generation": int(slot._marker.generation), "runtime_revision": int(slot.region_registry().revision),
 		"game_seconds": float(slot.control.logical_game_seconds), "action_seconds": float(slot.control.fire_clock.action_seconds),
 		"fire_epoch": str(slot.control.fire_clock.epoch), "fire_sequence": int(slot.control.fire_clock.sequence),

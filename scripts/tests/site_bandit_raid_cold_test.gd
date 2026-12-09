@@ -8,8 +8,12 @@ extends SceneTree
 ##   of the raiders down first: SiteBanditRaidField breaks off with nothing) the band's people leave the Site for home
 ##   and its hoard is unchanged. Five raiders against two soldiers and ten residents win most fights, not all (2026-12-02:
 ##   3 of 10 runs lost); either outcome is a correct far raid. Which one is printed.
+## - 解圍 (2026-12-09): while the raid stood there the Region's books held an open siege of the village; once nobody
+##   of the band is left on its Site alive and free (gone, dead or held; a knocked out raider still lies there) the
+##   siege is finished and no battle keeps the Site from the idle release.
 ## Prints what stands there every two game hours; when the battle ends in neither it prints SITE_BANDIT_RAID_COLD_OBSERVED
-## and quit(1).
+## and quit(1). `-- --patch=<res script>|<file>` runs that script with the source of <file> (to show a check failing on
+## the code as it was); nothing is written.
 ## Output: SITE_BANDIT_RAID_COLD_PASS on success; quit(1) on any failure or the deadline.
 const SITE := "res://scenes/terrain_lab/TerrainLab.tscn"
 const RegionEntry = preload("res://scripts/region_lab/region_entry.gd")
@@ -68,7 +72,34 @@ func _field_report(field: Variant) -> Dictionary:
 	report["owner"] = int(Settlement.record(field.terrain).get("owner_faction", -1))
 	return report
 
+## The Region's battles of `site` that are not finished (ids).
+func _open_battles(slot: RegionSaveSlot, site: String) -> Array:
+	var found: Array = []
+	for id: String in slot.region_registry().battles:
+		var battle: Dictionary = slot.region_registry().battles[id]
+		if str(battle.get("site_id", "")) == site and str(battle.get("phase", "")) != "finished": found.append("%s %s" % [id, str(battle.get("phase", ""))])
+	return found
+
+## How many of the band's people are on the target Site alive and not held (on their feet or knocked out).
+func _fit_raiders(field: Variant, band: int) -> int:
+	if field == null or not is_instance_valid(field) or field.crowd_site == null or not field.crowd_site.active: return 0
+	var fit := 0
+	for team: Dictionary in field.crowd_site.teams:
+		if int(team.get("faction", -1)) != band or bool(team.get("departed", false)): continue
+		for person: Variant in team.get("person_ids", []):
+			var raider: Dictionary = field.site_controller.person_actions._person(int(person), false)
+			if not raider.is_empty() and float(raider.hp) > 0.0 and not bool(raider.captive) and raider.body.get("site_exited") != true and raider.body.get("departed") != true: fit += 1
+	return fit
+
 func _run() -> void:
+	for argument: String in OS.get_cmdline_user_args():
+		if not argument.begins_with("--patch="): continue
+		var pair := argument.trim_prefix("--patch=").split("|")
+		var patched := load(pair[0]) as GDScript if pair.size() == 2 else null
+		var candidate := FileAccess.get_file_as_string(pair[1]) if pair.size() == 2 else ""
+		if not _ok(patched != null and not candidate.is_empty(), "the patch is read: %s" % argument): return
+		patched.source_code = candidate
+		if not _ok(patched.reload(true) == OK, "the patched script compiles"): return
 	var folder := "user://raid_cold_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	if not _ok(DirAccess.make_dir_recursive_absolute(folder.path_join("demo_a")) == OK, "scratch folder"): return
 	var natural := RegionData.new()
@@ -183,6 +214,7 @@ func _run() -> void:
 	var next_report := 0.0
 	var fought := false
 	var broke_off := false
+	var besieged: Array = [] # the open battles of the target seen while the raid stood there
 	var beat := Time.get_ticks_msec()
 	for frame: int in range(60000):
 		await process_frame
@@ -202,6 +234,7 @@ func _run() -> void:
 			print("SITE_BANDIT_RAID_COLD RAID hours=%.1f %s" % [hours, JSON.stringify(_field_report(field)).left(1500)])
 		var active: bool = field != null and is_instance_valid(field) and field.crowd_site != null and field.crowd_site.active
 		if active and field.crowd_site.battle.open: fought = true
+		if besieged.is_empty(): besieged = _open_battles(slot, target)
 		if fought and active and not field.crowd_site.battle.open and field.site_controller.battle_effects_due.is_empty() and int(RegionFactionQuery.bandit_of(slot.control.faction_registry, band).get("hoard", {}).get("grain", 0)) != hoard_before: break
 		# The band lost: none of its people stands there any more (they broke off and left for home).
 		if fought and active and not field.crowd_site.battle.open:
@@ -215,6 +248,31 @@ func _run() -> void:
 				broke_off = true
 				break
 		if hours >= 12.0: break
+	# 解圍: the world goes on until nobody of the band is left on the target alive and free; the siege must then be over.
+	var lifted := false
+	var lift_clock := float(slot.control.logical_game_seconds)
+	var gone_frames := 0
+	for frame: int in range(60000):
+		field = slot._region_original_labs.get(target)
+		if _fit_raiders(field, band) == 0:
+			gone_frames += 1
+			if _open_battles(slot, target).is_empty():
+				lifted = true
+				break
+			if gone_frames > 400: break # the band left long ago and the village is still besieged
+		else: gone_frames = 0
+		if (float(slot.control.logical_game_seconds) - lift_clock) / 3600.0 >= 12.0: break
+		await process_frame
+		if _finished: return
+		lab._process(1.0 / 30.0)
+		controller.person_actions.settle_after_contacts()
+		if not controller._original_step_fault.is_empty():
+			_fail("a frame fault after the raid", controller._original_step_fault)
+			return
+	print("SITE_BANDIT_RAID_COLD SIEGE seen %s; %.1f game hours later raiders left there %d, open %s, release block '%s'" % [str(besieged), (float(slot.control.logical_game_seconds) - lift_clock) / 3600.0, _fit_raiders(field, band), str(_open_battles(slot, target)), slot.idle_release_block(target)])
+	if not _ok(not besieged.is_empty(), "while the raid stood there the Region held an open siege of the village", besieged): return
+	if not _ok(lifted, "with no raider left there alive and free the village is no longer besieged", [_fit_raiders(field, band), _open_battles(slot, target)]): return
+	if not _ok(slot.idle_release_block(target) != "REGION_BATTLE", "no battle keeps the village's Site from the idle release", slot.idle_release_block(target)): return
 	var final_report := _field_report(field)
 	var hoard_after := int(RegionFactionQuery.bandit_of(slot.control.faction_registry, band).get("hoard", {}).get("grain", 0))
 	print("SITE_BANDIT_RAID_COLD FINAL fought=%s hoard %d -> %d stock %d -> %d %s" % [str(fought), hoard_before, hoard_after, stock_before, int(final_report.get("grain", -1)), JSON.stringify(final_report).left(1500)])
