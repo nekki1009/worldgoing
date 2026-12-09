@@ -2197,7 +2197,7 @@ func _fire_replay_build_boundaries(segments: Array[Dictionary], start_action: fl
 				if averaged: continue # the live width found first stands
 				return SiteRuntime.fail("REPLAY_STEP_UNRECOVERABLE", "ambiguous width")
 			found = values
-		if found.is_empty() and averaged and float(segment.get("tactical_seconds", 0.0)) == 0.0:
+		if found.is_empty() and averaged and (float(segment.get("tactical_seconds", 0.0)) == 0.0 or bool(segment.get("joined", false))):
 			for step: int in steps + 1: found.append(begin + (end - begin) * float(step) / float(steps))
 			found[0] = begin
 			found[steps] = end
@@ -2209,12 +2209,17 @@ func _fire_replay_build_boundaries(segments: Array[Dictionary], start_action: fl
 
 ## Neighbouring quiet segments (no tactical time, the same speed) that end before `before_game`, joined. A segment that
 ## took in another is marked `joined`: it stands on its average width (_fire_replay_build_boundaries).
-static func _join_quiet_segments(segments: Array[Dictionary], before_game: float) -> Array[Dictionary]:
+## `tactical`: segments with tactical time join too, their tactical time summed (a Site with no fire of its own: the hour
+## steps of its long absence settle the world's tactical time elsewhere as quiet time, as they already did with a row of
+## several such steps). Kept apart, every such row of one step was an exact step: a village nobody had opened for 59
+## days took 4,699 of them, about 250 s with the world clock standing (2026-12-10, a band's raid on it).
+static func _join_quiet_segments(segments: Array[Dictionary], before_game: float, tactical: bool = false) -> Array[Dictionary]:
 	var joined: Array[Dictionary] = []
 	for segment: Dictionary in segments:
 		var last: Dictionary = joined.back() if not joined.is_empty() else {}
-		if not last.is_empty() and float(segment.game_end) <= before_game and float(last.tactical_seconds) == 0.0 and float(segment.tactical_seconds) == 0.0 \
+		if not last.is_empty() and float(segment.game_end) <= before_game and (tactical or float(last.tactical_seconds) == 0.0 and float(segment.tactical_seconds) == 0.0) \
 				and float(last.scale) == float(segment.scale):
+			last["tactical_seconds"] = float(last.tactical_seconds) + float(segment.tactical_seconds)
 			last["last_sequence"] = int(segment.last_sequence)
 			last["action_end"] = float(segment.action_end)
 			last["game_end"] = float(segment.game_end)
@@ -6399,7 +6404,7 @@ func _region_advance_original_cold_site(data: TerrainData, target_seconds: float
 		# A long absence is settled by hour steps: its quiet rows before the exact tail are joined, or every step would end at
 		# the next row (a scenario world writes about four thousand a game day; found 2026-11-25).
 		var long_absence: bool = data.site.has("fire_settlement") and target_seconds - float(data.site.fire_settlement.game_seconds) >= _coarse_min_seconds(data.site) + COARSE_TAIL_SECONDS
-		if long_absence: replay_segments = _join_quiet_segments(replay_segments, target_seconds - COARSE_TAIL_SECONDS)
+		if long_absence: replay_segments = _join_quiet_segments(replay_segments, target_seconds - COARSE_TAIL_SECONDS, not _cold_replay_lab._fire_replay_keep_tactical)
 		_cold_replay_lab._fire_replay_segments = replay_segments
 		_cold_replay_lab._fire_replay_boundaries = []
 		_cold_replay_lab._fire_replay_averaged = {}

@@ -9,7 +9,8 @@ extends SceneTree
 ## Checks: the six quiet rows join into one averaged segment, the next row (tactical time) stays apart and is not
 ## averaged; the segment is marked joined; its boundaries begin and end where the rows did and its steps are its average width; a single
 ## journal row of four live steps still finds its live width (not averaged); without the long-absence mode the rows are
-## not joined and nothing is averaged.
+## not joined and nothing is averaged; with tactical joining (a long absence of a Site with no fire of its own, 2026-12-10)
+## the row with tactical time joins too, its tactical time kept, and the whole segment is averaged.
 ## `--patch=<res script>|<file>` for the red run (.godot-temp/probe/old/terrain_lab_joined_rows_live_width.gd.txt fails
 ## "the joined segment is averaged"). Output: SITE_FIRE_REPLAY_JOINED_ROWS_PASS on success; quit(1) on any failure.
 
@@ -89,6 +90,15 @@ func _run() -> void:
 	# Without the long-absence mode the rows stay apart and every step is a live step.
 	var apart: Dictionary = lab._fire_replay_build_boundaries(rows, begin, false)
 	if not _check(apart.get("ok", false) and apart.get("averaged", {}).is_empty() and Array(apart.boundaries).size() == 7, "without a long absence nothing is joined or averaged", apart): return
+
+	# A Site with no fire of its own (2026-12-10): rows with tactical time elsewhere in the world join as well.
+	var with_tactical := TerrainLab._join_quiet_segments(rows, 3127000.0, true)
+	var built_tactical: Dictionary = lab._fire_replay_build_boundaries(with_tactical, begin, true)
+	if not _check(with_tactical.size() == 1 and int(with_tactical[0].steps) == 7 and bool(with_tactical[0].get("joined", false)) and int(with_tactical[0].last_sequence) == 104709 \
+			and absf(float(with_tactical[0].tactical_seconds) - float(rows[6].tactical_seconds)) < 0.000000001 and float(rows[6].tactical_seconds) > 0.0 \
+			and built_tactical.get("ok", false) and built_tactical.get("averaged", {}).has(0) and float(Array(built_tactical.boundaries[0]).back()) == float(rows[6].action_end),
+			"with tactical joining the row with tactical time joins too, its tactical time kept, the segment averaged", [with_tactical, built_tactical]): return
+	if not _check(float(rows[6].tactical_seconds) > 0.0 and int(rows[0].steps) == 1 and not rows[0].has("joined"), "the journal rows themselves are untouched", rows): return
 	lab.free()
 	_finished = true
 	print("SITE_FIRE_REPLAY_JOINED_ROWS_PASS: ", checks, " checks; joined quiet rows stand on their average width")
