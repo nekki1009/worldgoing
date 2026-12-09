@@ -1,7 +1,24 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-09 20:50（台北）
+更新：2026-12-10 02:15（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-10 02:15（台北）劫掠日計畫的 A、B 做完並提交，劫掠日 226 → 201 秒、結果逐行相同；FULL_1209E_H 976 項全過；C 依新數字再問 Nekki
+- FULL_1209E_H（976 項，00:29 跑完）全過，12/09 的修正都在裡面。
+- B `01365fcd`：`RegionSaveSlot._load_checked` 記住驗過的地點檔（路徑、地點、整檔 SHA-256 每次讀都算，讀前讀後相同才留；最多 16 份，開地圖時清掉），之後讀同樣的位元組給一份深複本，仍做世界政策檢查和人物編號分配。測試 `region_verified_site_file_test.gd`（19 項檢查）：整份重驗 166 毫秒，複本 3.6 毫秒。
+- A `aa391c14`：
+  - 圍城雜湊 `RegionBattle._siege_hash` 改用 `_siege_ordered_wire` 一趟排序並編碼，每個鍵只編碼一次。原本 `_siege_order` 排序時每比較一次就把兩個鍵各編碼一次，`wire()` 再走一遍。位元組相同，測試 `region_siege_ordered_wire_test.gd`（3000 個隨機結構逐位元組比對，9016 項檢查）；圍城大小的紀錄 12.3 → 5.8 毫秒。
+  - `SiteRuntime.water_demand` 只在讀用水的那一支才建建築規格。重新量發現這個存檔大多數設施本來就走那一支，幾乎沒省到；結果不變，留著。
+  - 新測試第一次在批次裡失敗：測試裡 `{1: ..., 1.0: ..., "1": ...}` 這種字面字典 Godot 解析時當成重複鍵拒絕，改成逐一設定後單獨重跑通過。紀錄在 `evidence/AFAM1/siege_ordered_wire_fail1.godot.log`。
+- `426300b3`：長跑探針 `--slow-ms=N` 設慢幀門檻，慢幀那行也列出還沒進場的 Region 隊伍（只是診斷工具）。
+- AFAM1（109 項：REPLAYFAM2 的 91 項，加用水、圍城、編碼、工坊、農地相關 16 項，加兩個新測試和一次劫掠日）全過，01:40。
+- 前後對照（`RAIDAB_OLD2`／`RAIDAB_NEW2`，同一個存檔單獨跑，`--flat-out`；改前用 `--patch` 換回 6701fa99 的三個檔，放在 `.godot-temp/probe/old/`）：226.1 → 201.2 秒（−11%），糧食、飢餓、熱度、劫掠紀錄逐行相同。紀錄在 `evidence/AFAM1/raidab_old2.godot.log`、`raidab_new2.godot.log`。
+  - 量法教訓：沒加 `--flat-out` 時遊戲推進跟著真實時間走，同一份程式兩次跑的糧食數字就不同（AFAM1 裡那次和 RAIDAB_NEW 不同），不能拿來證明結果相同，速度也含餵時間的上限。比結果、比速度都要加 `--flat-out`。
+  - 剖析教訓：`make_selftime_patch.py` 包住很小又很常呼叫的函式時，剖析本身的拖慢會把它們放大好幾倍（SELFTIME2B 估圍城雜湊佔三分之一，實際只省約一成）。第三個參數列出不要包的小函式，讓時間算到呼叫者，剖析版只比原本慢約 25%。
+- 重新量（SELFTIME3，`evidence/AFAM1/selftime3.godot.log`）剩下的大頭寫在計畫 `reports/raid-day-cost-plan-20261209.md` 的「A、B 做完之後重新量」：每個補算點重建圍城紀錄來比對約 25 秒（圍城雜湊一日 8.1 萬次）、Lab 抓取和 owner 快照雜湊約 19 秒、讀地點檔 9 秒、火攻帳本驗證 7 秒、用水 7 秒。都是「Lab 沒變還是整份重抓、重驗」，屬於 C。
+- C 已依新數字再問 Nekki（02:15）：預估劫掠日省 20–30 秒（10–15%），風險是全驗少防一種錯；我的建議是先不做，先跑長跑第四段。
+- 接下來：長跑第四段（第 46–60 日，四種人物，`--flat-out`，接 `evidence/SOAK1209B/<role>_piece3`）找下一個毛病。
+- 本機未推送：上一段清單加 01365fcd、aa391c14、426300b3 和本段看板提交。推送要 Nekki 本人說。
 
 ## 2026-12-09 20:50（台北）四種人物 45 日長跑跑完；閒著的工人堵住倉庫修正（de546472，行為改變，已告知 Nekki 可否決）；劫掠日的代價量清楚了；隊長局斷糧修正（b1a64778）；開打那日世界停住（1ee6f0c8）、土匪死在村裡後每分鐘重開圍城（72144701）都修好
 - SOAK1209B（`--flat-out`，每段 15 日、接續上一段的存檔；紀錄和存檔在 `evidence/SOAK1209B/<role>_piece<n>(.godot.log)`）三段 12 局程式都沒有報錯：
@@ -43,8 +60,8 @@ CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/
   - 讓位只處理倉庫。工坊的工作位被閒人站住是另一種情形，沒有看到實例。
   - 安靜日子每步約 13 毫秒（12 人的村）到 25 毫秒（37 人的鎮），沒有單一的大頭。
   - 劫掠者在聚落名冊裡留著（鎮局 `people 47 → 57`，實際在場 37）：先前記的「劫掠者墓碑列」。
-- 接下來：OWNERREFS1（20:42 起，村長局第 16 日，`<scratchpad>/make_owner_refs_patch.py` 的診斷版 terrain_lab.gd）量一次 owner references 走一遍和打包一遍的時間與內容，再寫「交易存檔／冷地點補算」的計畫給 Nekki（結構改動，先給計畫）；之後跑 FULL_1209E_H（976 項，含 `site_fire_replay_joined_rows_test` 和 `site_bandit_raid_cold_test --raiders-fall`；跑前刪掉會被拒的舊輸出資料夾（`output/crowd_stage1/f8c132/crowd_sustain_query_parity_test`、`output/ca01_hy_1208c` 和兩個 clear_transaction 資料夾））。
-- 本機未推送：上一段清單加 b1a64778、1ee6f0c8、72144701 和本段文件提交。推送要 Nekki 本人說。
+- 接下來（21:05 更新）：OWNERREFS1 和計時版 RAIDTIMED1 都量完，計畫寫在 `reports/raid-day-cost-plan-20261209.md`（6701fa99），已給 Nekki：A 補算每步的固定成本直接做；B 驗過的地點檔記住、C 交易裡沒變動的 Lab 不重抓，等 Nekki 決定。FULL_1209E_H（976 項）20:57 起跑（launcher pid 1612），舊輸出資料夾已刪。跑完之後做 A：先用 `<scratchpad>/make_selftime_patch.py`（配 `.godot-temp/probe/perf_acc.gd`，PERFACC 每 10 秒印各函式的自身時間）量補算一步裡誰最貴，十二個大檔的自身時間版已做好在 `.godot-temp/probe/selftime/`（從 72144701 的程式做的，改了程式要重做），用 `scenario_food_log_probe.gd --continue-from=<evidence/SOAK1209B/head_piece1> --days=1 --patch=...` 跑村長局第 16 日。
+- 本機未推送：上一段清單加 b1a64778、1ee6f0c8、72144701、6701fa99 和本段文件提交。推送要 Nekki 本人說。
 
 ## 2026-12-09 14:05（台北）FULL_1209C_H 全過；動作時鐘的欠帳有了上限（b6b8f69d，行為改變，已告知 Nekki 可否決）；四種人物 45 日長跑進行中
 - FULL_1209C_H：972 項全過（09:25–12:43），da349d7b、1ed5cc39、69f8c35c、93b814b5 都在裡面。
