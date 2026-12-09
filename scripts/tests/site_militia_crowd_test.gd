@@ -5,8 +5,12 @@ extends SceneTree
 ## makes the player its head. Checks:
 ## - the player drafts: both residents are soldiers; the one who is not his own team's captain leaves the residents'
 ##   team for the player's (the defenders') team; the record keeps both team ids and passes the save rules;
-## - with the danger gone the player releases them: civilians again, back in the residents' team, the record cleared.
-## Output: SITE_MILITIA_CROWD_PASS on success; quit(1) on any failure or the deadline.
+## - a drafted member still lying when the danger passes cannot change teams: the release leaves him a drafted soldier
+##   with the defenders and releases the other (2026-12-09: turned civilian where he lay, he stayed in a team of soldiers
+##   with a house of his own, and that team got no daily rations);
+## - once he is up the next release takes him home: a civilian again, back in the residents' team, the record cleared.
+## Output: SITE_MILITIA_CROWD_PASS on success; quit(1) on any failure or the deadline. `--patch=<res script>|<file>` for
+## the red run (.godot-temp/probe/old/site_militia_release_role_first.gd.txt fails the lying-member check).
 
 const SITE := "res://scenes/terrain_lab/TerrainLab.tscn"
 const RegionEntry = preload("res://scripts/region_lab/region_entry.gd")
@@ -43,6 +47,16 @@ func _role(controller: SiteController, identity: int) -> String:
 	return Militia._role(controller.person_actions._person(identity, false))
 
 func _run() -> void:
+	# `--patch=<res script>|<file>` (the red run): the script's source is replaced before the world opens.
+	for argument: String in OS.get_cmdline_user_args():
+		if not argument.begins_with("--patch="): continue
+		var pair := argument.trim_prefix("--patch=").split("|")
+		var patched := load(pair[0]) as GDScript if pair.size() == 2 else null
+		var candidate := FileAccess.get_file_as_string(pair[1]) if pair.size() == 2 else ""
+		if not _check(patched != null and not candidate.is_empty(), "the patch is read", argument): return
+		patched.source_code = candidate
+		if not _check(patched.reload(true) == OK, "the patched script compiles", pair[0]): return
+		print("SITE_MILITIA_CROWD patched %s with %s" % [pair[0], pair[1]])
 	if not _check(RegionEntry.request_new_world(START, {}, "鄉勇群眾世界", "", RegionData.DEFAULT_MANIFEST, {"mode": "found", "name": "甲國"}), "a world is requested", RegionEntry.menu_message): return
 	change_scene_to_file(SITE)
 	var lab: TerrainLab = null
@@ -84,11 +98,17 @@ func _run() -> void:
 	if not _check(int(_team_of(lab, second).team_id) == int(defenders.team_id) and int(_team_of(lab, first).team_id) == home, "the drafted member joins the defenders; the residents' own captain stays", [_team_of(lab, second), _team_of(lab, first)]): return
 	if not _check(int(record.get("home", -1)) == home and int(record.get("into", -1)) == int(defenders.team_id) and Militia.validate(lab.terrain.site).ok, "the record keeps both teams and passes the save rules", record): return
 
+	var lying := int(lab.crowd_site._index_by_id[second])
+	if not _check(lab.crowd_site.set_soldier_fields(lying, {"ko": 14400.0, "hp": 80.0, "bandaged": 0.0}), "the drafted member is knocked out"): return
 	if not _check(lab.crowd_site.native_set_military_role(raider, "civilian").ok, "the danger passes"): return
+	var early: Dictionary = Militia.release(lab, player)
+	var kept: Array = lab.terrain.site.get(Militia.SECTION, {}).get("drafted", [])
+	if not _check(early.ok and _role(controller, first) == "civilian" and _role(controller, second) == "soldier" and int(_team_of(lab, second).team_id) == int(defenders.team_id) and kept.size() == 1 and int(kept[0]) == second and Militia.validate(lab.terrain.site).ok, "the lying member stays a drafted soldier with the defenders; the other is released", [early, _team_of(lab, second), lab.terrain.site.get(Militia.SECTION)]): return
+	if not _check(lab.crowd_site.set_soldier_fields(lying, {"ko": 0.0}), "he gets up"): return
 	var released: Dictionary = Militia.release(lab, player)
-	if not _check(released.ok and _role(controller, first) == "civilian" and _role(controller, second) == "civilian" and int(_team_of(lab, second).team_id) == home and not lab.terrain.site.has(Militia.SECTION), "released: civilians again, back in the residents' team", [released, _team_of(lab, second)]): return
+	if not _check(released.ok and _role(controller, first) == "civilian" and _role(controller, second) == "civilian" and int(_team_of(lab, second).team_id) == home and not lab.terrain.site.has(Militia.SECTION), "released once up: a civilian again, back in the residents' team, the record cleared", [released, _team_of(lab, second)]): return
 	lab.terrain.site.erase("settlement")
 	lab.terrain.site.erase("housing")
 	_finished = true
-	print("SITE_MILITIA_CROWD_PASS: ", checks, " checks; drafted residents join the defenders and go back")
+	print("SITE_MILITIA_CROWD_PASS: ", checks, " checks; drafted residents join the defenders and go back, a lying one once he is up")
 	quit(0)

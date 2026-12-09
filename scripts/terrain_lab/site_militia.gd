@@ -98,10 +98,16 @@ static func release(lab: Variant, requester_id: int) -> Dictionary:
 		var person: Dictionary = actions._person(identity, false)
 		if person.is_empty(): continue # gone (dead, left): nothing to turn back
 		if _role(person) != "soldier": continue # promoted or changed by hand since: not ours any more
+		# Home first, then a civilian (2026-12-09): a militiaman still lying after the fight cannot change teams yet
+		# (NOT_READY). Turned civilian where he lay, he stayed in the defenders' team with a house of his own, the record
+		# was gone and nobody moved him again; a team of soldiers with a housed member gets no daily rations (HOMELESS),
+		# so the whole team starved. Who cannot go home yet stays drafted, and the next check releases him.
+		if record.has("home") and not _back_home(lab, identity, int(record.home), int(record.into)):
+			kept.append(identity)
+			continue
 		var done := _set_role(lab, identity, "civilian")
 		if done.ok: released.append(identity)
 		else: kept.append(identity)
-	if record.has("home"): _back_home(lab, released, int(record.home), int(record.into))
 	if kept.is_empty(): lab.terrain.site.erase(SECTION)
 	else:
 		var stored := {"drafted": kept, "at": int(record.get("at", 0))}
@@ -110,7 +116,9 @@ static func release(lab: Variant, requester_id: int) -> Dictionary:
 			stored["into"] = int(record.into)
 		lab.terrain.site[SECTION] = stored
 	if lab.terrain.site.get("notices") is Array and not released.is_empty(): lab.terrain.site.notices.append("鄉勇 %d 人解編歸鄉" % released.size())
-	return Runtime.ok("鄉勇 %d 人解編" % released.size(), {"released": released, "kept": kept})
+	var said := "鄉勇 %d 人解編" % released.size()
+	if not kept.is_empty(): said += "，%d 人還不能歸隊（倒地或正在動作）" % kept.size()
+	return Runtime.ok(said, {"released": released, "kept": kept})
 
 ## The team of `identity` on the crowd Site ({} when none).
 static func _team_of(lab: Variant, identity: int) -> Dictionary:
@@ -139,13 +147,13 @@ static func _into_defenders(lab: Variant, people: Array, owner: int) -> Dictiona
 		lab.crowd_site.join_team(identity, into) # same faction: straight across, no new formation
 	return Runtime.ok("", {"home": home, "into": into})
 
-## The released go back from the defenders' team to the residents' team.
-static func _back_home(lab: Variant, people: Array, home: int, into: int) -> void:
-	if lab.crowd_site == null or not lab.crowd_site.active: return
-	for raw: Variant in people:
-		var identity := int(raw)
-		if int(_team_of(lab, identity).get("team_id", -1)) != into: continue
-		lab.crowd_site.join_team(identity, home)
+## A released person goes back from the defenders' team to the residents' team. False while the move is refused (he is
+## still lying or acting, a capture is pending): he stays a drafted soldier where he is. Someone no longer in the
+## defenders' team (moved by hand since) needs no move.
+static func _back_home(lab: Variant, identity: int, home: int, into: int) -> bool:
+	if lab.crowd_site == null or not lab.crowd_site.active: return true
+	if int(_team_of(lab, identity).get("team_id", -1)) != into: return true
+	return bool(lab.crowd_site.join_team(identity, home).get("ok", false))
 
 ## Save rules (SiteStore): {drafted: [whole person ids], at: whole minute[, home: team id, into: team id]}.
 static func validate(state: Dictionary) -> Dictionary:
