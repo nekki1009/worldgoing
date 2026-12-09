@@ -563,15 +563,21 @@ func _run() -> void:
 		bench_counts.sort_custom(func(left: Array, right: Array) -> bool: return int(left[0]) > int(right[0]))
 		print("FOODLOG snapshot bench containers: site %d; %s" % [_containers(lab.terrain.site, 0), str(bench_counts.slice(0, 14))])
 		if days <= 0: return _end("FOODLOG_END snapshot bench", 0)
+	var slow_ms := int(_arg("slow-ms", "1000")) # `--slow-ms=N`: with --beat, print every frame longer than N ms
 	for frame: int in range(4000000):
 		await process_frame
 		if _finished: return
 		HangTrace.frame += 1
 		var frame_began := Time.get_ticks_msec()
 		lab._process(1.0 / 30.0)
-		if beat and Time.get_ticks_msec() - frame_began > 1000:
+		if beat and Time.get_ticks_msec() - frame_began > slow_ms:
 			var states: Array[String] = [_point_state("active", lab)]
 			for bound_id: Variant in slot._region_original_labs: states.append(_point_state(str(bound_id).get_slice(":", 1) + ":" + str(bound_id).get_slice(":", 2), slot._region_original_labs[bound_id]))
+			var parties: Array[String] = [] # the Region parties not yet entered: a dispatch or arrival in this frame shows here
+			for token: Variant in slot.region_registry().parties:
+				var phase := str(slot.region_registry().parties[token].get("phase", ""))
+				if phase != "entered": parties.append("%s %s" % [str(token).right(6), phase])
+			states.append("parties [%s]" % ", ".join(parties))
 			print("FOODLOG slow frame %d: %d ms at %.3f game seconds; %s; message %s" % [frame, Time.get_ticks_msec() - frame_began, float(slot.control.logical_game_seconds), " | ".join(states), str(controller.message.text) if controller.message != null else ""])
 		controller.person_actions.settle_after_contacts()
 		if not controller._original_step_fault.is_empty():
