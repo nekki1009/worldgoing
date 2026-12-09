@@ -1,7 +1,26 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-09 09:25（台北）
+更新：2026-12-09 14:05（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-09 14:05（台北）FULL_1209C_H 全過；動作時鐘的欠帳有了上限（b6b8f69d，行為改變，已告知 Nekki 可否決）；四種人物 45 日長跑進行中
+- FULL_1209C_H：972 項全過（09:25–12:43），da349d7b、1ed5cc39、69f8c35c、93b814b5 都在裡面。
+- 新的劫掠規則在長跑裡的樣子（FULL 裡的村長局 19 日，`evidence/RAIDGOESON/head_19days_raid_goes_on.godot.log`）：玩家村第一次被劫，戰鬥鐘開了三輪，土匪贏，搶走 137 糧、3 木；兩日後第二次被打退（won false），沒被搶；沒有人死，倒下的村民由戰後收治救起。觀察到但沒查：11 號（2 隊）幾乎一個人打昏所有來犯的土匪、自己沒挨打。
+- 「第一次劫掠後每日幀數從約 5,900 掉到約 900–1,300、每日秒數卻一樣」的原因：不是步被切短，是動作時鐘的欠帳沒有上限。
+  - `TerrainLab._process` 每個 live 幀把真實經過的時間加進 `_action_time_remainder`，`_advance_action_time` 用 1/30 動作秒的步去還，還到這一幀的 20 毫秒預算（`ACTION_FRAME_BUDGET_USEC`）用完為止，剩下的留著，沒有任何上限。`change_simulation_speed` 也不清它。它是 Region Lab 欄位（`REGION_LAB_FIELDS`），所以會跟著存檔走。
+  - 只要一幀的真實時間比它走掉的動作時間長（城鎮、大戰、慢的機器、存檔那一幀），欠帳每幀都變多；之後場面變輕、或玩家把倍速調低，遊戲都用預算的上限在還，跟選的倍速無關。
+  - 12/09 那幾次長跑裡，第 16–19 日圍城紀錄卡住（da349d7b 之前），每幀 150 毫秒、只走一步（33 毫秒的動作時間），每幀欠約 0.12 秒，幾日下來累積到 819 動作秒（幀數乘出來的推算，和量到的數字相符），寫進 `head_day21_userdata`。之後每一幀都是預算用完才出來，所以幀數少、每幀步數多。
+  - 量測工具：`<scratchpad>/make_window_trail_patch.py` 做出 `.godot-temp/probe/terrain_lab_window_trail.gd.txt`（`--patch=` 用），每 1000 次 `_process` 印一行 `WINDOWTRAIL`：餵進多少動作秒、走了幾步、欠帳、每個視窗是被哪個限制定寬的。新世界欠帳 0.01–0.3 秒；第 21 日的世界第一行就是 819.442。紀錄在 `evidence/SOAK1209A/windowtrail_*.godot.log`。
+  - 玩家看到的樣子（長跑探針新選項 `--as-played=<真實秒數>`：1 倍速、只靠引擎自己的幀、每 5 秒印一次「每真實秒幾遊戲秒」和欠帳）：第 21 日存檔讀進來，1 倍速應該是每秒 60 遊戲秒，實際 138.4、每秒 35 幀，40 秒後欠帳還有 765 秒（照這個速度要十分鐘以上）；新世界 60.0、每秒 137 幀。紀錄 `as_played_*_before_backlog_limit.godot.log`。
+- 修正（b6b8f69d）：`ACTION_BACKLOG_LIMIT := 0.5`。預算用完離開的那一行，把 `_action_time_remainder` 收到 `max(0.5, _action_step_remaining)` 以內，其餘不追。沒給預算的呼叫（測試、重播、手動 `_advance_action_time(x)`）一秒都不少。
+  - 行為改變：模擬跟不上的時候，遊戲時間走得比選的倍速慢，不再事後補回來。13:01 已在討論串告知 Nekki 可否決。
+  - 同一份第 21 日存檔修正後：1 倍速 60.6（第一個 5 秒 64.6，還的是留下的 0.38 秒）、每秒 131 幀。紀錄 `as_played_day21_with_backlog_limit.godot.log`。
+  - 新測試 `site_action_backlog_limit_test`（9 項檢查，用火焰 shared-step 的真 Lab）：有預算的一幀把 100 秒收到上限以內、留下的動作時鐘合法；上限以內的欠帳只少掉走過的步；沒預算的呼叫全部走完；引擎自己的 `_process` 把 819 秒清掉，之後 1.5 真實秒走 1.47 動作秒。拿掉上限（`--patch=res://scripts/terrain_lab/terrain_lab.gd|.godot-temp/probe/old/terrain_lab_backlog_without_limit.gd.txt`）在「with the budget spent the Lab owes no more than the limit [99.98, 0.0]」變紅。已加進 FULL 清單（FULL_1209D_H.json，973 項）。
+  - 長跑探針另一個新選項 `--flat-out`：快轉那一段每幀固定餵 0.1 動作秒，不看真實時間，所以一日的秒數量的是步的成本。不加的話一個安靜的日子約 55 秒，那是餵的速度，不是步的成本。加了以後：第 21 日的世界 42.1、35.4 秒；新世界 36.0、38.4 秒（每步約 13–15 毫秒，其中 `pmi_work` 約 7 毫秒、裡面的 `nb_collect_work` 約 4 毫秒）。
+- 測試：BACKLOG1（新測試綠、拿掉上限紅、兩個量測）；CLOCKFAM1 時鐘家族 43 項全過（含兩個本來就走預算路徑的 `site_action_elapsed_input_test`、`site_ship_journey_edge_test`）；PROCFAM1 121 項全過（13:10–14:01）：所有自己呼叫 `._process(` 的測試檔和繼承它們的測試，共 92 個檔在 FULL 清單裡的列，含三局長跑探針。擔心的是「對 live 時鐘的 Lab 一次餵很大的 delta、指望之後幾幀慢慢走完」的寫法（清單裡有 `lab._process(10.0)`、`lab._process(5.1)`），結果沒有一個受影響。
+- 進行中：SOAK1209B（四種人物各 45 日，三段各 15 日，`--flat-out --save-daily --health --fights-at-x1 --profile-daily --registry`，每段存到 `evidence/SOAK1209B/<role>_piece<n>`）。第一段 14:02 起跑；清單 `SOAK1209B_1/2/3.json`，後一段用 `--continue-from` 接前一段。跑完再跑 FULL_1209D_H（973 項）。
+- 更正上一段的一條：`site_audio_view:_playing_count` 佔 11% 是取樣的假象。`--hang-trace-total` 把引擎內建函式的時間記在最後進去的 GDScript 函式頭上，那個數字包含世界出生；不同的局次數相同就是啟動成本。
+- `--stack-of=terrain_data:index` 那一列量不了：世界出生時每個 Site 的地形建構就印了 240 萬列堆疊（`_preserve_connectivity`、`_connect_platforms`），兩分鐘還沒進到遊戲日，已中止。要看安靜日子裡誰在叫 `index`，得加「出生後才開始記」的開關。
 
 ## 2026-12-09 09:25（台北）解圍第二版、帳本不再隨遊戲變長、劫掠打一場不算完（四筆已提交，FULL_1209C_H 進行中）
 - 解圍第二版（da349d7b）：07:25 那一段的第一版寫成「攻方沒有能打的人在場就解圍」。FULL_1209B_H 跑到 56 項時 `region_food_reinforcement_multi_approach_physical_test` 失敗（`NO_ORIGINAL_SIEGE`）：那個測試裡攻方只有一個人，被打昏的那段時間圍城就被結束，援軍到場找不到圍城。全套由我停掉。改成「攻方在場的兵或攻城組員全部離開、死亡或被俘才算解圍；被打昏躺在場上的不算」（`besieging` 的判斷：hp > 0、不是俘虜、沒離場、不是平民）。`site_bandit_raid_cold_test` 的說明和 `_fit_raiders` 跟著改。
@@ -21,7 +40,7 @@ CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/
   - 日誌裡有戰鬥時間的列永遠不合併（第 15 日一場場外戰鬥留下 1,336 列，約 0.3 MB，永久留在存檔裡；沒開過的 Site 水位在 sequence 0，所以前綴也剪不掉）。這碰到 12/03 的決定（日誌格式先不動），要動得先問 Nekki。
   - `refresh_original_region_siege_battle` 在每個區域點都普查現場 Site，就算場上沒有別的勢力；已結束的圍城留在 `registry.battles`；`_region_formal_duty_due` 每次重播綁定都從 owner 留下的最早一筆評估逐小時走（清理以後最多兩日多）。
   - 來訪土匪在原生端留下的墓碑列（每次劫掠 +9）。
-  - 新世界的取樣裡 `site_audio_view:_playing_count` 佔 11%（每幀數兩次播放器清單），第 21 日的世界裡沒出現，還沒查。
+  - 新世界的取樣裡 `site_audio_view:_playing_count` 佔 11%（每幀數兩次播放器清單），第 21 日的世界裡沒出現，還沒查。（14:05 更正：是取樣的假象，見上一段。）
 
 ## 2026-12-09 07:25（台北）附近第一次劫掠後快轉慢 4–5 倍：圍城紀錄永不結束（解圍的條件後來改成第二版，見上一段 09:25）
 - 現象：村長局（`--role=head`）第 1–15 日每個遊戲日 55 秒（約 5,500 幀、每幀 10 毫秒），第 16 日附近第一次劫掠起 190–320 秒（約 1,500 幀、每幀 150 毫秒），有沒有打仗都一樣。三次 19–20 日長跑都如此；隊長、領袖、酋長三局附近沒有劫掠，一直是 75 秒上下。
