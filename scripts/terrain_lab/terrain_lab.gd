@@ -2329,7 +2329,7 @@ func replay_site_to(target_game_seconds: float, budget_usec: int = 0, max_steps:
 	_replay_target = target_game_seconds
 	var deadline := Time.get_ticks_usec() + budget_usec if budget_usec > 0 else 0
 	var completed_steps := 0
-	var pending := _replay_pending_residue(float(window.pending))
+	var pending := _replay_pending_residue(float(window.pending), target_game_seconds)
 	while pending > 0.0:
 		_region_formal_duty_due(_replay_target - pending)
 		var fire_interval := _next_fire_replay_interval() if _fire_replay_tracking else {}
@@ -2392,7 +2392,7 @@ func replay_site_to(target_game_seconds: float, budget_usec: int = 0, max_steps:
 			return SiteRuntime.fail("CLOCK_CONTRACT", "補算步進未完成且無欠秒：" + str(result.get("status", "")))
 		if _fire_replay_tracking: _fire_replay_consume_step(result)
 		completed_steps += 1
-		pending = _replay_pending_residue(float(result.pending))
+		pending = _replay_pending_residue(float(result.pending), _replay_target)
 		if pending > 0.0 and ((max_steps > 0 and completed_steps >= max_steps) or (deadline > 0 and Time.get_ticks_usec() >= deadline)):
 			return SiteRuntime.ok("原地點仍有補算欠秒", {"status": "PENDING", "target": _replay_target,
 				"pending": pending, "steps": completed_steps, "data": terrain})
@@ -2448,10 +2448,15 @@ func _replay_clock_agreement_tolerance() -> float:
 	var clock := absf(SiteRuntime.now(terrain) * 60.0) if terrain != null else 0.0
 	return maxf(maxf(0.00000001, clock * 0.000000001), _replay_completion_tolerance())
 
-func _replay_pending_residue(pending: float) -> float:
+func _replay_pending_residue(pending: float, clock: float = 0.0) -> float:
 	# Clipped fixed steps can leave a float residue below one ACTION_TIME_EPSILON
 	# of action time; it cannot be stepped, so it counts as complete.
-	var tolerance: float = SiteRuntime.game_seconds(ACTION_TIME_EPSILON, float(terrain.site.get("combat_left", 0.0))) * simulation_speed
+	# So can a residue of a few ULPs of the game clock it is measured at (clock * 1e-15 is 4.5 to 9 ULPs). Found
+	# 2026-12-10 in a 60-day soak: a raid fought at x1 left a cold original Site's settlement watermark one ULP
+	# (4.66e-10 s at 3,980,940 s) below the world clock. The x1 tolerance above is 6e-11 s, so the interval guard
+	# refused REGION_OWNER_SOURCE every frame and the world stood still.
+	var tolerance: float = maxf(SiteRuntime.game_seconds(ACTION_TIME_EPSILON, float(terrain.site.get("combat_left", 0.0))) * simulation_speed,
+		absf(clock) * 0.000000000000001)
 	return 0.0 if pending <= tolerance else pending
 
 func _advance_combat(delta: float, combat_clock: float = -1.0) -> void:
@@ -10195,11 +10200,11 @@ func _region_original_interval_guard(interval: Dictionary) -> Dictionary:
 			return SiteRuntime.fail("REGION_OWNER_FIRE_SOURCE", "party clock " + JSON.stringify({"interval": [interval.get("epoch"), interval.get("sequence"), interval.get("game_begin"), interval.get("action_begin")], "clock": [clock.epoch, clock.sequence, slot.control.logical_game_seconds, clock.action_seconds]}))
 	else:
 		var settled := RegionSaveSlot.validate_settlement(terrain.site, float(interval.game_begin))
-		if not settled.ok or settled.get("legacy", true) or _replay_pending_residue(float(settled.get("pending", INF))) > 0.0: return SiteRuntime.fail("REGION_OWNER_SOURCE")
+		if not settled.ok or settled.get("legacy", true) or _replay_pending_residue(float(settled.get("pending", INF)), float(interval.game_begin)) > 0.0: return SiteRuntime.fail("REGION_OWNER_SOURCE")
 	if not _region_point_pending.is_empty() or not terrain.get_meta(&"fire_boundary", {}).is_empty(): return SiteRuntime.fail("REGION_ENDPOINT_PENDING")
 	if not is_finite(fire_action_cursor) or absf(fire_action_cursor - float(interval.action_begin)) > ACTION_TIME_EPSILON: return SiteRuntime.fail("REGION_OWNER_FIRE_SOURCE", "owner fire cursor %.12f, interval begin %.12f" % [fire_action_cursor, float(interval.action_begin)])
 	var fire: Dictionary = terrain.site.get("fire_settlement", {})
-	if not party_owner and (fire.is_empty() or str(fire.get("epoch", "")) != str(interval.get("epoch", "")) or int(fire.get("sequence", -1)) != int(interval.get("sequence", 0)) - 1 or absf(float(fire.get("action_seconds", -1.0)) - float(interval.action_begin)) > ACTION_TIME_EPSILON or _replay_pending_residue(absf(float(fire.get("game_seconds", -1.0)) - float(interval.game_begin))) > 0.0): return SiteRuntime.fail("REGION_OWNER_FIRE_SOURCE", "Site clock " + JSON.stringify({"interval": [interval.get("epoch"), interval.get("sequence"), interval.get("game_begin"), interval.get("action_begin")], "site": [fire.get("epoch"), fire.get("sequence"), fire.get("game_seconds"), fire.get("action_seconds")]}))
+	if not party_owner and (fire.is_empty() or str(fire.get("epoch", "")) != str(interval.get("epoch", "")) or int(fire.get("sequence", -1)) != int(interval.get("sequence", 0)) - 1 or absf(float(fire.get("action_seconds", -1.0)) - float(interval.action_begin)) > ACTION_TIME_EPSILON or _replay_pending_residue(absf(float(fire.get("game_seconds", -1.0)) - float(interval.game_begin)), float(interval.game_begin)) > 0.0): return SiteRuntime.fail("REGION_OWNER_FIRE_SOURCE", "Site clock " + JSON.stringify({"interval": [interval.get("epoch"), interval.get("sequence"), interval.get("game_begin"), interval.get("action_begin")], "site": [fire.get("epoch"), fire.get("sequence"), fire.get("game_seconds"), fire.get("action_seconds")]}))
 	var fire_guard := _fire_step_guard()
 	if not fire_guard.ok: return fire_guard
 	var demand := minf(elapsed, maxf(0.0, float(terrain.site.get("combat_left", 0.0))))
