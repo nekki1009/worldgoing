@@ -3,6 +3,23 @@
 更新：2026-12-10 04:05（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
 
+## 2026-12-10 05:05（台北）領袖局第 45 日一日 700 秒的原因：沒人看的村子補算到一半被兩個走路回家的村民打斷（ea66c703，行為改變，已告知 Nekki 可否決）；長跑第五段進行中
+- 現象：領袖局第 45 日（土匪 102 劫隔壁村 1171:13251）一日 690–740 秒（自身時間版 916 秒），平常約 80 秒、劫掠日約 200 秒。自身時間（`evidence/LEADER45/selftime.godot.log`）看到一日約 2,300 次「隊伍進場準備」（寫隊伍存檔、重讀兩次控制檔），每幀約 17 個群眾步。
+- 追法（紀錄都在 `evidence/LEADER45/`）：
+  - `make_land_publish_diag.py`：寫隊伍存檔的都是同一支土匪 band_raid_07288… 的到站事件，時鐘停在 3888450.193。
+  - 加 `--replay-trace` 和到站結果：`prepare_npc_region_arrival` 每幀回 PENDING（目的地冷補算續作中）。這個村出生後就沒人開過，要補 45 日；補算按小時走到第 35 日 05:00（3042000），之後 `exact from 3042000 because COLD_INPUT_EVENT`，剩下 10 日逐步重算，世界時鐘停著等。
+  - `make_cold_admit_diag.py` + `add_job_diag.py`（診斷版 terrain_lab，印出安靜准入的每一項）：拒絕的是 345、352 兩個村民的 `housing_return`（作息表派的，requester −2）。補算遇到紀錄零頭時會跑一小段逐步，那一步作息表照常派人回家；之後的准入看到人物作業不是空的就拒絕，而且一拒絕就永遠不回到按小時。
+- 修正（ea66c703）：`_coarse_release_residents` 本來就取消排定工作，現在也呼叫 `SitePersonActions.end_timetable_walks_offline()` 結束作息表派的走路，和存檔時一樣：不再下新的一步，群眾人物走到一半的那一格照走完（native 取消保留走到一半的一步），之後作息表會再派。別人下令的走路不動，照舊拒絕。
+  - 第一版只取消站著的人，重跑到第 37 日 03:00 又停：別處在打仗時世界的紀錄是 1 倍速，補算要一小段一小段走，同兩個村民走到一半（`fixdiag_day37.godot.log`）。第二版走到一半的也結束。
+  - 重跑這一日（`fix2.godot.log`）：916 → 269 秒；隔壁村補算約 100 秒做完（1,083 個小時步＋3,911 個逐步）；領袖鎮上傷亡、救治數字和之前相同，土匪 102 06:50 回家（之前 06:20，村子補算的結果不同）。
+  - `site_resident_schedule_test` 加兩項：補算時作息表的走路結束、別人下令的走路保留；沒有走路時不放任何人。
+  - COARSEFAM1（補算、土匪公式、日誌存檔、冷土匪、遠征劫掠、到站工作點、村民作息、避難、警報、在家、住房、作者世界、P4 冷研究，13 項）全過，05:03。
+- 行為改變：沒人看的村子補算時，作息表叫的回家走路會被取消，那段時間由按日結算代替（Nekki 11/16 選 A 的方向）。05:00 已在討論串告知 Nekki 可否決。
+- 還沒做：補算一旦因為真的事件（例如那個村自己打仗）改成逐步，之後就不會再回到按小時；要不要讓它在事件結束後回到按小時，之後再量。
+- 長跑第五段 SOAK1209B_5（05:03 起，c0018571＋ea66c703 都在裡面）：領袖局從 `leader_piece3` 重跑第 45–59 日（`leader_piece4b`，舊的第四段第 58 日領袖流血而死）、隊長局 `captain_piece3b` → `captain_piece4`、村長局 `head_piece4` → `head_piece5`、酋長局 `chief_piece4` → `chief_piece5`。
+- 記憶體索引超過上限，縮短了約 30 行的說明；新筆記 `coarse-catchup-timetable-walk-1210.md`。
+- 本機未推送：上一段清單加 2e2c2146、ea66c703 和本段看板提交。推送要 Nekki 本人說。
+
 ## 2026-12-10 04:05（台北）長跑第四段：1 倍速打仗時世界停住修正（c0018571）；隊長局斷糧修正在長跑裡驗過；領袖局第 45 日一日 700 秒待查
 - SOAK1209B_4（02:05 起，接 `evidence/SOAK1209B/<role>_piece3`，第 46–60 日；隊長局接 piece2 用 b1a64778 重跑第 31–45 日，存在 `captain_piece3b`）：
   - 酋長局 15 日每日約 16 秒，沒有報錯（`chief_piece4`）。
