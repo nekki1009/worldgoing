@@ -481,6 +481,11 @@ func save_site(data: TerrainData) -> Dictionary:
 	# In particular, a BUSY active save cannot first commit a newer cold epoch.
 	var pending_cold := _collect_cold_checkpoint(generation, sites, next_control)
 	if not pending_cold.ok: return pending_cold
+	# The NPC parties on the road are saved at this endpoint too, as a region checkpoint saves them: their clocks go on
+	# in memory every step, and a commit that kept a party's older file could not be loaded (a party behind the world
+	# clock is refused UNSETTLED_PARTY at every step: found 2026-12-10, a band's raid on the road at a daily save).
+	var parties := collect_region_party_checkpoint(generation, next_control)
+	if not parties.ok: return parties
 	var published := _publish(sites, next_control, str(_marker.get("transfer_token", "")), _marker.get("journey", {}))
 	if published.ok:
 		for identity: String in pending_cold.identities: _fire_cold_candidates.erase(identity)
