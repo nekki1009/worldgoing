@@ -1,7 +1,19 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-10 02:15（台北）
+更新：2026-12-10 04:05（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-10 04:05（台北）長跑第四段：1 倍速打仗時世界停住修正（c0018571）；隊長局斷糧修正在長跑裡驗過；領袖局第 45 日一日 700 秒待查
+- SOAK1209B_4（02:05 起，接 `evidence/SOAK1209B/<role>_piece3`，第 46–60 日；隊長局接 piece2 用 b1a64778 重跑第 31–45 日，存在 `captain_piece3b`）：
+  - 酋長局 15 日每日約 16 秒，沒有報錯（`chief_piece4`）。
+  - 隊長局重跑第 31–45 日通過：第 37、44 日兩次劫掠都守住，沒有人死、沒有斷糧（`captain_piece3b.godot.log`）。
+  - 村長局第 46 日、領袖局第 58 日：土匪來劫、開打後世界停住，每幀 `REGION_OWNER_SOURCE`。失敗紀錄在 `evidence/SOAK1209B4/`。
+- 停住的原因（c0018571）：診斷版 `--patch`（scratchpad `make_owner_source_diag.py`）印出拒絕的是隔壁冷地點 1172:13250 的結算水位 3980940.25，區間起點 3980940.250000001，差一個最後位（4.66e-10 秒）。`_replay_pending_residue` 的容許差是一個 ACTION_TIME_EPSILON 的動作時間換成遊戲秒再乘速度，1 倍速只有 6e-11 秒，比時鐘的一個最後位還小，所以這個零頭永遠補不完。換回 01365fcd 之前的地點檔讀取（`--patch`）一樣停在同一刻，不是 B 造成的。
+  - 修正：`_replay_pending_residue(pending, clock)` 另外把不到 `|clock| × 1e-15`（4.5–9 個最後位）的零頭算完成；四個呼叫處都傳入量的那個時鐘。第一次只改了結算水位那一處，重跑時在下一個檢查（火攻結算的遊戲時鐘，`REGION_OWNER_FIRE_SOURCE`，序號 136016 → 136017）又停住，補上第二處才過。
+  - 驗證 FIXULP2（93 項全過，04:00）：村長局第 46–60 日（第 46 日打三場，村裡死一人，之後每日約 40 秒，`head_piece4`）、領袖局第 46–58 日（第 58 日土匪 104 劫鎮打三場，領袖在仗後流血而死，遊戲停在選下一個人，`leader_piece4.godot.log`，沒有存檔資料夾）、補算回放圍城土匪 91 項。新測試 `region_replay_residue_clock_ulp_test.gd`（8 項檢查）；第一次跑因為測試自己的輸出用了 `%e`（GDScript 沒有）失敗，改掉後通過。
+  - 沒追：世界時鐘（每步相加）和區間記下的 game_end 為什麼差一個最後位。
+- 新發現待查：領袖局的第一日（第 45 日，土匪 102 劫隔壁村 1171:13251）一日 690–740 秒，平常約 80 秒；分項只算到約 180 秒，其餘不在現有的計時鍵裡。第三段的劫掠日是 156–308 秒。04:01 起用自身時間版（`.godot-temp/probe/selftime3/`，terrain_lab 已用 c0018571 重做）跑這一日（LEADER45_SELF）。
+- 本機未推送：上一段清單加 fd88d840、c0018571 和本段看板提交。推送要 Nekki 本人說。
 
 ## 2026-12-10 02:15（台北）劫掠日計畫的 A、B 做完並提交，劫掠日 226 → 201 秒、結果逐行相同；FULL_1209E_H 976 項全過；C 依新數字再問 Nekki
 - FULL_1209E_H（976 項，00:29 跑完）全過，12/09 的修正都在裡面。
