@@ -1,9 +1,29 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-09 07:25（台北）
+更新：2026-12-09 09:25（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
 
-## 2026-12-09 07:25（台北）附近第一次劫掠後快轉慢 4–5 倍：圍城紀錄永不結束（修正在工作區，等 FULL_1209B_H）
+## 2026-12-09 09:25（台北）解圍第二版、帳本不再隨遊戲變長、劫掠打一場不算完（四筆已提交，FULL_1209C_H 進行中）
+- 解圍第二版（da349d7b）：07:25 那一段的第一版寫成「攻方沒有能打的人在場就解圍」。FULL_1209B_H 跑到 56 項時 `region_food_reinforcement_multi_approach_physical_test` 失敗（`NO_ORIGINAL_SIEGE`）：那個測試裡攻方只有一個人，被打昏的那段時間圍城就被結束，援軍到場找不到圍城。全套由我停掉。改成「攻方在場的兵或攻城組員全部離開、死亡或被俘才算解圍；被打昏躺在場上的不算」（`besieging` 的判斷：hp > 0、不是俘虜、沒離場、不是平民）。`site_bandit_raid_cold_test` 的說明和 `_fit_raiders` 跟著改。
+- 帳本兩處（69f8c35c）：
+  - 每小時評估事件：每個綁定的 Site 每遊戲小時排一筆 `evaluation:<owner>:<at>`，完成後從不移除（19 日那一局 692 筆事件裡 681 筆是它）。`validate_registry` 超過 65,536 筆就回 REGION_SCHEMA，夠長的遊戲會存不了檔；`pending_at`、`next_endpoint`、`player_barrier`、`clip_interval`、`queue_event`、`complete_event` 每個區域步都掃整份清單（第 21 日安靜的世界取樣，`pending_at` 佔 2.7%，新世界看不到）。
+  - 新增 `GameplayClock.prune_completed_evaluations(registry, before)`，`RegionSaveSlot._publish` 驗完 registry 後呼叫（`before` = 現在減 `FIRE_JOURNAL_EXACT_SECONDS` 兩日）。每個 owner 留下「不晚於他值勤戳記（`registry.evaluation["duties:" + site].last_game_time`）的最新一筆」和它之後的全部：正式重播（`TerrainLab._region_formal_duty_setup`）拿來源提交帳本裡該 owner 最早的一筆評估當每小時值勤檢查的起點，所以那一筆必須留在戳記之前。沒有戳記（或 -1）的 owner 全留。
+  - 時間日誌：`validate_fire_settlement` 對每個綁定的冷 Site、每一步都從日誌第一列走到水位那一列（x16 穩定時約 6,000 列）。列是連續有序的，改成對半查找。
+  - 量測：第 21 日的存檔（`head_day21_userdata`）接著跑三日，事件數 775、78、70，每日 44.9、42.1、40.4 秒，`shared_record` 5.38、4.24、3.84 秒。牆上時間的差別在機器雜訊以內，主要的意義是清單不再無上限成長。探針只在每日結束時發布一次，所以清理一日一次；正式遊戲每次自動存檔都會清。
+  - 新測試 `region_evaluation_prune_test`（18 項檢查），已加進 FULL 清單（972 項）。
+- 劫掠打一場不算完（93b814b5，行為改變，08:00 已告知 Nekki 可否決，到提交時沒有回覆）：
+  - c864df6f（11/25）起，被劫掠的 Site 上任何一場戰鬥收鐘，就把鐘裡每一方的劫掠都標成結束。戰鬥鐘在最後一擊後安靜 10 分鐘就收，不管分出勝負沒有。村長局 20 日裡玩家村被劫 5 次，每次都一樣：9 個土匪半夜到，外面 5 個守方被打昏 2 個，鐘收，劫掠 `done`、沒有結果，土匪空手回家。沒人在外面的村反而立刻被搬（12/02 的決定 A），等於「輸掉第一輪的守衛比牆還有用」。
+  - 新增 `SiteBanditAttacked.battle_closed(controller, battle, standing, owner)`：收鐘時只有分出勝負（土匪或 Site 的主人已經沒有站著的人，或 Site 沒有主人）才結束那一方的劫掠。雙方都還有人站著就留著，劫掠場下一次巡看（每遊戲分鐘）再下令、判勝負（守方半數倒下、外面沒人、土匪過半倒下）或兩日期滿回家。`SiteController._battle_effects` 改呼叫它。
+  - `site_bandit_raid_shelter_test`「打過就記」一段改用 `battle_closed`：雙方都站著時劫掠還開著、下一次巡看不判定；土匪沒人站著才結束。舊規則（`--patch` 換回 `.godot-temp/probe/old/site_bandit_attacked_every_close_ends.gd.txt`）在「a battle that closes with both sides on their feet leaves the raid open」變紅。證據在 `output/project_command_center/evidence/RAIDGOESON/`。
+- 長跑探針的選項另外提交（1ed5cc39）：`--continue-from`、`--keep`、`--profile-daily`、`--profile-keys=`、`--registry`（每日一行帳本大小）、`--drop-completed-evaluations`（實驗用）。
+- 測試：FIXQUICK1 8 項（7 過、舊規則對照 1 紅如預期）；FIXFAM1 141 項全過（圍城、增援、NPC 船、閒置釋放、土匪、劫掠、討伐、區域時鐘、日誌、評估、值勤、冷綁定、重播、戰鬥各家，加上新測試和第 21 日存檔的兩個量測）；SIEGELIFT2 第 19 日變慢的存檔接著跑兩日 55.3、38.7 秒（事件數 151、75；第一日 `shared_record` 15.4 秒是鄰村釋放前那六小時），`site_bandit_raid_cold_test` 換回舊的戰鬥規則如預期變紅；FULL_1209C_H（972 項，四筆都已提交）09:25 起跑，預計 12:40 左右跑完，結果補在下一段。
+- 還沒動、記著：
+  - 日誌裡有戰鬥時間的列永遠不合併（第 15 日一場場外戰鬥留下 1,336 列，約 0.3 MB，永久留在存檔裡；沒開過的 Site 水位在 sequence 0，所以前綴也剪不掉）。這碰到 12/03 的決定（日誌格式先不動），要動得先問 Nekki。
+  - `refresh_original_region_siege_battle` 在每個區域點都普查現場 Site，就算場上沒有別的勢力；已結束的圍城留在 `registry.battles`；`_region_formal_duty_due` 每次重播綁定都從 owner 留下的最早一筆評估逐小時走（清理以後最多兩日多）。
+  - 來訪土匪在原生端留下的墓碑列（每次劫掠 +9）。
+  - 新世界的取樣裡 `site_audio_view:_playing_count` 佔 11%（每幀數兩次播放器清單），第 21 日的世界裡沒出現，還沒查。
+
+## 2026-12-09 07:25（台北）附近第一次劫掠後快轉慢 4–5 倍：圍城紀錄永不結束（解圍的條件後來改成第二版，見上一段 09:25）
 - 現象：村長局（`--role=head`）第 1–15 日每個遊戲日 55 秒（約 5,500 幀、每幀 10 毫秒），第 16 日附近第一次劫掠起 190–320 秒（約 1,500 幀、每幀 150 毫秒），有沒有打仗都一樣。三次 19–20 日長跑都如此；隊長、領袖、酋長三局附近沒有劫掠，一直是 75 秒上下。
 - 原因：`RegionBattle.prepare_original_siege` 只有「聚落易主」會把圍城設成 finished。土匪到一個沒人看的村（冷綁定的聚落 Site）就開一筆 `siege:<site>:<center>:<seq>`，搶完回山寨後攻方 0 人，這筆紀錄永遠停在 phase "siege"：
   - `idle_release_block` 回 REGION_BATTLE，那個 Site 永遠不釋放；讀檔後也因為這筆未結束的戰鬥被綁回來（探針 `--memory` 的 Labs 行現在會印 `kept by <理由>`）。
