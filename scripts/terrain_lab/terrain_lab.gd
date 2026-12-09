@@ -2181,7 +2181,12 @@ func _fire_replay_build_boundaries(segments: Array[Dictionary], start_action: fl
 			begin = end
 			continue
 		var found: Array = []
-		for width: float in [EXCHANGE_ACTION_STEP, ACTION_STEP, (end - begin) / steps]:
+		# A joined quiet row (_join_quiet_segments) has no live width to find: its rows were cut in different places (28 and
+		# 32 game s at x16 where a 32-second step meets a minute 32 s into it), and an even run of them can sum to a uniform
+		# width exactly. Taken for live steps, those steps crossed a minute the live steps never crossed and the formal
+		# step refused the row for good (REGION_OWNER_UNCLIPPED_ENDPOINT: a band's lair stood the world still, 2026-12-09).
+		var widths: Array = [] if averaged and bool(segment.get("joined", false)) else [EXCHANGE_ACTION_STEP, ACTION_STEP, (end - begin) / steps]
+		for width: float in widths:
 			var values: Array = [begin]
 			var at := begin
 			for _step: int in steps:
@@ -2202,7 +2207,8 @@ func _fire_replay_build_boundaries(segments: Array[Dictionary], start_action: fl
 		begin = end
 	return SiteRuntime.ok("", {"boundaries": result, "averaged": joined})
 
-## Neighbouring quiet segments (no tactical time, the same speed) that end before `before_game`, joined.
+## Neighbouring quiet segments (no tactical time, the same speed) that end before `before_game`, joined. A segment that
+## took in another is marked `joined`: it stands on its average width (_fire_replay_build_boundaries).
 static func _join_quiet_segments(segments: Array[Dictionary], before_game: float) -> Array[Dictionary]:
 	var joined: Array[Dictionary] = []
 	for segment: Dictionary in segments:
@@ -2213,6 +2219,7 @@ static func _join_quiet_segments(segments: Array[Dictionary], before_game: float
 			last["action_end"] = float(segment.action_end)
 			last["game_end"] = float(segment.game_end)
 			last["steps"] = int(last.steps) + int(segment.steps)
+			last["joined"] = true
 		else: joined.append(segment.duplicate())
 	return joined
 
