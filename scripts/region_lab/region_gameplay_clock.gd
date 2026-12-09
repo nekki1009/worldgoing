@@ -111,6 +111,31 @@ static func queue_event(registry: Dictionary, identity: String, kind: String, at
 	registry.next_sequence = int(registry.next_sequence) + 1
 	return {"ok": true, "event": event, "duplicate": false}
 
+## 帳本整理 (2026-12-09): a completed evaluation is read again by one reader only, the formal replay, which starts its
+## hourly duty reviews at an owner's earliest evaluation in the books (TerrainLab._region_formal_duty_setup). Every hour up
+## to the owner's duty stamp (evaluation["duties:<owner>"].last_game_time) is refused by the review's own stamp gate,
+## so for each owner the newest evaluation at or before that stamp is kept as that start, and the completed ones before
+## it whose time is before `before` go. An owner without a stamp at or after one of his evaluations keeps all of them.
+## Pending events and every other kind stay. Returns how many rows went. Before, the list grew by a row an hour for every
+## bound Site for good (a registry over 65,536 events is refused), and each step read all of it several times.
+static func prune_completed_evaluations(registry: Dictionary, before: float) -> int:
+	var starts := {} # owner -> [his duty stamp, the newest evaluation time at or before it (-1 when none)]
+	for event: Dictionary in registry.events:
+		if event.kind != "evaluation": continue
+		var owner: String = event.owner
+		if not starts.has(owner):
+			var duty: Variant = registry.evaluation.get("duties:" + owner)
+			starts[owner] = [float(duty.get("last_game_time", -1.0)) if duty is Dictionary else -1.0, -1.0]
+		var pair: Array = starts[owner]
+		if float(event.at) <= float(pair[0]) and float(event.at) > float(pair[1]): pair[1] = float(event.at)
+	var kept: Array = []
+	for event: Dictionary in registry.events:
+		if event.kind == "evaluation" and event.status == "complete" and float(event.at) < before and float(event.at) < float(starts[event.owner][1]): continue
+		kept.append(event)
+	var removed: int = registry.events.size() - kept.size()
+	if removed > 0: registry.events = kept
+	return removed
+
 ## The one rule for "this event's time has been reached at world". The dispatcher
 ## (pending_at), the consumer (complete_event), the registry check and the
 ## checkpoint context validator (site_region_checkpoint.gd) all use it, so an

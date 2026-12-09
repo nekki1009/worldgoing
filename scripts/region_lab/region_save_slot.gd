@@ -970,6 +970,8 @@ func _publish(sites: Dictionary, clock: Dictionary, transfer_token: String = "",
 	if next_clock.has("region_gameplay"):
 		var gameplay_check := GameplayClock.validate_registry(next_clock.region_gameplay, float(next_clock.logical_game_seconds))
 		if not gameplay_check.ok: return gameplay_check
+		# 帳本整理: with the journal's own exact span, the evaluations a formal replay can no longer start from go.
+		GameplayClock.prune_completed_evaluations(next_clock.region_gameplay, float(next_clock.logical_game_seconds) - FIRE_JOURNAL_EXACT_SECONDS)
 	if not next_clock.has("fire_clock"): next_clock.fire_clock = control.fire_clock.duplicate(true)
 	if not next_clock.fire_clock.has("base_sequence") and not next_clock.fire_clock.has("base_action_seconds"):
 		next_clock.fire_clock.base_sequence = 0
@@ -3245,8 +3247,20 @@ static func validate_fire_settlement(state: Dictionary, clock: Dictionary) -> Di
 	if int(value.sequence) == base_sequence:
 		if absf(float(value.action_seconds) - previous_action) > 0.00000001 or absf(float(value.game_seconds) - previous_game) > 0.00000001: return _fail("CORRUPT_FIRE_SETTLEMENT", "原 epoch 基點")
 		return {"ok": true}
-	for row: Dictionary in clock.journal:
-		if int(value.sequence) > int(row.last_sequence): continue
+	# The rows stand in sequence order, each beginning one after the last (validate_fire_clock above), so the first row
+	# whose last_sequence reaches the watermark is found by halving. A live Site's watermark stands in the newest row:
+	# walking from the start read the whole journal (about 6,000 rows after two days at x16) once for every bound cold
+	# Site at every step (2026-12-09).
+	var rows: Array = clock.journal
+	var wanted := int(value.sequence)
+	var low := 0
+	var high := rows.size()
+	while low < high:
+		var middle := (low + high) >> 1
+		if wanted > int(rows[middle].last_sequence): low = middle + 1
+		else: high = middle
+	if low < rows.size():
+		var row: Dictionary = rows[low]
 		# Aggregation is permitted only for uniform full tactical/peace segments;
 		# every original fixed slice boundary remains recoverable from steps.
 		var offset := int(value.sequence) - int(row.first_sequence) + 1
