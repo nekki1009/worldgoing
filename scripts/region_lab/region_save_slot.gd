@@ -220,6 +220,8 @@ func open_map(map_data: RegionData, world_instance_id: String, slot_id: String, 
 	source = map_data
 	pin = expected
 	folder = location
+	_verified_site_files.clear() # verified against the previous source and pin
+	_verified_site_file_order.clear()
 	_initialization = pending_record
 	PerfTraceSlot.mark("open_pinned")
 	var recovered := _recover_control()
@@ -539,7 +541,28 @@ func _coordinate(data: TerrainData) -> Dictionary:
 	if not policy_guard.ok: return policy_guard
 	return {"ok": true, "site": site}
 
+## Verified Site files (Nekki 2026-12-09 「照建議」, plan B of reports/raid-day-cost-plan-20261209.md): a Site file this slot
+## read and verified in full is remembered by its path, its exact bytes (SHA-256, taken before and after the read) and the
+## Site it was read for. A later read of the same bytes gets a deep copy of that verified result: no decompress, parse or
+## re-check (a raid day read the same few files again and again, 50–120 ms each). Changed bytes have another digest and
+## are read and verified in full. The kept result is never handed out; every copy still takes the world pin check and the
+## person allocator below. The native crowd candidate of a load is not kept: no caller of the slot reads it (an owner's
+## restore validates its body again and builds its own).
+const VERIFIED_SITE_FILE_LIMIT := 16
+var _verified_site_files: Dictionary = {} # absolute path -> {digest, site, loaded (kept copy)}
+var _verified_site_file_order: Array[String] = [] # least recently used first
+var verified_site_file_hits := 0 # for tests
+
 func _load_checked(path: String, site: Vector2i) -> Dictionary:
+	var digest := FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
+	var kept: Dictionary = _verified_site_files.get(path, {})
+	if not digest.is_empty() and str(kept.get("digest", "")) == digest and kept.get("site") == site:
+		_verified_site_file_order.erase(path)
+		_verified_site_file_order.append(path)
+		verified_site_file_hits += 1
+		var copied := _verified_site_copy(kept.loaded)
+		var admitted := _admit_world_pin(copied.data)
+		return copied if admitted.ok else admitted
 	var loaded := Store.load_site(path, func(base: Dictionary) -> Dictionary:
 		PerfTraceSlot.mark("load_parsed") # 示範劇本 birth speed (--perf-trace only): parse / base rebuild / state checks
 		if not _matches_base(base, site): return fail("SAVE_VERSION", "提交候選使用另一固定地圖")
@@ -551,8 +574,35 @@ func _load_checked(path: String, site: Vector2i) -> Dictionary:
 		return rebuilt, 1, true)
 	PerfTraceSlot.mark("load_done")
 	if not loaded.ok: return loaded
+	if not digest.is_empty() and FileAccess.get_sha256(path) == digest:
+		_verified_site_files[path] = {"digest": digest, "site": site, "loaded": _verified_site_copy(loaded)}
+		_verified_site_file_order.erase(path)
+		_verified_site_file_order.append(path)
+		while _verified_site_file_order.size() > VERIFIED_SITE_FILE_LIMIT: _verified_site_files.erase(_verified_site_file_order.pop_front())
 	var policy_guard := _admit_world_pin(loaded.data)
 	return loaded if policy_guard.ok else policy_guard
+
+## A deep copy of a verified load result: every TerrainData script variable (containers and packed arrays duplicated),
+## its metas, and every other field of the result except the native crowd candidate.
+static func _verified_site_copy(loaded: Dictionary) -> Dictionary:
+	var copy := {}
+	for key: Variant in loaded:
+		if key == "data" or key == "crowd_native": continue
+		var value: Variant = loaded[key]
+		copy[key] = value.duplicate(true) if value is Dictionary or value is Array else value
+	var original: TerrainData = loaded.data
+	var data := TerrainData.new()
+	for property: Dictionary in original.get_property_list():
+		if (int(property.usage) & PROPERTY_USAGE_SCRIPT_VARIABLE) == 0: continue
+		var value: Variant = original.get(property.name)
+		if value is Dictionary or value is Array: value = value.duplicate(true)
+		elif typeof(value) in RegionRoute._PACKED_TYPES: value = value.duplicate()
+		data.set(property.name, value)
+	for meta: StringName in original.get_meta_list():
+		var value: Variant = original.get_meta(meta)
+		data.set_meta(meta, value.duplicate(true) if value is Dictionary or value is Array else value)
+	copy["data"] = data
+	return copy
 
 func _save_checked(data: TerrainData, site: Vector2i, path: String, reuse_entry: Dictionary = {}) -> Dictionary:
 	return _save_checked_owner_capture(data, site, path, reuse_entry, false)
