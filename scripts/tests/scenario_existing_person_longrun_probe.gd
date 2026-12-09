@@ -23,6 +23,12 @@ extends SceneTree
 ## is entered as a player who loads the game does, then run for `--days` more. `--keep=<folder>`: after the last save
 ## the run's region_lab is copied to <folder>/region_lab (it must not exist yet). Together they run a long game in
 ## pieces that each fit the verifier's hour: `--days=20 --keep=A`, then `--continue-from=A --days=20 --keep=B`, ...
+## `--as-played=<real seconds>`: before the fast run, that long at x1 with the engine's own frames alone (no extra
+## _process call), as a player who watches: every five seconds the game seconds that passed for a real second (60 at
+## x1) and the Lab's action backlog (TerrainLab._action_time_remainder).
+## `--flat-out`: the fast run feeds a tenth of an action second every frame whatever real time passed, so the world
+## runs as fast as the machine steps it (a day's real seconds then measure the steps' cost). Without it the run is
+## fed real time: a quiet day takes about 55 s however cheap its steps are (86,400 game s at x16, fed twice a frame).
 ## `--fights-at-x1`: while the live Site's fighting clock is open the run drops to x1, as a player who does not
 ## fast-forward a fight (a fight runs on action seconds: at x16 the 10-second disengage lasts 160 game minutes, and
 ## knockout and bleeding timers hardly move meanwhile).
@@ -334,12 +340,47 @@ func _run() -> void:
 	var health := "--health" in OS.get_cmdline_user_args()
 	var fights_at_x1 := "--fights-at-x1" in OS.get_cmdline_user_args()
 	var memory := "--memory" in OS.get_cmdline_user_args()
+	var flat_out := "--flat-out" in OS.get_cmdline_user_args()
 	print("LONGRUN %s %s at %s, day %d" % [role, str(person.name), str(person.site), first_day])
+	var as_played := float(_arg("as-played", "0"))
+	if as_played > 0.0:
+		lab.simulation_speed = 1.0
+		var begin_ms := Time.get_ticks_msec()
+		var begin_game := float(slot.control.logical_game_seconds)
+		var begin_backlog := float(lab._action_time_remainder)
+		var watched := 0
+		var slice_ms := begin_ms
+		var slice_game := begin_game
+		var slice_frames := 0
+		while float(Time.get_ticks_msec() - begin_ms) < as_played * 1000.0:
+			await process_frame
+			if _finished: return
+			watched += 1
+			var now_ms := Time.get_ticks_msec()
+			if now_ms - slice_ms < 5000: continue
+			var game := float(slot.control.logical_game_seconds)
+			print("LONGRUN as played: %.1f game seconds a real second over %.1f s and %d frames (x1 is 60.0), backlog %.3f action s" % [
+				(game - slice_game) * 1000.0 / float(now_ms - slice_ms), float(now_ms - slice_ms) / 1000.0, watched - slice_frames, float(lab._action_time_remainder)])
+			slice_ms = now_ms
+			slice_game = game
+			slice_frames = watched
+		var played_ms := Time.get_ticks_msec() - begin_ms
+		print("LONGRUN as played total: %d frames in %.1f s, %.1f game seconds a real second (x1 is 60.0), backlog %.3f -> %.3f action s" % [
+			watched, float(played_ms) / 1000.0, (float(slot.control.logical_game_seconds) - begin_game) * 1000.0 / float(maxi(1, played_ms)), begin_backlog, float(lab._action_time_remainder)])
+		lab.simulation_speed = 16.0
+		first_day = int(float(slot.control.logical_game_seconds) / Bandit.DAY)
+		last_day = first_day
+		last_clock = float(slot.control.logical_game_seconds)
+		started_ms = Time.get_ticks_msec()
+		day_ms = started_ms
 	for frame: int in range(4000000):
 		await process_frame
 		if _finished: return
 		if fights_at_x1 and lab.terrain != null: lab.simulation_speed = 1.0 if float(lab.terrain.site.get("combat_left", 0.0)) > 0.0 else 16.0
-		lab._process(1.0 / 30.0)
+		if flat_out:
+			lab._reset_action_elapsed_input() # the next call takes its delta as given, not the real time since the last
+			lab._process(0.1)
+		else: lab._process(1.0 / 30.0)
 		frames += 1
 		controller.person_actions.settle_after_contacts()
 		if roster_trace: _trace_rosters(lab, frames)

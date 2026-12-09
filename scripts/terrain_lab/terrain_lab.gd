@@ -17,6 +17,14 @@ const MAX_ZOOM := 10.0
 const ZOOM_STEP := 1.20
 const ACTION_STEP := 1.0 / 120.0
 const ACTION_FRAME_BUDGET_USEC := 20000 # Leave rendering time while bounded catch-up repays slow frames.
+## 欠帳上限 (2026-12-09): the action time a live frame may still owe when its budget is spent; the rest is forgiven.
+## The backlog had no limit. A Site whose steps cost more real time than their own width (fast-forward in a town,
+## a large battle, a slow machine) owed more every frame, the debt was saved with the game (_action_time_remainder
+## is a Region Lab field) and was repaid later at the frame budget whatever speed the player had chosen: a 21-day
+## save carried 819 action seconds and, loaded and watched at x1, ran at 2.3 times that speed and 35 frames a
+## second for over ten minutes. Half a second still repays a hitch (a save, a bind) without anyone seeing it.
+## Only the budget's exit forgives: a caller that gives no budget (tests, replays) is owed every second it fed.
+const ACTION_BACKLOG_LIMIT := 0.5
 ## A cold Site's catch-up that is already PENDING continues while the world waits on it (input is refused, the Lab is
 ## frozen). A continuation from a world-open retry first reopens the whole world (about 3 s on a coast world), so a 20 ms
 ## slice turned a 714-step catch-up into about 140 reopens (7 minutes). The first call keeps the frame budget, so a
@@ -1807,6 +1815,8 @@ func _advance_action_time(delta: float, budget_usec: int = 0) -> void:
 			if (is_inside_tree() and get_tree().paused) or bool(terrain.site.get("paused", false)):
 				return
 			if deadline > 0 and Time.get_ticks_usec() >= deadline:
+				# The open tail of a cut step is part of the backlog (_region_action_clock_valid) and far under the limit.
+				_action_time_remainder = minf(_action_time_remainder, maxf(ACTION_BACKLOG_LIMIT, _action_step_remaining))
 				return
 		return
 	# Retain the existing nonfixed 120 Hz mode's render-boundary fraction.
