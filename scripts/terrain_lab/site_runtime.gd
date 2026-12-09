@@ -4033,6 +4033,11 @@ static func feature_production_info(data: TerrainData, key: String) -> Dictionar
 
 ## Private toggle: only the equivalence test (scenario_route_blocker_parity_test) turns the reach memo off.
 static var reach_flood_test_enabled := true
+## Private toggle: only the equivalence tests turn the pocket check off (scenario_route_blocker_parity_test,
+## site_depot_yield_crowd_test).
+static var reach_pocket_test_enabled := true
+## The most cells _work_cell_pocket looks at before it leaves the question to the search.
+const REACH_POCKET_CELLS := 24
 
 static func choose_task(data: TerrainData, from: Vector2i, occupied: Callable = Callable(), worker_override: Variant = null, cargo_override: Variant = null, excluded_targets: Dictionary = {}, worker_faction: int = -1) -> Dictionary:
 	# One choice asks about many work places from the same cell, with nothing moving in between. The first place that
@@ -4163,9 +4168,34 @@ static func _reachable_work(data: TerrainData, from: Vector2i, candidates: Array
 		if flood is Dictionary and flood.has("reached") and flood.get("start") == from:
 			if data.flood_reached(flood, candidate): return candidate
 			continue
+		if reach_pocket_test_enabled and _work_cell_pocket(data, from, candidate, occupied): continue
 		if not data.path_between(from, candidate, occupied, Callable(), flood).is_empty():
 			return candidate
 	return Vector2i(-1, -1)
+
+## Whether `goal` lies in a small pocket no route from `from` enters: the cells a route's last steps could cross,
+## searched backwards from the goal under path_between's own rules (a step into a cell needs can_step, and every cell
+## entered but the start is free of `occupied`), close without meeting `from` within REACH_POCKET_CELLS. Then
+## path_between finds nothing, and says so only after visiting every cell `from` can reach. A larger region, or one
+## that meets `from`, is left to the search (false).
+## 2026-12-09, the soak's 37-person town: four idle workers stood on the four cells beside the depot; five carriers
+## asked for the depot once a game minute and each search visited the 9,502 cells of the Site (15 s of a game hour).
+static func _work_cell_pocket(data: TerrainData, from: Vector2i, goal: Vector2i, occupied: Callable) -> bool:
+	var seen := {goal: true}
+	var pending: Array[Vector2i] = [goal]
+	var head := 0
+	while head < pending.size():
+		var current := pending[head]
+		head += 1
+		for direction: Vector2i in TerrainData.DIRECTIONS:
+			var near := current + direction
+			if seen.has(near) or not data.can_step(near, current): continue
+			if near == from: return false
+			if occupied.is_valid() and bool(occupied.call(near)): continue
+			if pending.size() >= REACH_POCKET_CELLS: return false
+			seen[near] = true
+			pending.append(near)
+	return true
 
 static func assign_task(data: TerrainData, task: Dictionary, worker_override: Variant = null) -> void:
 	var worker: Dictionary = data.site.worker if worker_override == null else worker_override

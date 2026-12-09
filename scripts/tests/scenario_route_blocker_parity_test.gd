@@ -120,6 +120,17 @@ func _compare_workers(lab: TerrainLab, when: String) -> void:
 			if JSON.stringify(plain) != JSON.stringify(memoed):
 				_fail("%s worker %d chooses %s, with the reach memo %s" % [when, identity, JSON.stringify(plain), JSON.stringify(memoed)])
 				return
+			# The pocket check (SiteRuntime._work_cell_pocket, 2026-12-09) changes no choice either, with the memo or without.
+			for memo: bool in [false, true]:
+				SiteRuntime.reach_flood_test_enabled = memo
+				SiteRuntime.reach_pocket_test_enabled = false
+				var searched_all: Dictionary = SiteRuntime.choose_task(terrain, worker.cell, occupied, task.duplicate(true), worker.row.cargo, excluded, int(team.faction_id))
+				SiteRuntime.reach_pocket_test_enabled = true
+				SiteRuntime.reach_flood_test_enabled = true
+				_choices += 1
+				if JSON.stringify(searched_all) != JSON.stringify(memoed):
+					_fail("%s worker %d chooses %s without the pocket check (memo %s), with it %s" % [when, identity, JSON.stringify(searched_all), str(memo), JSON.stringify(memoed)])
+					return
 
 func _run() -> void:
 	var role := _arg("role", "captain")

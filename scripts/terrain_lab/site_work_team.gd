@@ -451,6 +451,7 @@ func _advance_selected(seconds: float, prepare_only: bool = false) -> Dictionary
 			SiteRuntime.assign_task(lab.terrain, selected, task)
 			if not bool(selected.ok):
 				_retry_left[identity] = _retry_wait(identity)
+				_leave_depot_cell(person, searched)
 				continue
 		var claim := SiteRuntime.work_claim_key(task)
 		if claims.has(claim) and int(claims[claim]) != identity:
@@ -1255,6 +1256,23 @@ func _moving(person: Dictionary) -> bool:
 
 func _fatigue(person: Dictionary) -> float:
 	return float(person.owner.combat_hot_get(int(person.unit), &"fatigue", 100.0)) if _native_person(person) else PersonFatigue.read(person.row)
+
+## 讓出交庫位 (2026-12-09): a worker who found no work, carries nothing and stands on one of the four cells beside
+## the depot steps one cell away: straight out first, else to either side (cells diagonal to the depot). Those four
+## cells and the depot's own are the only ones a carrier deposits from (SiteRuntime.choose_task). In the soak's town
+## four workers who had just deposited and found nothing more to do stood there for hours, and nobody else could
+## deliver until one of them found work. He moves once: two cells from the depot he is in nobody's way.
+func _leave_depot_cell(person: Dictionary, occupied: Callable) -> void:
+	var depot_index := int(lab.terrain.site.get("depot_cell", -1))
+	if depot_index < 0 or depot_index >= lab.terrain.size.x * lab.terrain.size.y or SiteRuntime.inventory_size(person.row.cargo) > 0 or _moving(person): return
+	var depot: Vector2i = lab.terrain.cell_from_index(depot_index)
+	var cell: Vector2i = person.cell
+	var away := cell - depot
+	if absi(away.x) + absi(away.y) != 1: return
+	for direction: Vector2i in [away, Vector2i(away.y, away.x), Vector2i(-away.y, -away.x)]:
+		var next := cell + direction
+		if not lab.terrain.can_step(cell, next) or bool(occupied.call(next)): continue
+		if _work_step(person, next): return
 
 func _work_step(person: Dictionary, destination: Vector2i) -> bool:
 	return bool(person.owner.siege_approach_step(int(person.unit), destination)) if _native_person(person) else bool(person.owner._reserve_combat_step(int(person.unit), destination))
