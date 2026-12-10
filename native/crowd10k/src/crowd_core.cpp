@@ -1999,6 +1999,14 @@ void World::soldier_stage(float dt, int ch) {
 			qx = sx; qy = sy;
 		}
 		// separation against standing bodies only (D72: downed / dead no longer hold a standing place)
+		// A Site person on a one-cell step (housing 3/4, siege or work 5/6, committed) is not pushed by friendly or
+		// neutral bodies: he walks the step out and they make way, as they already do once he holds the cell. Pushed, he
+		// could stand for good beside a body within two radii of the goal centre that would not or could not give way: a
+		// villager stopped 0.007 from his goal for twelve game days, read as stepping, and his team's shared fatigue never
+		// rested, so nobody worked the fields and the village starved (2026-12-10). Enemies still keep their distance from
+		// him, and siege crew keep the old rule (their stations are claimed and they yield by the siege rules): exempting
+		// a crew's station steps moved a siege's timing and changed who fell in a test's entry melee.
+		const bool yields_way = committed && !is_siege_crew(i);
 		float kx = 0, ky = 0;
 		if (!lying && !cav_i) {
 			int cx = (int)p_x, cy = (int)p_y;
@@ -2009,7 +2017,7 @@ void World::soldier_stage(float dt, int ch) {
 					int c = terrain.idx(xx, yy);
 					for (int k = hash_start_[c]; k < hash_start_[c + 1]; ++k) {
 						int j = hash_items_[k];
-						if (j == i || ko[j] > 0) continue;
+						if (j == i || ko[j] > 0 || (yields_way && !hostile(my_team, team[j]))) continue;
 						// CAV-1: a mounted body is wider (0.56 + 0.35) and weighs three times an infantry body (share 3 / 4 of the overlap)
 						const bool big = mounted[j] != 0;
 						const float Dj = big ? cfg.radius + cav::RADIUS : D;
