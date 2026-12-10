@@ -1,7 +1,20 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-11 01:35（台北）
+更新：2026-12-11 05:40（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-11 05:40（台北）六個世界跑到第 105 日都沒報錯、沒人死；隊長 9 的世界第 106 日山賊出寨時世界停住，原因是區域快照的 JSON 讀回把賊寨火攻水印多算 1 個最小單位，已修（b2ddc42b）
+- BREADTH5（01:30–02:18）、BREADTH6（02:18–03:02）：六個世界從第 45 日跑到第 75 日、再到第 105 日，全過、沒人死。保留在 `evidence/BREADTH1210B/<角色><編號>_piece3`、`_piece4`，紀錄在 `logs5`、`logs6`。
+- FOODB6（03:02–03:15）：四個村子在第 105 日各再跑 3 日記糧食。村長 1、6、10 公糧 311、694、412，都 12 人全活。隊長 9 的世界兩次都在第 1 日停住（平行和單跑一樣）。
+- 隊長 9 的停住：`REGION_OWNER_FIRE_SOURCE`，第 106 日 01:00 山賊團 103 從賊寨（1172:13250）出發去劫村時，賊寨的 `fire_settlement.action_seconds` 是 9600.57239583388（位元 40c2c04944444571），世界時鐘 9600.572395833879（…570），差 1 個最小單位。動作秒過 8192 後 1 個最小單位（1.8e-12）大過 `ACTION_TIME_EPSILON`。
+  - 先猜是「冷擁有者對齊回世界時鐘」那段容許太小（只有 1e-12），試改後（SNAPFIX1）還是停住，那段根本沒被叫到，所以不是它。
+  - 每幀掃描（探針可重複的 `--patch=`，scratchpad `make_fire_seq_diag.py`）：賊寨的 Lab 游標一直精確，只有水印和索引在出發那一幀變成多 1 個單位。再在每個寫水印的地方印（`make_lair_trace.py`、`make_lair_trace2.py`）：重播和步進寫的都是精確值，多出來的那份來自 `capture_region_checkpoint` 的快照狀態。
+  - 原因：`RegionCheckpoint.make` 把狀態用存檔的 JSON 寫一次再讀回（讓記憶中和重讀後一樣），擁有者綁定把這份讀回的狀態當成綁定原地點的 Site（`TerrainLab` 的 `target.site = capture.state`）。af3dcbc7 只修了「從檔案讀地點」，這條「快照狀態直接拿來用」的路沒修到。每個世界動作秒過 8192（約第 90 日）後都可能碰到。
+- 修正（b2ddc42b）：`RegionCheckpoint.keep_exact_fire_watermark`，快照狀態的火攻水印在差 1e-8 秒內、而且快照雜湊（12 位有效數字）看不出差別時，沿用擷取時的精確秒數。第一版沒有雜湊這個條件，`site_region_snapshot_json_write_test` 抓到：0.9999999999999999 讀回變 1.0，雜湊從小數變整數，沿用精確值會讓存檔驗證對不上；加上條件後這種值照讀回的值。
+- 驗證：新測試 `region_checkpoint_exact_watermark_test`（第 106 日的值經 `make`、雜湊、整數邊界、輔助函式不動的情形）；隊長 9 的第 105 日存檔接著跑 3 日，山賊照常出發、打完一場劫村、沒人死；快照、綁定、存檔、火攻、讀檔相關 82 項加隊長世界（CKPTFAM2，05:15–05:33）83／83 全過。
+- 下一輪 FULL 要加：`region_checkpoint_exact_watermark_test`（還有上一段的兩項）。
+- 接下來：BREADTH7（05:33 起）六個世界從第 105 日跑到第 135 日，保留在 `_piece5`，紀錄在 `logs7`。
+- 本機未推送：7efb4e58、b2ddc42b 和本段看板提交。推送要 Nekki 本人說。
 
 ## 2026-12-11 01:35（台北）第二輪換人換地點六個新世界跑到第 45 日都沒報錯、沒人死；四個村子到第 30 日糧食都夠；每日 80 秒是電腦慢速，不是讀檔變慢；00:00 依 Nekki「push」推送
 - BREADTH3（23:06–23:28，新模組 cdcbb28c）：領袖 7、隊長 9、寨主 8、村長 1、6、10 各開新世界跑 15 日，全過、沒人死。隊長 9 的地點就是之前村長 3 餓死的那個小村（1173:13249）。
