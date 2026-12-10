@@ -1,7 +1,36 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-10 04:05（台北）
+更新：2026-12-10 09:05（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-10 09:05（台北）沒人看的村子補算時，每個遊戲分鐘的分水做了大量無用功（63095516）
+- 量法：隊長局第 59 日從存檔 226 開始（`evidence/SOAK1209B5/captain_day59_from226`），計時版放在 `.godot-temp/probe/`：`hour_cost`（小時步各段）、`tick_cost`（site_controller.tick）、`rt_cost`（SiteRuntime.advance 的分鐘迴圈）、`water_cost`、`candidate_cost`（分水各段）。計時版用 `--patch` 掛上，新的靜態成員要用 `(load(...) as Script).call("fn")` 取，因為 class_name 的引用在解析時拿的是沒掛的版本。
+- 結果：補算 1,428 個小時步，`SiteRuntime.advance` 每小時步走 60 個遊戲分鐘，62 秒裡 57 秒是每分鐘一次的 `allocate_water`（85,184 次，每次 0.67 毫秒）。其中：
+  - `water_demand` 為了讀一個需水量，叫 `feature_recipe` 把整份建物定義深拷貝一遍，每戶房屋、每口井每分鐘一次，共 24 秒。
+  - `_operating_slots` 每次重新把田切成工作格，11 秒。
+  - 每個請求逐格搜一長串「這口井的水到得了的格子」（Array.has），約 7 秒。
+  - 旱季係數每口井算一次。
+- 修正（63095516）：需水量直接讀配方或種類的數字，不拷貝；`building_spec` 的需水量依種類和選項記下（building_spec 只讀參數和常數，失敗的不記）；每口井能到的格子另存成查表，`water_links` 換掉或陣列長度變了就重建；工作格用 `_preflight_work_slots` 的快取；旱季係數一次分配只算一次。
+- 驗證：影子版本（`.godot-temp/probe/water_demand/site_runtime_shadow.gd.txt`）每次分配都同時跑原本的算法，85,184 次用 `==` 和 `var_to_bytes` 比對，0 次不同；分水 61 → 27 秒。同時跑的對照（WATERAB2）：補算的小時步 84 → 48 秒，這一日 419 → 378 秒，登記簿（事件 130、日誌 10,766 筆）和之前沒改的那次一樣。
+  - 注意：同一程式碼跑兩次，這一日的事件和日誌筆數也可能不同（WATERAB2 的照舊組是 132 和 11,079 筆）：補算每幀有時間預算，每幀做多少步跟機器快慢有關。比結果要用影子對照，不能只比整日。
+- WATERFAM1（分水、灌溉、田、建築、季節、氣候、工作、first-earned 相關 65 項）全過，09:01。
+- 還沒做：准入檢查 `_region_cold_quiet_admission` 每個小時步做兩次（迴圈一次、`_region_advance_original_quiet_minute` 開頭一次），各約 11 秒。中間有 `_coarse_hunger_stop`、日誌和協調器檢查，第二次能不能省要先證明它不會變；這屬於「步後全驗」的結構，要先寫計畫給 Nekki，暫不動。
+- 本機未推送：上一段清單加 63095516 和本段看板提交。推送要 Nekki 本人說。
+
+## 2026-12-10 08:10（台北）長跑第六段跑完；過期的情報從來不清掉，每小時的情報評估越跑越慢（9f5ec134）
+- 長跑第六段 SOAK1209B_6（06:41–07:08），紀錄在 `evidence/SOAK1209B/*_piece6.godot.log`，保留的世界在 `leader_piece5`、`captain_piece5`（第 75 日）、`chief_piece6`：
+  - 酋長局第 76–90 日每日約 18 秒、隊長局第 61–75 日每日約 80 秒，都沒有報錯、沒有人死。
+  - 領袖局第 60–74 日沒有新死傷，每日 82–106 秒，比上一段慢（見下）。
+  - 村長局第 78 日 01:42 土匪 103 夜襲（9 對 11），村長在外面被殺，結束。長跑裡玩家不操作，不算程式毛病。
+- 越跑越慢的原因：`shared_record` 這一段（每步收尾）在領袖局從每日 11 秒漲到 22 秒、隊長局 8 → 15 秒，和登記簿的情報筆數一起增長（每日約 70 筆）。
+  - 計時版（`.godot-temp/probe/record_cost/`，`--profile-keys` 加 rec_*、sr_*、rc_*、pj_*）：第 75 日 27 秒裡 26 秒在 `sr_region_point`，也就是每小時的 `evaluation` 事件。
+  - `record_region_officer_feature_observations` 每個軍官、每個地物各叫一次 `RegionAI.view()`，而 view() 每次把所有情報的鍵排序一遍。存檔裡有 2,593 筆 `officer-feature` 情報，全部已過期：這種情報只活一小時（OFFICER_FEATURE_INTEL_GAME_SECONDS），過期後軍官再看見就記一筆新的，舊的只在滿 65,536 筆時才清。
+  - 修正（9f5ec134）：`RegionAI.observe()` 每次新增時清掉比新情報的時間早就過期的。view() 本來就跳過過期的；用編號查情報的三處（帶回的報告、帶去的命令、國家命令）拿的都是同一個世界時間 view() 選出的情報，那時一定還沒過期，所以讀情報的地方看不出差別。
+  - 同一起點前後對照（RECCOST2，同時跑）：領袖局一日 98 → 78 秒、93 → 76 秒；情報 2,713 → 8 筆。
+  - `region_gameplay_ai_test` 加 4 項（只清過期的、剛好在新增時到期的留下、view 不變、清過之後重複新增仍是 ALREADY_APPLIED）；OBSPRUNE1（情報、軍官、國家指令、土匪、商隊、市集、稅相關 102 項）全過，08:04。
+  - 工具：`scratchpad/observation_census.py <commit.json>` 從存檔數各種情報和過期的筆數。
+- 補算剩下的時間（計時版 `.godot-temp/probe/hour_cost/`，隊長局第 59 日從存檔 226）：補算 120 秒，1,428 個小時步共 82 秒；其中地點一小時的結算 `site_controller.tick` 66 秒（每步 46 毫秒），准入檢查 `_region_cold_quiet_admission` 每步做兩次共 23 秒，日誌 1.3 秒，最後的逐步 4.3 秒。tick 裡面各段和修正見 09:05 一節。
+- 本機未推送：上一段清單加 9f5ec134 和本段看板提交。推送要 Nekki 本人說。
 
 ## 2026-12-10 06:40（台北）長跑第五段四局全過；遊戲自己的存檔漏寫在路上的 NPC 隊伍（7e6de417）；沒人看的村子補算時，別處打仗的紀錄也按小時併（706fbfd8，行為改變，已告知 Nekki 可否決）
 - 長跑第五段 SOAK1209B_5（05:03–05:50）四局全過，紀錄在 `evidence/SOAK1209B/*_piece4b|piece4|piece5.godot.log`：
