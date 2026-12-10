@@ -5196,6 +5196,10 @@ const FIRE_HZ := 5
 const FIRE_MAX_STEP := 2147483647
 const FIRE_Q := 1024
 const FIRE_EPS := 0.000000001
+## A weather wind is a Vector2, single precision: a storm's full-strength wind (SiteClimate.wind, length 1) reads back as
+## doubles whose squares sum to as much as 1 + 5e-8 (found 2026-12-11: two worlds stopped saving at the first June storm,
+## wind 0.43837118148803711, -0.89879405498504639, 1.000000046 squared). Its length is checked to this tolerance.
+const FIRE_WIND_EPS := 0.000001
 
 static func _fire_time_valid(action_time: float) -> bool:
 	return is_finite(action_time) and action_time >= 0.0 and action_time * FIRE_HZ <= float(FIRE_MAX_STEP)
@@ -6540,7 +6544,7 @@ static func _fire_commit_inventory_preview(data: TerrainData, state: Dictionary,
 
 static func fire_set_weather(data: TerrainData, action_time: float, wind: Vector2, rain: float, drying: float = 0.02) -> Dictionary:
 	if data == null or not _fire_time_valid(action_time) or not is_finite(wind.x) or not is_finite(wind.y) \
-		or wind.length_squared() > 1.0 + FIRE_EPS or not is_finite(rain) or rain < 0.0 or rain > 1.0 \
+		or float(wind.x) * float(wind.x) + float(wind.y) * float(wind.y) > 1.0 + FIRE_WIND_EPS or not is_finite(rain) or rain < 0.0 or rain > 1.0 \
 		or not is_finite(drying) or drying < 0.0 or drying > 1.0: return fail("INVALID_WEATHER")
 	if bool(data.site.get("paused", false)): return fail("PAUSED_SITE")
 	if data.site.has("fire") and not _fire_state_valid(data): return fail("FIRE_VERSION")
@@ -6988,7 +6992,7 @@ static func _validate_fire_weather_snapshot(raw: Variant, action_cursor: float) 
 		if not _fire_snapshot_keys(row, ["action_time", "wind_x", "wind_y", "rain", "drying"]) \
 			or not _building_number(row.action_time, 0.0, action_cursor) or float(row.action_time) < last \
 			or not _building_number(row.wind_x, -1.0, 1.0) or not _building_number(row.wind_y, -1.0, 1.0) \
-			or float(row.wind_x) * float(row.wind_x) + float(row.wind_y) * float(row.wind_y) > 1.0 + FIRE_EPS \
+			or float(row.wind_x) * float(row.wind_x) + float(row.wind_y) * float(row.wind_y) > 1.0 + FIRE_WIND_EPS \
 			or not _building_number(row.rain, 0.0, 1.0) or not _building_number(row.drying, 0.0, 1.0): return fail("INVALID_FIRE_WEATHER")
 		last = float(row.action_time)
 	if float(raw.history[0].action_time) != 0.0: return fail("INVALID_FIRE_WEATHER_GENESIS")
