@@ -21,6 +21,8 @@ extends SceneTree
 ## `--memory`: every game day one line of counters, the Labs alive and the node kinds whose count changed (_memory_line).
 ## `--memory-deep`: every game day the estimated bytes held by script variables, metas and static variables reachable
 ## from the root, and the paths that grew most since the first day (tools/memory_weight_census.gd).
+## `--fire-watch`: every frame between points, the Site's fire watermark and the Lab's cursor against the world fire clock
+## at the same sequence, printed to the bit where they differ (with a diag copy's writer stamps, if one is patched in).
 ## `--continue-from=<a saved user folder>`: no birth; that folder's region_lab is copied into user:// and its last world
 ## is entered as a player who loads the game does, then run for `--days` more. `--keep=<folder>`: after the last save
 ## the run's region_lab is copied to <folder>/region_lab (it must not exist yet). Together they run a long game in
@@ -131,6 +133,24 @@ func _registry_line(slot: RegionSaveSlot) -> String:
 		if str(battle.get("phase", "")) != "finished": open += 1
 	return "events %d (pending %d), battles %d (open %d), parties %d, modes %d, observations %d, reports %d, journal rows %d" % [registry.events.size(), pending,
 		registry.battles.size(), open, registry.parties.size(), registry.modes.size(), registry.observations.size(), registry.reports.size(), slot.control.fire_clock.journal.size()]
+
+## `--fire-watch`: every frame between points, the live Site's fire watermark and the Lab's fire cursor against the
+## world's fire clock at the same sequence. Where they differ, prints all three to the bit (var_to_bytes hex) and the
+## last stamps a diag copy of region_save_slot.gd left in Engine meta (2026-12-10: a kept leader world loaded with
+## the Site's watermark one ULP below the world clock and stood still).
+var _fire_watch_seen := 0
+func _fire_watch(lab: TerrainLab, slot: RegionSaveSlot, frames: int) -> void:
+	var fire: Dictionary = lab.terrain.site.get("fire_settlement", {})
+	var clock: Dictionary = slot.control.fire_clock
+	if fire.is_empty() or int(fire.get("sequence", -1)) != int(clock.sequence): return
+	var world := float(clock.action_seconds)
+	if float(fire.action_seconds) == world and lab.fire_action_cursor == world: return
+	_fire_watch_seen += 1
+	if _fire_watch_seen > 12 and _fire_watch_seen % 1000 != 0: return
+	print("LONGRUN fire watch %d, frame %d: seq %d world %s Site %s cursor %s (Site - world %s, cursor - world %s), game %.6f; stamps %s" % [_fire_watch_seen, frames,
+		int(clock.sequence), var_to_bytes(world).hex_encode(), var_to_bytes(float(fire.action_seconds)).hex_encode(), var_to_bytes(lab.fire_action_cursor).hex_encode(),
+		str(float(fire.action_seconds) - world), str(lab.fire_action_cursor - world), float(slot.control.logical_game_seconds),
+		" | ".join(PackedStringArray(Engine.get_meta(&"fire_stamp_log", [])).slice(-6))])
 
 func _memory_line(lab: TerrainLab) -> String:
 	var now := {}
@@ -342,6 +362,7 @@ func _run() -> void:
 	var health := "--health" in OS.get_cmdline_user_args()
 	var fights_at_x1 := "--fights-at-x1" in OS.get_cmdline_user_args()
 	var memory := "--memory" in OS.get_cmdline_user_args()
+	var fire_watch := "--fire-watch" in OS.get_cmdline_user_args()
 	var deep: RefCounted = load("res://scripts/tests/tools/memory_weight_census.gd").new() if "--memory-deep" in OS.get_cmdline_user_args() else null
 	if deep != null: print("LONGRUN deep day 0: %s" % deep.call("line", lab))
 	var flat_out := "--flat-out" in OS.get_cmdline_user_args()
@@ -389,6 +410,7 @@ func _run() -> void:
 		controller.person_actions.settle_after_contacts()
 		if roster_trace: _trace_rosters(lab, frames)
 		if health: _health_watch(lab)
+		if fire_watch and lab._region_point_pending.is_empty(): _fire_watch(lab, slot, frames)
 		if not controller._original_step_fault.is_empty():
 			return _fail("a step fault on day %d" % (last_day - first_day), controller._original_step_fault)
 		# An autosave refused for a broken state (not BUSY or a pending handoff) is shown on the Site only: fail on it.

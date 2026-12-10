@@ -390,6 +390,7 @@ func open_site(site: Vector2i, starter: bool = true) -> Dictionary:
 		if loaded.data.site.has("fire_settlement"):
 			var fire_settlement := validate_fire_settlement(loaded.data.site, control.fire_clock)
 			if not fire_settlement.ok: return fire_settlement
+			restore_exact_fire_watermark(loaded.data.site, control.fire_clock)
 		if loaded.data.site.has("region_snapshot"):
 			var hot: Dictionary = Store.validate_region_snapshot(loaded.data, {})
 			if not hot.ok: return hot
@@ -567,6 +568,7 @@ func _load_checked(path: String, site: Vector2i) -> Dictionary:
 		verified_site_file_hits += 1
 		var copied := _verified_site_copy(kept.loaded)
 		var admitted := _admit_world_pin(copied.data)
+		if admitted.ok: restore_exact_fire_watermark(copied.data.site, control.get("fire_clock", {}))
 		return copied if admitted.ok else admitted
 	var loaded := Store.load_site(path, func(base: Dictionary) -> Dictionary:
 		PerfTraceSlot.mark("load_parsed") # 示範劇本 birth speed (--perf-trace only): parse / base rebuild / state checks
@@ -585,6 +587,7 @@ func _load_checked(path: String, site: Vector2i) -> Dictionary:
 		_verified_site_file_order.append(path)
 		while _verified_site_file_order.size() > VERIFIED_SITE_FILE_LIMIT: _verified_site_files.erase(_verified_site_file_order.pop_front())
 	var policy_guard := _admit_world_pin(loaded.data)
+	if policy_guard.ok: restore_exact_fire_watermark(loaded.data.site, control.get("fire_clock", {}))
 	return loaded if policy_guard.ok else policy_guard
 
 ## A deep copy of a verified load result: every TerrainData script variable (containers and packed arrays duplicated),
@@ -3277,6 +3280,32 @@ static func _fire_watermark_after_clock(watermark: Variant, clock_action: Varian
 	if float(watermark) <= float(clock_action): return false
 	var read_back: Variant = JSON.parse_string(JSON.stringify(float(clock_action), "", false, true))
 	return not ((read_back is float or read_back is int) and float(read_back) == float(watermark))
+
+## A Site file is JSON, and Godot's JSON round trip gives some doubles back one ULP off (2026-12-10: 1,087 of 200,000
+## random seconds below 20,000; Godot reads "9683.203125001313" as the double below it), while the world's
+## fire clock and its per-Site index are kept exactly (var_to_bytes). Past 8,192 action seconds one ULP (1.8e-12 s) is
+## more than ACTION_TIME_EPSILON, so a live Site whose watermark came back one ULP below the world clock was refused by
+## the interval guard at every frame and the world stood still after the load (a leader's world kept on day 105; 4 of
+## its last 10 commits had such a Site file). The index holds the watermark as it was in memory when the file was
+## saved: at the same epoch and sequence, and within the validated tolerance (validate_fire_settlement, 1e-8 s), the
+## loaded watermark takes the index's exact seconds. Any other index (another sequence, another epoch, a farther
+## value) leaves the watermark as loaded. True when it changed the watermark.
+static func restore_exact_fire_watermark(state: Dictionary, clock: Dictionary) -> bool:
+	var watermark: Variant = state.get("fire_settlement")
+	var index: Variant = clock.get("index")
+	if not watermark is Dictionary or not index is Dictionary: return false
+	var exact: Variant = index.get(str(state.get("id", "")))
+	if not exact is Dictionary or str(watermark.get("epoch", "")) != str(clock.get("epoch", "")) \
+		or not (exact.get("sequence") is int or exact.get("sequence") is float) or not (watermark.get("sequence") is int or watermark.get("sequence") is float) \
+		or int(exact.sequence) != int(watermark.sequence): return false
+	for field: String in ["action_seconds", "game_seconds"]:
+		if not _seconds(exact.get(field)) or not _seconds(watermark.get(field)) or absf(float(exact[field]) - float(watermark[field])) > 0.00000001: return false
+	var changed := false
+	for field: String in ["action_seconds", "game_seconds"]:
+		if watermark[field] is float and float(watermark[field]) == float(exact[field]): continue
+		watermark[field] = float(exact[field])
+		changed = true
+	return changed
 
 static func validate_fire_settlement(state: Dictionary, clock: Dictionary) -> Dictionary:
 	var value: Variant = state.get("fire_settlement")
