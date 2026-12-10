@@ -3363,16 +3363,43 @@ static func build_work(kind: String, cell_count: int) -> float:
 static func water_demand(feature: Dictionary) -> float:
 	var kind := str(feature.kind)
 	if not feature_usable(feature): return 0.0
-	var recipe_water := float(feature_recipe(feature).get("water", 0.0))
+	# The recipe's water is read without feature_recipe's deep copy of the whole definition, and the building spec's
+	# from a memo of building_spec, which reads nothing but its arguments and constants (2026-12-10: a village's water
+	# allocation asked every house and well for its demand every game minute, 24 s of a 120 s long-absence catch-up).
 	if int(feature.get("layout_version", 0)) == 0:
-		return recipe_water * (feature.cells.size() if kind in FARM_KINDS else 1)
+		return _feature_recipe_water(feature) * (feature.cells.size() if kind in FARM_KINDS else 1)
 	# The building spec is built only where its water is read (2026-12-10: every water allocation built it for every
 	# facility, a field's and a workshop's too, about 216,000 times in a village head's game day).
 	if kind in FARM_KINDS:
-		return recipe_water * mini(feature.cells.size(), FARM_WORK_SIDE * FARM_WORK_SIDE)
-	if FEATURES[kind].has("cycle"): return recipe_water * building_productivity(feature)
-	return float(building_spec(kind, _feature_options(feature)).water)
+		return _feature_recipe_water(feature) * mini(feature.cells.size(), FARM_WORK_SIDE * FARM_WORK_SIDE)
+	if FEATURES[kind].has("cycle"): return _feature_recipe_water(feature) * building_productivity(feature)
+	return _building_spec_water(kind, _feature_options(feature))
 
+## feature_recipe(feature).get("water", 0.0): the recipe's own water where it names one, else the kind's.
+static func _feature_recipe_water(feature: Dictionary) -> float:
+	var kind := str(feature.get("kind", ""))
+	if not FEATURES.has(kind): return 0.0
+	var recipe := str(feature.get("recipe_id", ""))
+	if not recipe.is_empty():
+		if not FEATURE_RECIPES.get(kind, {}).has(recipe): return 0.0
+		var entry: Dictionary = FEATURE_RECIPES[kind][recipe]
+		if entry.has("water"): return float(entry.water)
+	return float(FEATURES[kind].get("water", 0.0))
+
+static var _building_spec_water_memo: Dictionary = {}
+
+## float(building_spec(kind, options).water), kept by the kind and the options' values. A spec that fails is not kept
+## and fails as before.
+static func _building_spec_water(kind: String, options: Dictionary) -> float:
+	var key := [kind, options]
+	var kept: Variant = _building_spec_water_memo.get(key)
+	if kept != null: return kept
+	var spec := building_spec(kind, options)
+	var water := float(spec.water)
+	if spec.get("ok") == true:
+		if _building_spec_water_memo.size() >= 512: _building_spec_water_memo.clear()
+		_building_spec_water_memo[[kind, options.duplicate(true)]] = water
+	return water
 static func cancel_feature(data: TerrainData, key: String, occupied: Callable = Callable(), requester_faction: int = -1) -> Dictionary:
 	if _ship_runtime_pending(data): return fail("BUSY", "原固定目標仍待補算或交接；暫不能接受新設施操作")
 	if not data.site.features.has(key):
@@ -3999,7 +4026,9 @@ static func set_camp_operating_task(data: TerrainData, task: Dictionary) -> void
 static func _operating_slots(data: TerrainData, key: String, feature: Dictionary) -> Array[Dictionary]:
 	var assigned: Dictionary = data.get_meta(&"site_operating_slots", {}).get(key, {})
 	var result: Array[Dictionary] = []
-	var slots := feature_work_slots(data, feature)
+	# The kept slots (_preflight_work_slots: equal cells give equal slots); every caller only reads them (2026-12-10:
+	# water allocation cut each field into slots again every game minute, 10 s of a village's 120 s catch-up).
+	var slots := _preflight_work_slots(data, feature)
 	for slot: Dictionary in slots:
 		if assigned.has(int(slot.slot)):
 			result.append(slot)
@@ -11787,6 +11816,7 @@ static func _water_allocation_candidate(data: TerrainData, priority: Array) -> D
 	var pump_sources := {}
 	var keys: Array = data.site.features.keys()
 	keys.sort()
+	var supply := -1.0
 	for key: String in data.site.water_links:
 		if not data.site.features.has(key):
 			continue
@@ -11796,8 +11826,10 @@ static func _water_allocation_candidate(data: TerrainData, priority: Array) -> D
 			var cell := data.cell_from_index(int(feature.cells[0]))
 			source = "ground:%d:%d" % [floori(float(cell.x) / 16.0), floori(float(cell.y) / 16.0)]
 		pump_sources[key] = source
-		budgets[source] = (2.0 if str(feature.kind) == "well" else 6.0) * Season.supply_factor(data) # TC8: drought ×0.7
+		if supply < 0.0: supply = Season.supply_factor(data)
+		budgets[source] = (2.0 if str(feature.kind) == "well" else 6.0) * supply # TC8: drought ×0.7
 	var consumers: Array[String] = _water_consumer_order(data, keys, priority)
+	var link_sets := _water_link_sets(data)
 	var water_status := {}
 	for key: String in consumers:
 		var requests: Array[Dictionary] = []
@@ -11826,7 +11858,8 @@ static func _water_allocation_candidate(data: TerrainData, priority: Array) -> D
 			for pump_key: String in pump_sources:
 				# A remote field worker needs a real water route to that work
 				# position; a wet entrance does not irrigate an entire hectare.
-				if not data.site.water_links[pump_key].has(int(request.target)):
+				var reach: Variant = link_sets.get(pump_key)
+				if not (reach.has(int(request.target)) if reach != null else data.site.water_links[pump_key].has(int(request.target))):
 					continue
 				var source := str(pump_sources[pump_key])
 				var portion := minf(demand - supplied, float(budgets[source]))
@@ -11840,6 +11873,41 @@ static func _water_allocation_candidate(data: TerrainData, priority: Array) -> D
 				status.slots[str(request.slot)] = {"demand": demand, "supplied": supplied}
 		water_status[key] = status
 	return water_status
+
+## Water allocation asks, for every consumer and every pump, whether the pump's link cells reach the consumer's cell:
+## a linear search of a few hundred cells, every game minute (2026-12-10: about 7 s of a village's 120 s long-absence
+## catch-up, 85,000 allocations). The cells change only when rebuild_water replaces water_links, so a set of each
+## pump's cells is kept against that same dictionary, the same arrays and their sizes; a pump whose cells are not all
+## int keeps the array search (the set answers exactly as Array.has does for ints).
+static func _water_link_sets(data: TerrainData) -> Dictionary:
+	var links: Dictionary = data.site.get("water_links", {})
+	var kept: Dictionary = data.get_meta(&"site_water_link_sets", {})
+	if is_same(kept.get("links"), links) and kept.arrays.size() == links.size():
+		var same := true
+		for key: Variant in links:
+			var cells: Variant = links[key]
+			if not kept.arrays.has(key) or not is_same(kept.arrays[key], cells) or cells is Array and int(kept.sizes[key]) != cells.size():
+				same = false
+				break
+		if same: return kept.sets
+	var arrays := {}
+	var sizes := {}
+	var sets := {}
+	for key: Variant in links:
+		var cells: Variant = links[key]
+		arrays[key] = cells
+		sizes[key] = cells.size() if cells is Array else -1
+		if not cells is Array: continue
+		var reach := {}
+		var exact := true
+		for cell: Variant in cells:
+			if not cell is int:
+				exact = false
+				break
+			reach[cell] = true
+		if exact: sets[key] = reach
+	data.set_meta(&"site_water_link_sets", {"links": links, "arrays": arrays, "sizes": sizes, "sets": sets})
+	return sets
 
 static func _water_schedule_categories(data: TerrainData) -> Array:
 	var settlement: Dictionary = data.site.get("settlement", {})
