@@ -19,6 +19,8 @@ extends SceneTree
 ## (LONGRUN incident ...): every native death, knockout, wake, rescue, capture and escape with the person's team, place
 ## and last striker, every opening and closing of the fighting clock, and the slot's band raid rows whenever they change.
 ## `--memory`: every game day one line of counters, the Labs alive and the node kinds whose count changed (_memory_line).
+## `--memory-deep`: every game day the estimated bytes held by script variables, metas and static variables reachable
+## from the root, and the paths that grew most since the first day (tools/memory_weight_census.gd).
 ## `--continue-from=<a saved user folder>`: no birth; that folder's region_lab is copied into user:// and its last world
 ## is entered as a player who loads the game does, then run for `--days` more. `--keep=<folder>`: after the last save
 ## the run's region_lab is copied to <folder>/region_lab (it must not exist yet). Together they run a long game in
@@ -340,6 +342,8 @@ func _run() -> void:
 	var health := "--health" in OS.get_cmdline_user_args()
 	var fights_at_x1 := "--fights-at-x1" in OS.get_cmdline_user_args()
 	var memory := "--memory" in OS.get_cmdline_user_args()
+	var deep: RefCounted = load("res://scripts/tests/tools/memory_weight_census.gd").new() if "--memory-deep" in OS.get_cmdline_user_args() else null
+	if deep != null: print("LONGRUN deep day 0: %s" % deep.call("line", lab))
 	var flat_out := "--flat-out" in OS.get_cmdline_user_args()
 	print("LONGRUN %s %s at %s, day %d" % [role, str(person.name), str(person.site), first_day])
 	var as_played := float(_arg("as-played", "0"))
@@ -445,6 +449,10 @@ func _run() -> void:
 		if health: print("LONGRUN health day %d, Site %s: %s; memory static %.0f MB, objects %d" % [day - first_day, str(lab.terrain.site.get("id", "")), _health_line(lab),
 			OS.get_static_memory_usage() / 1048576.0, int(Performance.get_monitor(Performance.OBJECT_COUNT))])
 		if memory: print("LONGRUN memory day %d: %s" % [day - first_day, _memory_line(lab)])
+		if deep != null:
+			var deep_ms := Time.get_ticks_msec()
+			var deep_line: String = deep.call("line", lab)
+			print("LONGRUN deep day %d (%d ms): %s" % [day - first_day, Time.get_ticks_msec() - deep_ms, deep_line])
 		if registry_line: print("LONGRUN registry day %d: %s" % [day - first_day, _registry_line(slot)])
 		if profile_daily and not profile_keys.is_empty():
 			print("LONGRUN day %d keys: %s" % [day - first_day, ", ".join(Array(profile_keys).map(func(name: Variant) -> String: return "%s %.2f" % [str(name), float(lab.combat_profile_usec.get(name, slot.profile_usec.get(name, 0))) / 1000000.0]))])
