@@ -1,7 +1,19 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-10 13:35（台北）
+更新：2026-12-10 14:45（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-10 14:45（台北）長跑第九段：酋長、隊長過；領袖第 105 日存檔讀回後世界停住，原因是地點檔 JSON 讀回的火攻時間差 1 個最小單位，已修（af3dcbc7）
+- 長跑第九段 SOAK1209B_9（13:31–13:49）：酋長第 121–135 日（保留 `chief_piece9`）、隊長第 106–120 日（保留 `captain_piece8`）都過，沒有報錯、沒有新死傷。
+- 領袖局從 `leader_piece7`（第 105 日）接著跑，第 0 日就停住：`REGION_OWNER_FIRE_SOURCE`，地點的火攻水印 action 比世界時鐘的 interval 起點少一點點。
+  - 解碼存檔（scratchpad `godot_var_decode.py`）：世界 `control.fire_clock`（godot_var_v1，精確）是 9683.203125001313，地點檔的 `fire_settlement` 是 9683.203125001311，差 1 個最小單位；最近 10 個存檔有 4 個這樣。
+  - Godot 讀 JSON 的數字會把一部分 double 讀成相鄰的值（實測 20 萬個 2 萬秒內的隨機秒數有 1,087 個；另一種取樣 12%）。動作秒超過 8192 後一個最小單位是 1.8e-12 秒，大過 Lab 的 `ACTION_TIME_EPSILON`（1e-12），每一幀都被拒。
+  - 遊戲進行中兩邊一直相同：探針新加 `--fire-watch`（每幀比地點水印、Lab 游標和世界時鐘到位元），領袖、隊長各跑 15 日（FIREWATCH1）一次都沒有印。只有讀檔會差，所以不讀檔的長跑看不到。
+- 修正（af3dcbc7）：`RegionSaveSlot.restore_exact_fire_watermark`，在 `open_site` 和 `_load_checked`（新讀和記住的副本兩條）讀進地點時，若世界時鐘的地點索引是同一輪、同一序號、差在已驗證的 1e-8 秒內，就用索引那份精確值；其他情形照讀到的值。區域快照的 `state_hash` 只取 12 位有效數字，不受影響。
+- 驗證：新測試 `region_fire_watermark_exact_test`（26 項，含第 105 日的那個值和隨機掃 2 萬個）；`leader_piece7` 讀回後接著跑 3 日過；火攻時鐘、傳輸、擁有者、記錄、存檔槽、重讀、記住地點檔 10 項（WMARK1）和讀檔相關 54 項（WMARK3）全過。
+- 下一輪 FULL 要加：`region_fire_watermark_exact_test`、`region_verified_site_file_test`（12/09 新加，還不在 FULL_1209E_H 裡）。
+- 接下來：長跑第十段（14:39 起）：領袖第 106–120 日（從 `leader_piece7`，保留 `leader_piece8`）、隊長第 121–135 日（保留 `captain_piece9`）、酋長第 136–150 日（保留 `chief_piece10`）。
+- 本機未推送：上一段清單加 af3dcbc7 和本段看板提交。推送要 Nekki 本人說。
 
 ## 2026-12-10 13:35（台北）長跑第八段三局跑完；整份圍城快照的雜湊和編碼檢查也記住，劫掠日圍城重查 96.6 → 43.5 秒（f4c3b324）；記憶體每日多約 6 MB 不在腳本拿得到的容器裡
 - 長跑第八段 SOAK1209B_8（12:30–12:50，加 `--memory`），保留的世界 `leader_piece7`、`captain_piece7`（第 105 日）、`chief_piece8`（第 120 日）：三局都過，沒有報錯、沒有新死傷。一日：領袖 65–86 秒、隊長 62–89 秒、酋長 16–18 秒。
