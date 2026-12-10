@@ -466,8 +466,22 @@ static func _siege_persisted(value: Variant) -> Variant:
 		return listed
 	return value
 
+## 雜湊記住 (2026-12-10): every original siege refresh hashes every feature, every geometry part and every holder of
+## its Site again, and nearly all of them are the same values as at the last step (a captain's raid day: 61,450
+## feature hashes, 15 s). The memo key is the value's own var_to_bytes encoding: its types, its key order and every
+## number exactly as held (Objects by instance id), so a hit is the hash of the very same value. Equal-comparing
+## values would not do: 1 == 1.0 and -0.0 == 0.0 hash apart. The memo is dropped whole at its limit.
+static var _persisted_hash_memo: Dictionary = {}
+const PERSISTED_HASH_MEMO_LIMIT := 4096
+
 static func _siege_persisted_hash(value: Variant) -> String:
-	return _siege_hash(_siege_persisted(value))
+	var key := var_to_bytes(value)
+	var known: Variant = _persisted_hash_memo.get(key)
+	if known != null: return known
+	var hashed := _siege_hash(_siege_persisted(value))
+	if _persisted_hash_memo.size() >= PERSISTED_HASH_MEMO_LIMIT: _persisted_hash_memo.clear()
+	_persisted_hash_memo[key] = hashed
+	return hashed
 
 static func _siege_order(value: Variant) -> Variant:
 	if value is Dictionary:
