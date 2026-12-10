@@ -27,6 +27,9 @@ extends SceneTree
 ## is entered as a player who loads the game does, then run for `--days` more. `--keep=<folder>`: after the last save
 ## the run's region_lab is copied to <folder>/region_lab (it must not exist yet). Together they run a long game in
 ## pieces that each fit the verifier's hour: `--days=20 --keep=A`, then `--continue-from=A --days=20 --keep=B`, ...
+## `--rewind=<K>` (with `--continue-from`): the copy in user:// drops its K newest commits, so the world loads from an
+## earlier save (the slot loads the highest commit). `--hours=<H>`: stop after H game hours instead of `--days`. Together
+## they sweep the load of every kept commit (2026-12-10: a kept world loaded from one of them stood still).
 ## `--as-played=<real seconds>`: before the fast run, that long at x1 with the engine's own frames alone (no extra
 ## _process call), as a player who watches: every five seconds the game seconds that passed for a real second (60 at
 ## x1) and the Lab's action backlog (TerrainLab._action_time_remainder).
@@ -226,6 +229,24 @@ func _copy_tree(from: String, to: String) -> bool:
 		if not _copy_tree(from.path_join(folder), to.path_join(folder)): return false
 	return true
 
+## Every slot under `worlds` (worlds/<world>/slots/<slot>/commits) drops its `count` newest commits; the commit each now
+## loads, per slot (empty when a slot has no more than `count` commits).
+func _rewind_commits(worlds: String, count: int) -> PackedStringArray:
+	var loads := PackedStringArray()
+	for world: String in DirAccess.get_directories_at(worlds):
+		var slots := worlds.path_join(world).path_join("slots")
+		for slot_name: String in DirAccess.get_directories_at(slots):
+			var commits := slots.path_join(slot_name).path_join("commits")
+			var files: Array[String] = []
+			for name: String in DirAccess.get_files_at(commits):
+				if name.ends_with(".json") and name.trim_suffix(".json").length() == 20 and name.trim_suffix(".json").is_valid_int(): files.append(name)
+			files.sort()
+			if files.size() <= count: return PackedStringArray()
+			for index: int in count:
+				if DirAccess.remove_absolute(commits.path_join(files.pop_back())) != OK: return PackedStringArray()
+			loads.append("%s/%s %s" % [world, slot_name, files.back()])
+	return loads
+
 func _fail(message: String, detail: Variant = null) -> void:
 	if _finished: return
 	_finished = true
@@ -299,6 +320,7 @@ func _run() -> void:
 		print("LONGRUN patched %s with %s" % [pair[0], pair[1]])
 	var role := _arg("role", "leader")
 	var days := int(_arg("days", "5"))
+	var hours := float(_arg("hours", "0"))
 	var person: Dictionary = {}
 	var skip := int(_arg("index", "0")) # `--index=N`: the N-th person of the role (0 = the first), another Site
 	for row: Dictionary in ScenarioPeople.people(PACKAGE).get("people", []):
@@ -312,7 +334,14 @@ func _run() -> void:
 	var keep := _arg("keep", "")
 	if not keep.is_empty() and DirAccess.dir_exists_absolute(keep.path_join("region_lab")): return _fail("the folder to keep the world in already holds one", keep)
 	if not continued.is_empty():
-		if person.is_empty() or not _copy_tree(continued.path_join("region_lab"), "user://region_lab") or not RegionEntry.request_resume():
+		if person.is_empty() or not _copy_tree(continued.path_join("region_lab"), "user://region_lab"):
+			return _fail("the saved world was not copied", continued)
+		var rewind := int(_arg("rewind", "0"))
+		if rewind > 0:
+			var rewound := _rewind_commits("user://region_lab/worlds", rewind)
+			if rewound.is_empty(): return _fail("the copied world has no %d commits to drop" % rewind)
+			print("LONGRUN rewound %d commits: loads %s" % [rewind, ", ".join(rewound)])
+		if not RegionEntry.request_resume():
 			return _fail("the saved world was not entered", [continued, RegionEntry.menu_message])
 	elif person.is_empty() or not RegionEntry.request_new_world(person.site, {"name": str(person.name)}, "長跑", "", PACKAGE, {"mode": "neutral"}, {"surname": str(person.name).left(1)}, {"free_points": false, "template": "", "scenario": {"id": "demo_a_kaiken", "version": 1}}, [], {"name": str(person.name)}):
 		return _fail("refused", RegionEntry.menu_message)
@@ -334,6 +363,7 @@ func _run() -> void:
 	var first_day := int(float(slot.control.logical_game_seconds) / Bandit.DAY)
 	var last_day := first_day
 	var last_clock := float(slot.control.logical_game_seconds)
+	var start_clock := last_clock
 	var max_lag := 0.0
 	var gap_trace := "--gap-trace" in OS.get_cmdline_user_args()
 	var last_gap := 0.0
@@ -423,6 +453,9 @@ func _run() -> void:
 			elif str(daily.get("code", "")) != "BUSY": return _fail("the world does not save on day %d" % (last_day - first_day), daily)
 			elif frame - save_due >= 6000: return _fail("the world stays BUSY for a save for 6000 frames on day %d" % (last_day - first_day), daily)
 		var clock := float(slot.control.logical_game_seconds)
+		if hours > 0.0 and clock - start_clock >= hours * 3600.0:
+			print("LONGRUN %.1f game hours in %.0f s" % [(clock - start_clock) / 3600.0, float(Time.get_ticks_msec() - started_ms) / 1000.0])
+			break
 		if lab._region_point_pending.is_empty(): # between points the Site clock should read the world's
 			var frame_lag := clock - (float(lab.terrain.site.get("minute", 0)) + float(lab.terrain.site.get("phase", 0.0))) * 60.0
 			if absf(frame_lag) > absf(max_lag): max_lag = frame_lag
