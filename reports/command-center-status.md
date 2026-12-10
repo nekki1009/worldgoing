@@ -1,7 +1,14 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-10 19:55（台北）
+更新：2026-12-10 23:10（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-10 23:10（台北）FULL_1210A_H 978 項：977 過，1 項是測試讀到「已驗地點檔」的記住副本，測試改正後通過（51a2e7e7）；第二輪換人換地點長跑開始
+- FULL_1210A_H（19:48–23:03，978 項＝FULL_1209E_H 的 976 項加 `region_fire_watermark_exact_test`、`region_verified_site_file_test`；原生模組 cdcbb28c，含 6f985f4c）：977 項平行通過。
+- 不過的一項 `region_crowd_offscreen_step_test --crowd --crowd-test c6t10`（平行與單跑都不過）：「the reloaded origin is crowd-active native <null>」。這是 01365fcd（記住已驗過的地點檔，劫掠日計畫 B）之後第一次跑全套（FULL_1209E_H 在它之前）。地圖步自己的存檔和讀檔讓那個地點檔的位元組被記住，測試經 `RegionSaveSlot._load_checked` 重讀時拿到記住的副本，副本照設計不帶原生人群物件（產品沒有地方讀它）。測試改成先丟掉記住的副本、讓存檔槽完整重讀驗證（51a2e7e7；印出當時確實有記住的副本），單跑通過。其他讀 `crowd_native` 的測試都直接用 `Store.load_site`，不受影響。
+- 那場打不完的入口混戰（`region_siege_cancellable_departure_test`）也查清楚：兩隊都在守位、都有指揮官（needs_attack_order 都是 0），規則上守位又有指揮官的隊伍不主動出手（D50 只在失去指揮時自衛），測試世界的敵隊沒開 AI，是測試才有的僵局。
+- 第二輪換人換地點（BREADTH3，23:06 起）：領袖 `--index=7`、隊長 9、酋長 8、村長 1、6、10，各開新世界跑 15 日（`--flat-out --fights-at-x1 --save-daily --health --memory`），保留在 `evidence/BREADTH1210B/<角色><編號>_piece1`；所有紀錄由 scratchpad `copy_all_runs.py` 抄到 `evidence/BREADTH1210B/logs`。
+- 本機未推送：6f985f4c、d652f04b、51a2e7e7 和本段看板提交。推送要 Nekki 本人說。
 
 ## 2026-12-10 19:55（台北）換人換地點跑 25 日；村長小村第 22 日全村餓死，原因是走「指定一格」的人被旁人擠回，原生修正（6f985f4c，行為改變，已告知 Nekki 可否決）；18:47 依 Nekki「推」推送 130 個提交
 - 換人換地點：另兩位領袖、兩位隊長、一位寨主、一位村長，在六個地點各開新世界跑到第 25 日，程式都沒有報錯。只有村長（`--index=3`，小村 1173:13249，12 人）第 22 日全村餓死，種子停在 27，田沒人種。
