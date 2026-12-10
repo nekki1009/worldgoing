@@ -7,8 +7,10 @@ extends SceneTree
 ## a raid's arrival binds it. The village's militia (a captain and a soldier) is turned to a band from another Site;
 ## everybody else of the village's faction defends. With the world standing still, the raid watch
 ## (SiteBanditRaidField.watch, the active Site's controller saving) is called directly:
-## - with residents in the open the raid goes on and nothing is plundered (an order, when the band's commander is seated,
-##   is aimed at a resident outside);
+## - with residents in the open the raid goes on and nothing is plundered (an order, the band team's commander seated by
+##   hand as the native would on a step, is aimed at a resident outside);
+## - 倒了就換人 (2026-12-10): with the fighting clock running and no new order due, a team whose target stands is left
+##   alone, and one whose target went indoors, or that holds, is ordered at another resident in the open;
 ## - with all but one indoors the raid goes on (an order goes to the one still outside, never to a man indoors);
 ## - with all of them indoors the band wins at once: the stores go into its hoard (seed and tools stay), the raid is
 ##   done, the settlement is noted as raided today, so the band stays away for RAID_AGAIN_DAYS;
@@ -184,14 +186,61 @@ func _run() -> void:
 	var hoard_before: Dictionary = RegionFactionQuery.bandit_of(slot.control.faction_registry, band).get("hoard", {}).duplicate()
 	if not _ok(_food(stock_before) > 0, "the settlement's stores hold food", stock_before): return
 
+	# The world stands still, so the native has not seated the band team's commander (its command stage runs on a step,
+	# and an order needs him): seat the formal commander as that stage would, for the order checks; the team is put back
+	# as it was after them, so the rest of the test meets the band as before.
+	var unseated := {}
+	for team: Dictionary in lab.crowd_site.teams:
+		if bool(team.get("departed", false)) or int(team.get("faction", -1)) != band: continue
+		var seat: Dictionary = lab.crowd_site.formation_state(int(team.formation))
+		if int(seat.get("current_person", -1)) > 0: continue
+		unseated[int(team.formation)] = [lab.crowd_site.crowd.get_formation_state(int(team.formation)), lab.crowd_site.crowd.formation_refs(int(team.formation))]
+		if not _ok(int(seat.get("formal_person", -1)) > 0 and lab.crowd_site.set_formation_fields(int(team.formation), {"current_person": int(seat.formal_person), "commander_present": 1.0}), "the band team's commander takes his seat", seat): return
 	# Residents in the open: the band is ordered to attack one of them; nothing is taken.
 	var first: Dictionary = _watch(controller, band, saver)
 	if not _ok(not first.has("outcome") and first.get("plundered", {}).is_empty(), "with the residents outside the raid goes on and nothing is taken", first): return
-	# (An order needs the band team's commander seated, which the native does on its own steps: when one is given, it is
-	# aimed at a resident outside.)
 	print("SITE_BANDIT_RAID_SHELTER orders with everyone outside: %s" % JSON.stringify(first.get("orders", [])))
 	for order: Dictionary in first.get("orders", []):
 		if not _ok(residents.has(int(order.target)), "the order is aimed at a resident", order): return
+	# 倒了就換人 (2026-12-10): while the fighting clock runs and no new order is due, a team whose target still stands is
+	# left alone; once its target cannot be fought (here: he goes indoors) it is ordered at the next resident in the open.
+	if not _ok(not first.get("orders", []).is_empty(), "the band was ordered (its commander is seated)", first): return
+	var aimed := int(first.orders[0].target)
+	var aimed_team: Dictionary = {}
+	for team: Dictionary in lab.crowd_site.teams:
+		if int(team.team_id) == int(first.orders[0].team): aimed_team = team
+	var aimed_state: Dictionary = lab.crowd_site.formation_state(int(aimed_team.get("formation", -1))) if not aimed_team.is_empty() else {}
+	if not _ok(int(aimed_state.get("order", -1)) == 2 and int(aimed_state.get("target_person", -1)) == aimed, "the native holds the ATTACK on him", aimed_state): return
+	var fighting_before: Variant = lab.terrain.site.get("combat_left") # null: no key
+	lab.terrain.site["combat_left"] = 10.0
+	controller.remove_meta(&"bandit_raid_at")
+	var standing := {}
+	for row: Dictionary in RaidField.watch(controller, saver):
+		if int(row.band) == band: standing = row
+	if not _ok(standing.get("orders", []).is_empty(), "with the fight on and his target standing the team gets no new order", standing): return
+	if not _ok(lab.crowd_site.home_enter(aimed), "the target goes indoors"): return
+	controller.remove_meta(&"bandit_raid_at")
+	var lost := {}
+	for row: Dictionary in RaidField.watch(controller, saver):
+		if int(row.band) == band: lost = row
+	var retarget: Array = lost.get("orders", [])
+	if not _ok(bool(lost.get("retargeted", false)) and retarget.size() == 1 and int(retarget[0].team) == int(aimed_team.team_id) and int(retarget[0].target) != aimed and residents.has(int(retarget[0].target)) and not lab.crowd_site.is_at_home(int(retarget[0].target)),
+		"with the fight on, the team whose target went indoors is ordered at another resident in the open", lost): return
+	if not _ok(int(lab.crowd_site.formation_state(int(aimed_team.formation)).get("target_person", -1)) == int(retarget[0].target), "the native follows the new target"): return
+	# A team that holds (the native drops an ATTACK to HOLD when its commander is lost in the fight) is ordered again.
+	var holding: Dictionary = lab.crowd_site.issue_order(int(aimed_team.team_id), TerrainArmy.CombatOrder.HOLD, Vector2i(-1, -1), -1, "test")
+	if not _ok(holding.get("ok", false) and int(lab.crowd_site.formation_state(int(aimed_team.formation)).get("order", -1)) == 0, "the team is made to hold", holding): return
+	controller.remove_meta(&"bandit_raid_at")
+	var held := {}
+	for row: Dictionary in RaidField.watch(controller, saver):
+		if int(row.band) == band: held = row
+	var again: Array = held.get("orders", [])
+	var again_state: Dictionary = lab.crowd_site.formation_state(int(aimed_team.formation))
+	if not _ok(bool(held.get("retargeted", false)) and again.size() == 1 and residents.has(int(again[0].target)) and not lab.crowd_site.is_at_home(int(again[0].target)) and int(again_state.get("order", -1)) == 2 and int(again_state.get("target_person", -1)) == int(again[0].target),
+		"with the fight on, the team that holds is ordered at a resident in the open again", [held, again_state]): return
+	if fighting_before == null: lab.terrain.site.erase("combat_left")
+	else: lab.terrain.site["combat_left"] = fighting_before
+	if not _ok(lab.crowd_site.home_leave(aimed), "he comes out again"): return
 
 	# All but one indoors: the order goes to the one still outside; the raid goes on.
 	var last := int(residents[residents.size() - 1])
@@ -202,6 +251,9 @@ func _run() -> void:
 	print("SITE_BANDIT_RAID_SHELTER orders with one outside: %s" % JSON.stringify(second.get("orders", [])))
 	for order: Dictionary in second.get("orders", []):
 		if not _ok(int(order.target) == last, "the order goes to the one outside, never to a man indoors", order): return
+
+	for formation: int in unseated:
+		if not _ok(bool(lab.crowd_site.crowd.set_formation_state(formation, unseated[formation][0], unseated[formation][1])), "the band team is put back as it was"): return
 
 	# All of them indoors: the band carries off the stores at once.
 	if not _ok(lab.crowd_site.home_enter(last), "the last resident goes indoors"): return
