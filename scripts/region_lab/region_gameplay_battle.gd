@@ -527,10 +527,19 @@ static func _siege_cell(value: Variant) -> bool:
 	return value is Array and value.size() == 2 and SiegeCheckpoint.integer(value[0], -1) and SiegeCheckpoint.integer(value[1], -1)
 
 
+## Digests already found valid (2026-12-10): every siege validation checks every body, structure, part, work and route
+## digest character by character, and the registry validates each open siege at every commit; the strings repeat
+## from step to step. The check reads nothing but the string, so a string once valid stays valid.
+static var _valid_digests: Dictionary = {}
+const VALID_DIGESTS_LIMIT := 65536
+
 static func _siege_digest(value: Variant) -> bool:
 	if not value is String or value.length() != 64: return false
+	if _valid_digests.has(value): return true
 	for offset: int in value.length():
 		if not "0123456789abcdef".contains(value.substr(offset, 1)): return false
+	if _valid_digests.size() >= VALID_DIGESTS_LIMIT: _valid_digests.clear()
+	_valid_digests[value] = true
 	return true
 
 
@@ -580,11 +589,26 @@ static func _validate_siege_references(value: Dictionary) -> Dictionary:
 	return {"ok": true}
 
 
+## The whole snapshot's hash, remembered under the fields' own var_to_bytes encoding (2026-12-10): one snapshot is
+## hashed whole when it is made, when it is validated, when the registry holding it is validated at the commit and
+## when the next refresh validates it as the existing one (a captain's raid day: 18,000 whole hashes, 54 s). Equal
+## bytes are the same value (types, key order, exact numbers, Objects by instance id), as for _siege_persisted_hash.
+## Version 1 snapshots keep the legacy hash, unremembered. The memo is dropped whole at its limit.
+static var _source_hash_memo: Dictionary = {}
+const SOURCE_HASH_MEMO_LIMIT := 16
+
 static func _siege_source_hash(value: Dictionary) -> String:
 	var fields := {}
 	for field: String in SIEGE_FIELDS:
 		if field != "source_sha256": fields[field] = value[field]
-	return _siege_legacy_hash(fields) if int(value["version"]) == 1 else _siege_hash(fields)
+	if int(value["version"]) == 1: return _siege_legacy_hash(fields)
+	var key := var_to_bytes(fields)
+	var known: Variant = _source_hash_memo.get(key)
+	if known != null: return known
+	var hashed := _siege_hash(fields)
+	if _source_hash_memo.size() >= SOURCE_HASH_MEMO_LIMIT: _source_hash_memo.clear()
+	_source_hash_memo[key] = hashed
+	return hashed
 
 
 static func _siege_person_ref(lab: TerrainLab, identity: int) -> Dictionary:
