@@ -51,11 +51,15 @@ static func observe(ledger: Dictionary, receipt: Dictionary) -> Dictionary:
 		return _fail("INVALID_OBSERVATION")
 	if ledger.observations.has(str(receipt.id)):
 		return {"ok": ledger.observations[str(receipt.id)] == receipt, "code": "ALREADY_APPLIED" if ledger.observations[str(receipt.id)] == receipt else "OBSERVATION_CONFLICT"}
-	if ledger.observations.size() >= 65536:
-		for key: Variant in ledger.observations.keys():
-			if float(ledger.observations[key].get("expires_at", INF)) < float(receipt.game_time):
-				ledger.observations.erase(key)
-		if ledger.observations.size() >= 65536: return _fail("OBSERVATION_CAPACITY")
+	# A receipt that expired before this one's game time is read by nobody: view() skips it, and every lookup by id
+	# (a carried report, command or nation command) takes a receipt that view() chose at the same world time. Officers
+	# record a feature again once their hour-long sighting expires, so the expired ones were a stream that only the
+	# 65,536 cap ended: 2,593 of them on day 75 of a game, every view() sorting them all, an hourly evaluation viewing
+	# once per officer and feature (found 2026-12-10: 26 s of a 98 s game day in a day-75 town, 7 s once pruned).
+	for key: Variant in ledger.observations.keys():
+		if float(ledger.observations[key].get("expires_at", INF)) < float(receipt.game_time):
+			ledger.observations.erase(key)
+	if ledger.observations.size() >= 65536: return _fail("OBSERVATION_CAPACITY")
 	ledger.observations[str(receipt.id)] = receipt.duplicate(true)
 	return {"ok": true, "code": ""}
 

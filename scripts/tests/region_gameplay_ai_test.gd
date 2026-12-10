@@ -57,6 +57,30 @@ func _run() -> void:
 	untrusted.id = "truth"
 	untrusted.source = "saved_site_truth"
 	_check(not bool(AI.observe(ledger, untrusted).ok), "Saved Site truth is not policy intel")
+	# An insert drops the receipts that expired before its game time (2026-12-10: officers' hour-long feature sightings
+	# piled up to 2,593 expired receipts by day 75, every view() sorting them all). Live receipts, a receipt that expires
+	# exactly at the insert, idempotence and every view stay as they were.
+	var pruned := Clock.empty_registry()
+	var edge := receipt.duplicate(true)
+	edge.id = "seen-edge"
+	edge.object = "edge-site"
+	edge.expires_at = 100.0
+	var long_seen := receipt.duplicate(true)
+	long_seen.id = "seen-long"
+	long_seen.object = "far-site"
+	long_seen.expires_at = 500.0
+	_check(bool(AI.observe(pruned, receipt).ok) and bool(AI.observe(pruned, edge).ok) and bool(AI.observe(pruned, long_seen).ok), "Three original receipts admitted")
+	var before_insert := AI.view(pruned, 10, 100.0)
+	var later := receipt.duplicate(true)
+	later.id = "seen-later"
+	later.game_time = 100.0
+	later.expires_at = 160.0
+	_check(bool(AI.observe(pruned, later).ok) and not pruned.observations.has("seen-1") and pruned.observations.has("seen-edge")
+		and pruned.observations.has("seen-long") and pruned.observations.has("seen-later"), "An insert drops only the receipts that expired before it")
+	var after_insert := AI.view(pruned, 10, 100.0)
+	_check(after_insert.get("far-site") == before_insert.get("far-site") and after_insert.get("edge-site") == before_insert.get("edge-site")
+		and str(after_insert.get("target-site", {}).get("id", "")) == "seen-later" and after_insert.size() == 3, "Views keep every live receipt across the prune")
+	_check(str(AI.observe(pruned, later).code) == "ALREADY_APPLIED" and pruned.observations.size() == 3, "Idempotence holds after a prune")
 	var report_receipt := receipt.duplicate(true)
 	report_receipt.id = "report-1"
 	report_receipt.receiver = 11
