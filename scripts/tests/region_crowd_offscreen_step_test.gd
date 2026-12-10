@@ -289,6 +289,12 @@ func _run() -> void:
 	var origin_site: Vector2i = journey_slot._coordinate(journey_host.terrain).site
 	var effective: Dictionary = journey_slot.effective_site_path(origin_site)
 	if not _check(effective.ok and not str(effective.path).is_empty(), "the checkpointed origin file is on the slot path", effective): return
+	# The slot keeps a Site file it has read and verified in full, and serves a later read of the same bytes as a copy
+	# without the native crowd candidate (01365fcd: no product caller reads it). The map steps' own checkpoint and read
+	# can leave the checkpointed bytes kept; this check is about the file itself, so the kept copy is dropped and the slot
+	# reads and verifies the file in full.
+	print("REGION_CROWD_OFFSCREEN_STEP reread: kept copy dropped ", journey_slot._verified_site_files.has(str(effective.path)))
+	journey_slot._verified_site_files.erase(str(effective.path))
 	var reread: Dictionary = journey_slot._load_checked(str(effective.path), origin_site)
 	if not _check(reread.get("ok", false) == true, "the origin reloads through the slot read path", reread): return
 	var reloaded_native: Variant = reread.get("crowd_native")
