@@ -229,11 +229,33 @@ static func make(state: Dictionary, context: Dictionary, owners: Dictionary) -> 
 	if not supported(owners): return Runtime.fail("INVALID_REGION_OWNERS")
 	var normalized: Dictionary = _json_write_state(state)
 	if not normalized.ok: return normalized
+	keep_exact_fire_watermark(state, normalized.state)
 	# The owner graph is written detached and settled through the same save codec as the state (CC-102),
 	# so a reload returns exactly these values. Live owners are not changed.
 	var settled_owners: Dictionary = _json_write_state(owners)
 	if not settled_owners.ok: return settled_owners
 	return Runtime.ok("", {"state": normalized.state, "snapshot": {"version": 1, "context": checked.context, "owners": wire(settled_owners.state), "state_hash": state_hash(normalized.state)}})
+
+## The settled state keeps the Site's exact fire watermark seconds (2026-12-11). Godot's JSON reader gives some doubles
+## back one ULP off, and past 8,192 action seconds one ULP (1.8e-12 s) is more than the Lab's ACTION_TIME_EPSILON. An owner
+## bind adopts this settled state as the bound original's Site (TerrainLab target.site = capture.state), so a watermark
+## read back one ULP past the world fire clock refused every later step (REGION_OWNER_FIRE_SOURCE): found on day 106 of a
+## captain world, when a band left its lair to raid (lair watermark 9600.57239583388, bits 40c2c04944444571, world clock
+## 9600.572395833879, 40c2c04944444570). A reload of the written file restores the index's exact seconds the same way
+## (RegionSaveSlot.restore_exact_fire_watermark). Only a difference within the validated 1e-8 s that the state hash does
+## not see (_hash_number, 12 significant digits) is the codec's: a value the reader moves across an integer (0.9999999999999999
+## reads back 1.0, which hashes as an integer) and any other value stay as the settle read them, so the written snapshot
+## still authenticates on every reload.
+static func keep_exact_fire_watermark(source: Dictionary, settled: Dictionary) -> void:
+	var exact: Variant = source.get("fire_settlement")
+	var mark: Variant = settled.get("fire_settlement")
+	if not exact is Dictionary or not mark is Dictionary: return
+	for field: String in ["action_seconds", "game_seconds"]:
+		var value: Variant = exact.get(field)
+		var read: Variant = mark.get(field)
+		if not (value is float or value is int) or not (read is float or read is int): continue
+		if float(value) == float(read) or absf(float(value) - float(read)) > 0.00000001: continue
+		if _hash_number(float(value)) == _hash_number(float(read)): mark[field] = float(value)
 
 ## Preserve typed detached state while settling floats with Store.save's codec.
 ## A number Godot's JSON parser never reads back as the double it wrote (some values under 1e-7, e.g. a Site phase of
