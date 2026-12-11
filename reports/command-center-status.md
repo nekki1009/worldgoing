@@ -1,7 +1,18 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-11 05:40（台北）
+更新：2026-12-11 08:40（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-11 08:40（台北）第 135 到 165 日：兩個世界在六月第一場暴風雨存不了檔（單精度的風，634ec890）；隊長 9 的村子聚落長戰死後鄉勇沒人解編、4 人餓死（cfad6da3，行為改變已告知可否決）；六個世界接著跑到第 195 日
+- BREADTH7（05:33–06:16）：六個世界第 105→135 日全過、沒報錯，記憶體 2.3–2.6 GB 持平。保留在 `evidence/BREADTH1210B/<角色><編號>_piece5`。
+- PROFDAY1、STEPW1（06:18–06:23）：村長 6 第 135 日平常一日 33 秒、2,890 步，每步都已是最寬的 30 遊戲秒（步數沒得省），每步約 11.8 毫秒，前三是工作收集、步後檢查、人群步進。每個函式自身時間的探針已備好（`.godot-temp/probe/selftime_1211`、清單 `SELF1211.json`），還沒跑。
+- BREADTH8（06:24–07:03）：第 135→165 日，村長 6、村長 10、領袖 7、酋長 8 全過（`_piece6`）。村長 1 第 156 日存不了檔、隊長 9 第 154 日步進出錯，都是 `INVALID_FIRE_WEATHER`（失敗的保留改名為 `head1_piece6_failed`、`captain9_piece6_failed`；早先誤標成 head10，634ec890 的提交說明也寫成村長 10，實際是村長 1）。
+- 暴風雨的風（634ec890）：`SiteClimate.wind` 回傳單精度 Vector2，暴風雨強度 1，換成雙精度平方和可到 1 + 5e-8（找到的一列 0.43837118148803711, -0.89879405498504639，平方和 1.000000046）。寫入時用單精度量長度通過，存檔驗證用雙精度對 1 + FIRE_EPS（1e-9）就拒絕。暴風雨六月起（世界第 151 日左右），每個世界遲早會碰到。改成 `SiteRuntime.FIRE_WIND_EPS`（1e-6），寫入與驗證用同一個雙精度平方和。新測試 `site_fire_weather_storm_wind_test`（找到的那列走寫入、存檔、JSON 讀回；兩年每月每種天氣的風全驗；長 0.1% 的風仍拒絕），火勢與天氣 6 項全過（STORM1），村長 1 從第 155 日存檔接著跑過第 156 日。
+- 鄉勇（cfad6da3）：隊長 9 的村子第 150 日被劫，聚落長戰死，營務官原本就空著，`SiteMilitia.authority` 回 `OFFICE_PAUSED`，`_militia_auto` 直接返回，被徵召的村民一直留在守軍隊（自帶補給的隊伍，有房子的人領不到每日口糧），第 153–154 日 4 人餓死，營地 81 糧、倉庫 90 糧都在。名單上還留著第 106 日就死的人（死人不能換隊 NOT_READY，每次解編都留下）。改法：沒人能決定（OFFICE_PAUSED）時，警報一過照同樣規則（沒敵情、沒打鬥）自己解編；有決定者照舊由他決定（玩家當首長仍自己決定）；死人跳過。`site_militia_crowd_test` 多 6 項，舊程式紅跑在最後一項不過。鄉勇、鄉勇群眾、住家群眾、劫掠避難、四種開局、派系、試玩劇本、NPC 抵達續跑全過（MILFIX1、MILFIX2）。隊長 9 從第 135 日帶兩個修正重跑 30 日到第 165 日（`captain9_piece6c`），鄉勇紀錄清掉，沒人餓死。
+- 同一次重跑第 151 日：山賊團 110 和 112 同時從東邊來劫村，兩團在東緣互打，110 的 6 人全倒，112 只救自己人，110 的 6 人倒地 4 小時後流血而死。照現行規則（戰後收治只救同派系）是合理結果，記下不改。
+- 隊長 9 第 154 日故障當時寫的存檔（以及往前 1–5 個提交，都在同一時刻）讀回會停在 `STALE_REGION_PARTY_MODE`（terrain_lab.gd 約 14838 行，劫掠隊的區域模式和證明對不上）。修好後從第 135 日重跑不會走到那個狀態，當作故障時的存檔不可續跑，沒再追。
+- BREADTH9（08:32 起）：村長 1 第 135→165 日、其他五個世界第 165→195 日（`_piece7`），紀錄在 `logs9`。
+- 本機提交、未推送：7efb4e58、b2ddc42b、12a6bbcb、634ec890、cfad6da3 和這份看板。下一步：BREADTH9 結果；之後跑 SELF1211 找結果完全一樣的省法；下次全套加入 region_checkpoint_exact_watermark_test、site_fire_weather_storm_wind_test、region_fire_watermark_exact_test、region_verified_site_file_test。
 
 ## 2026-12-11 05:40（台北）六個世界跑到第 105 日都沒報錯、沒人死；隊長 9 的世界第 106 日山賊出寨時世界停住，原因是區域快照的 JSON 讀回把賊寨火攻水印多算 1 個最小單位，已修（b2ddc42b）
 - BREADTH5（01:30–02:18）、BREADTH6（02:18–03:02）：六個世界從第 45 日跑到第 75 日、再到第 105 日，全過、沒人死。保留在 `evidence/BREADTH1210B/<角色><編號>_piece3`、`_piece4`，紀錄在 `logs5`、`logs6`。
