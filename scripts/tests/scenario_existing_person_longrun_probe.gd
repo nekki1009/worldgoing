@@ -347,7 +347,7 @@ func _run() -> void:
 		return _fail("refused", RegionEntry.menu_message)
 	change_scene_to_file(SITE)
 	var lab: TerrainLab = null
-	var deadline := Time.get_ticks_msec() + 600000
+	var deadline := Time.get_ticks_msec() + int(float(_arg("born-seconds", "600")) * 1000.0) # `--born-seconds=N`: how long the opening may take
 	while Time.get_ticks_msec() < deadline:
 		await process_frame
 		var scene := current_scene as TerrainLab
@@ -355,7 +355,17 @@ func _run() -> void:
 		if scene != null and scene.site_controller != null and scene.site_controller.region_slot != null and scene.site_controller._boot_request.is_empty() and scene.crowd_site != null and scene.crowd_site.active:
 			lab = scene
 			break
-	if lab == null: return _fail("not born")
+	if lab == null:
+		# What the opening waits on (2026-12-11: a world whose fire clock started past 65536 s never opened, silently).
+		var opening := current_scene as TerrainLab
+		var held := {"menu": str(RegionEntry.menu_message), "scene": str(current_scene.name) if current_scene != null else ""}
+		if opening != null and opening.site_controller != null:
+			held["boot"] = opening.site_controller._boot_request.keys()
+			held["slot"] = opening.site_controller.region_slot != null
+			held["crowd"] = opening.crowd_site != null and opening.crowd_site.active
+			held["message"] = str(opening.site_controller.message.text) if opening.site_controller.message != null else ""
+			held["refused"] = opening.get_meta(&"last_refused_result") if opening.has_meta(&"last_refused_result") else null
+		return _fail("not born", held)
 	for _frame: int in range(5): await process_frame
 	var controller: SiteController = lab.site_controller
 	var slot: RegionSaveSlot = controller.region_slot
