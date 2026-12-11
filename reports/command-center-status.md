@@ -1,7 +1,16 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-12 03:10（台北）
+更新：2026-12-12 04:15（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-12 04:15（台北）酋長 8 第 833 日讀檔後第一步就被拒（CLOCK_CONTRACT，世界時鐘和步終點差一個最小單位），已修（b3dcd249）
+- BREADTH22（03:06–03:48）：村長 6、領袖 7、村長 1 到第 585 日，村長 10 到第 604 日，隊長 4 到第 195 日，全過、沒人死。酋長 8 從 `chief8_piece18`（第 833 日）讀進來第一步就 `CLOCK_CONTRACT`「原 consumer 完成端點與已發布 journal 不同」，單獨重跑也一樣（每次都中）。
+- 診斷（CONSUMER1，`.godot-temp/probe/consumer_clock` 修補 region_save_slot.gd）：分鐘結束那一步，世界時鐘 71971260.0，這一步發布的終點 71971259.999999985，差一個最小單位 1.49e-8。世界加的是這一步照動作寬度算的遊戲秒（`record_completed_active_step`），終點是起點加「要求的」遊戲秒（從會飄的 Site 分鐘相位算出的分鐘結束），兩條加法落在相鄰兩格。2^26 以前一格最多 7.45e-9，在 1e-8 內，一直沒被看見。用 8b70f843 之前的 terrain_lab 跑那一次剛好沒碰到（步怎麼切不同），所以不是上一個修正引起的。
+- 修正 b3dcd249：`RegionSaveSlot.clock_tolerance(a, b)` = 1e-8 或時間的 1e-15（4.5 到 9 個最小單位，跟 `TerrainLab._replay_pending_residue` 一樣），取大的；約第 115 日以前不變。用在同一個終點的兩個世界時間：consumer 提交、冷原地點水印與吸附、公式進度起點、隊伍進度終點。新測試 region_clock_endpoint_ulp_test（空存檔槽，不開世界）：找到的終點收下，差 1e-6 拒，小時鐘差 2e-8 照舊拒；紅測（舊 region_save_slot.gd）CLOCK_CONTRACT。
+- 驗證：修正版讓酋長 8 從第 833 日跑 30 日全過（ENDPOINT1，`chief8_endpoint_green1`，第 863 日）；相關 26 項加日誌存檔、劫掠公式兩項長測全過（ENDPOINT2，04:02–04:11）。
+- 還沒碰到但同一類：隊伍時鐘的 `PARTY_CLOCK_EPSILON`（註解寫明「可差最後一位」）與 region_save_slot 裡隊伍 upkeep 對世界時鐘的 1e-8 比較。其他世界約 4–5 小時後過 2^26，碰到再修。
+- BREADTH23（04:11 起）：酋長 8 `chief8_endpoint_green1`→`chief8_piece20`（90 日），其餘照常（隊長 4 每段 15 日）。
+- 本機提交、未推送：到 b3dcd249 和這份看板（12/10 推送後共 16 個）。下次全套加入 region_step_width_substep_test、region_clock_span_tolerance_test、region_clock_endpoint_ulp_test。
 
 ## 2026-12-12 03:10（台北）酋長 8 過了動作時鐘 65536 秒；第 776 日世界時間過 2^26 秒那一步被拒（REGION_OWNER_CLOCK），已修（8b70f843）
 - BREADTH16–20（12/11 20:48–12/12 01:42）：六個世界五輪全過、沒人死。酋長 8 第 743 日過了動作時鐘 65536 秒（66882 秒），937022bb 守住。電腦 00:20–01:40 慢速（每日慢一倍），隊長 4 那段 20 日跑 3467 秒，世界存好了（第 165 日）但收尾超過 3600 秒上限，之後一次 15 日。
