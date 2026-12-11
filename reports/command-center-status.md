@@ -1,7 +1,15 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-11 08:40（台北）
+更新：2026-12-11 11:15（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-11 11:15（台北）六個世界都到第 225 日（村長 1 到第 195 日）；村長 6 第 182 日停住，原因是動作時鐘越過 16384 秒那一步寬了 1.334e-12，已修（d1c4ec24）
+- BREADTH9（08:32–09:15）：酋長 8、村長 10、隊長 9、領袖 7 第 165→195 日、村長 1 第 135→165 日全過、沒人死（`_piece7`、`head1_piece6`）。村長 6 第 182 日 00:31 停住：`INVALID_NATIVE_BEGIN_WINDOW … action 0.03333333333467`（保留 `head6_piece7_failed`，含停住前的存檔）。
+- 原因：區域步進的寬度是世界火攻時鐘（`control.fire_clock.action_seconds`，每步加 1/30，平常一日約 96 秒，一倍速每玩一秒加一秒）終點減起點，捨入到那個時鐘。過了 16384 秒，半個最小單位就比 `ACTION_TIME_EPSILON`（1e-12）寬：越過 16384 的那一步對某些起點正好是 1/30 + 1.334e-12（Python 驗算和找到的數一模一樣），過 65536 秒後每一步都是 1/30 + 6.79e-12，等於一倍速玩約 18 小時後世界一定停住。村長 6 第 182 日存檔時時鐘 16382.19 秒。從存檔讀回、從第 165 日單獨重跑（NBWIN1–3，帶診斷）都沒重現：哪幾步被切開跟當時電腦快慢有關，時鐘落點不同。
+- 修正（d1c4ec24）：`TerrainLab.ACTION_WIDTH_EPSILON`（1e-9），跟區域存檔與火攻切片本來的上限一樣，用在四處步寬檢查（共同步進、實體射擊、原生開步窗口規則、`prepare_native_begin_ranged`）。新測試 `region_action_width_ulp_test`（跨 16384、32768、65536 與 65536 之後的捨入；窗口規則與群眾地點都收那個寬度、仍拒 1/30 + 2e-9），舊程式紅跑在窗口那項不過。原生步進、圍城、保留批次、三個船程、工作流程、火攻水印 9 項全過（WIDTH1、WIDTH2），村長 6 第 165→195 日重跑全過。
+- 試著讓新世界的火攻時鐘從 65536 秒或 1048576 秒開始（探針 `--patch` 改 `_new_fire_clock`，`.godot-temp/probe/old_clock`）：世界開不出來（同樣的修補用 0 秒就開得出來），新世界的建立假設時鐘從 0 起，這條捷徑不可行。長跑世界大約第 680 日會自然到 65536 秒。探針新增 `--born-seconds=N`，開不出世界時印出原因。
+- BREADTH10（10:27–11:10）：六個全過，酋長 8、村長 6、村長 10、隊長 9、領袖 7 到第 225 日，村長 1 到第 195 日（`_piece8`、`head1_piece7`）。只有隊長 9 的村子第 211 日劫村時 1 位村民在打鬥中被殺；這個村子從第 106 日起已被劫多次，十位村民剩兩、三位，是平衡上的觀察，不是錯誤。記憶體 2.29–2.62 GB 持平。
+- 本機提交、未推送：7efb4e58、b2ddc42b、12a6bbcb、634ec890、cfad6da3、83dc2287、d1c4ec24 和這份看板。下一步：SELF1211 每個函式自身時間；之後六個世界再往前。下次全套加入 region_checkpoint_exact_watermark_test、site_fire_weather_storm_wind_test、region_fire_watermark_exact_test、region_verified_site_file_test、region_action_width_ulp_test。
 
 ## 2026-12-11 08:40（台北）第 135 到 165 日：兩個世界在六月第一場暴風雨存不了檔（單精度的風，634ec890）；隊長 9 的村子聚落長戰死後鄉勇沒人解編、4 人餓死（cfad6da3，行為改變已告知可否決）；六個世界接著跑到第 195 日
 - BREADTH7（05:33–06:16）：六個世界第 105→135 日全過、沒報錯，記憶體 2.3–2.6 GB 持平。保留在 `evidence/BREADTH1210B/<角色><編號>_piece5`。
