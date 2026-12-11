@@ -1,7 +1,17 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-11 21:00（台北）
+更新：2026-12-12 03:10（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-12 03:10（台北）酋長 8 過了動作時鐘 65536 秒；第 776 日世界時間過 2^26 秒那一步被拒（REGION_OWNER_CLOCK），已修（8b70f843）
+- BREADTH16–20（12/11 20:48–12/12 01:42）：六個世界五輪全過、沒人死。酋長 8 第 743 日過了動作時鐘 65536 秒（66882 秒），937022bb 守住。電腦 00:20–01:40 慢速（每日慢一倍），隊長 4 那段 20 日跑 3467 秒，世界存好了（第 165 日）但收尾超過 3600 秒上限，之後一次 15 日。
+- 記憶體：各世界每段結束時 2.29–2.48 GB，每 30 日多 1–6 MB，跟存檔變大一致；物件、節點數持平。
+- BREADTH21（01:43–02:50）：村長 6、領袖 7、村長 1 到第 555 日，村長 10 到第 574 日，隊長 4 到第 180 日，全過。酋長 8 第 776 日停住：世界時間 67108832 秒（2^26 − 32），每次重試都 `REGION_OWNER_CLOCK`。
+- 原因：`TerrainLab._region_original_interval_guard` 拿區間的遊戲時長（game_end − game_begin）對動作時長換成的遊戲秒（game_seconds(action_end − action_begin) × 倍率），固定容許 1e-8。兩個時鐘的兩端都只準到自己大小的最後一位：世界秒過 2^26（第 776.7 日）一個最小單位是 1.49e-8，x16 時動作時鐘的最小單位放大 960 倍。用存檔的時鐘照 1/30 步模擬，跨過 2^26 那一步差 1.397e-8。要看步怎麼切：同一段單獨重跑和兩份診斷版（`.godot-temp/probe/owner_clock`）都過了 2^26 沒停。
+- 修正 8b70f843：`TerrainLab.interval_span_tolerance(interval, speed)` = 1e-8 + 兩倍（遊戲端的最小單位上限 + 動作端的最小單位換成遊戲秒），2^26 時約 7e-8。用在三處：擁有者檢查（REGION_OWNER_CLOCK）、公式區間（REGION_FORMULA_CLOCK）、冷火場重播的日誌檢查（CLOCK_CONTRACT）。新測試 region_clock_span_tolerance_test：跨 2^26 的那一步不再因時鐘被拒，差 1e-6 或換倍率仍被拒；紅測（舊 terrain_lab.gd）被拒 REGION_OWNER_CLOCK。
+- 驗證：修正版從停住前的存檔（`evidence/BREADTH1210B/chief8_stall776`）跑過 2^26 再 5 日全過（CLKOWN1）；相關 24 項（新測試、步寬兩項、船隊四項、圍城原生、跑步疲勞窗、工作流程、保留批次、火攻水印／時鐘／日誌、旅行、船上糧食、帶回情報、共同步重播、冷重播、合併日誌列、戰鬥兩項、殘差、輸入）全過（SPAN2，02:57–03:04）。
+- 還有很多固定 1e-8 的世界時間比較，大多比的是同一個值的副本（差 0）；之後長跑碰到再看。下一個世界時間關口 2^27 秒在第 1553 日。
+- 本機提交、未推送：7efb4e58、b2ddc42b、12a6bbcb、634ec890、cfad6da3、83dc2287、d1c4ec24、fd086788、29ecff84、560be098、937022bb、e0382f6f、8b70f843 和這份看板。下次全套加入 region_step_width_substep_test、region_clock_span_tolerance_test。下一步：六個世界接著跑（酋長 8 從 `chief8_piece18` 第 833 日）。
 
 ## 2026-12-11 21:00（台北）全套 981 項全過；火攻索引省法（560be098）；酋長 8、村長 10 第 363、364 日停住，原因是動作時鐘越過 32768 秒那一步寬了 3.15e-12，被切成一整步加一個小步，已修（937022bb）
 - FULL_1211A（11:15–14:22，到 29ecff84）981/981 全過，含今天新加的 3 項。
