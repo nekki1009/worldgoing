@@ -1,7 +1,16 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-12 04:15（台北）
+更新：2026-12-12 05:55（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-12 05:55（台北）同類時鐘檢查全面改（5df10bd6）；圍城階段測試回歸找到原因並修（2f6d6052）；全套 FULL_1212A_H 05:51 起
+- BREADTH23（04:11–04:58）全過、沒人死：酋長 8 到第 953 日（`chief8_piece20`），村長 6、領袖 7 到第 615 日（`piece21`），村長 1 到第 615 日、村長 10 到第 634 日（`piece20`），隊長 4 到第 210 日（`captain4_piece11`）。
+- 5df10bd6（b3dcd249 的後續）：「和世界時鐘是同一個時間點」的檢查共 70 處（save slot 51、terrain_lab 13、gameplay_clock 4、route 2）改用 `RegionSaveSlot.clock_tolerance`；約第 115 日以前不變。`PARTY_CLOCK_EPSILON` 的註解早就寫了「可能差最後一位」，2^26 以後最後一位是 1.49e-8。新測試 region_clock_endpoint_sweep_test（begin_permit 紅綠）。相關 82 項除圍城階段測試外全過。
+- 圍城階段測試（region_siege_original_phase_test）失敗：拿掉 5df10bd6 一樣失敗；逐檔換回 29ecff84 找到是 937022bb（一步比 1/30 多一點捨入量時算一步）。快照比對診斷（`.godot-temp/probe/snapdiff`）：唯一差別是 `fire_settlement.game_seconds` 1974.0 → 1973.9999999999998。地點水印停在整數下一個最小單位，存檔 JSON 讀回成 1974.0，`restore_exact_fire_watermark`（b2ddc42b）又還原成精確值，跨過整數後雜湊（整數精確、其他 12 位有效數字）對不上，checkpoint 自己讀回就 CORRUPT_REGION_SNAPSHOT。長期世界的分鐘結束（71971259.999999985）也會這樣。
+- 2f6d6052：還原只在兩個值雜湊相同時做（和建立快照時 `keep_exact_fire_watermark` 同一規則），`RegionCheckpoint.same_hash_number`。新測試 region_fire_watermark_integer_test（數值用 2 的次方算：Godot 讀 17 位小數字面值也不精確）。圍城階段與水印、時鐘相關 13 項全過。
+- 教訓：937022bb 之後只跑了 21 項相關測試，圍城階段測試不在其中；這兩天的時鐘修正（937022bb、8b70f843、b3dcd249、2f6d6052、5df10bd6）都要等 FULL_1212A_H（987 項，含新 6 項；c2 清除交易、sustain parity、CA01 三列改用新 id）。
+- 本機提交、未推送：到 5df10bd6 和這份看板（12/10 推送後共 19 個）。
+- 下一步：FULL 全過後，六個世界從上面的資料夾接著跑；村長們約再 160 日過 2^26，特別看劫掠、商隊。
 
 ## 2026-12-12 04:15（台北）酋長 8 第 833 日讀檔後第一步就被拒（CLOCK_CONTRACT，世界時鐘和步終點差一個最小單位），已修（b3dcd249）
 - BREADTH22（03:06–03:48）：村長 6、領袖 7、村長 1 到第 585 日，村長 10 到第 604 日，隊長 4 到第 195 日，全過、沒人死。酋長 8 從 `chief8_piece18`（第 833 日）讀進來第一步就 `CLOCK_CONTRACT`「原 consumer 完成端點與已發布 journal 不同」，單獨重跑也一樣（每次都中）。
