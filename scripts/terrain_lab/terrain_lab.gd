@@ -34,6 +34,14 @@ const ACTION_TIME_EPSILON := 0.000000000001
 ## A travelling party against the world clock: the party is carried to the interval's end, the clock is the sum of the steps and
 ## may stand a last digit away (4.5e-13 at one game hour, 1.2e-10 after ten days; found 2026-11-25). As every other party check.
 const PARTY_CLOCK_EPSILON := 0.00000001
+## How far one shared step may stand past one action step (1/30 s): the Region slot's own bound for the same width
+## (RegionSaveSlot preview and step, 1/30 + 1e-9). A Region step's width is the world fire clock's end minus its begin,
+## rounded to that clock, and the clock counts every step (one second for each second played at x1, about 96 s a game
+## day flat out): past 16384 s half a ULP of it is wider than ACTION_TIME_EPSILON. Found 2026-12-11: a village head's
+## world stood still on day 182, the step crossing 16384 s was 1/30 + 1.34e-12 and the Lab refused it and every step
+## after (INVALID_NATIVE_BEGIN_WINDOW); past 65536 s every 1/30 step rounds to 1/30 + 6.8e-12. 1e-9 holds until the
+## clock passes 2^42 s.
+const ACTION_WIDTH_EPSILON := 0.000000001
 ## Accumulated minute-phase drift admitted at a step's end (action seconds); see _region_owner_action_limit.
 const PHASE_BOUNDARY_TOLERANCE := 0.00000001
 const SIMULATION_SPEEDS: Array[float] = [0.5, 1.0, 2.0, 4.0]
@@ -1848,7 +1856,7 @@ func _audio_original_shared_step(elapsed: float, replay_target: float = -1.0,
 		return SiteRuntime.fail("NO_SITE", "原 Site 尚未還原")
 	if not is_finite(elapsed) or elapsed <= 0.0 or not is_finite(simulation_speed) or simulation_speed <= 0.0:
 		return SiteRuntime.fail("INVALID_TIME", "原共同步進時間非法")
-	if elapsed > (EXCHANGE_ACTION_STEP if exchange_enabled else ACTION_STEP) + ACTION_TIME_EPSILON:
+	if elapsed > (EXCHANGE_ACTION_STEP if exchange_enabled else ACTION_STEP) + ACTION_WIDTH_EPSILON:
 		return SiteRuntime.fail("INVALID_TIME", "呼叫者須提供一個原共同步進")
 	var party_body := terrain.has_meta(&"region_party_owner")
 	if party_body and not _region_owner_interval_active:
@@ -7493,7 +7501,7 @@ func _settle_fire_impact(flight: Dictionary, event: Dictionary) -> void:
 
 func _advance_physical_ranged(delta: float) -> void:
 	if terrain == null or delta <= 0.0 or bool(terrain.site.get("paused", false)) or is_inside_tree() and get_tree().paused: return
-	if not is_finite(delta) or delta > EXCHANGE_ACTION_STEP + ACTION_TIME_EPSILON:
+	if not is_finite(delta) or delta > EXCHANGE_ACTION_STEP + ACTION_WIDTH_EPSILON:
 		push_error("Physical ranged requires one original completed action slice; advance the original Lab clock for larger deltas")
 		return
 	if _fire_committing or _fire_advancing: return
@@ -16277,7 +16285,7 @@ func _native_begin_ranged_window(phase: float, maximum: float, without_pulse: fl
 	# Unknown future RUN/P5 upper bounds provide NO minimum-effort witness.
 	for value: float in [phase,maximum,without_pulse,with_pulse]:
 		if not is_finite(value) or value<0.0: return SiteRuntime.fail("INVALID_NATIVE_BEGIN_WINDOW", "phase %s maximum %s bounds %s %s" % [phase, maximum, without_pulse, with_pulse])
-	if maximum<=0.0 or maximum>EXCHANGE_ACTION_STEP+ACTION_TIME_EPSILON \
+	if maximum<=0.0 or maximum>EXCHANGE_ACTION_STEP+ACTION_WIDTH_EPSILON \
 		or without_pulse>maximum or with_pulse>maximum:
 		return SiteRuntime.fail("INVALID_NATIVE_BEGIN_WINDOW", "phase %s maximum %s bounds %s %s" % [phase, maximum, without_pulse, with_pulse])
 	var no_due: bool = (phase+without_pulse)+ACTION_TIME_EPSILON>=EXCHANGE_QUERY_STEP
@@ -16340,7 +16348,7 @@ func prepare_native_begin_ranged(action_seconds: float, register_candidate: bool
 	if crowd_site == null or not crowd_site.active or crowd_site.crowd == null: return SiteRuntime.fail("CLOCK_NOT_READY")
 	if _fire_committing or _fire_advancing or terrain == null or not physical_ranged_enabled \
 		or not exchange_enabled or not is_finite(action_seconds) or action_seconds <= 0.0 \
-		or action_seconds > EXCHANGE_ACTION_STEP + ACTION_TIME_EPSILON:
+		or action_seconds > EXCHANGE_ACTION_STEP + ACTION_WIDTH_EPSILON:
 		return SiteRuntime.fail("INVALID_NATIVE_BEGIN_WINDOW", "site %s action %s fire %s/%s ranged %s exchange %s" % [str(terrain.site.get("id", "")) if terrain != null else "", action_seconds, _fire_committing, _fire_advancing, physical_ranged_enabled, exchange_enabled])
 	if query_override not in [-1, 0, 1] or register_candidate and query_override != -1: return SiteRuntime.fail("INVALID_NATIVE_BEGIN_WINDOW")
 	var rp: int = Time.get_ticks_usec() if combat_profile_enabled else 0 # Optional counters only; never a clock.
