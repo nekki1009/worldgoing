@@ -68,7 +68,7 @@ static func validate_registry(raw: Variant, world: float) -> Dictionary:
 		var raw_admission: Variant = rules.call("validate_siege_metadata", battle.get("siege"))
 		if not raw_admission is Dictionary: return fail("INVALID_SIEGE_SOURCE", "原攻城快照准入未回傳合法結果")
 		var admitted: Dictionary = raw_admission
-		if not admitted.ok or str(battle.get("phase", "")) != str(battle.siege.phase) or str(battle.get("site_id", "")) != str(battle.siege.source.owner) or float(battle.siege.source.game_seconds) > world + 0.00000001 or str(battle.get("mode", "")) not in ["cold_exact", "materializing", "live", "dematerializing", "committed-unbound"]:
+		if not admitted.ok or str(battle.get("phase", "")) != str(battle.siege.phase) or str(battle.get("site_id", "")) != str(battle.siege.source.owner) or float(battle.siege.source.game_seconds) > world + RegionSaveSlot.clock_tolerance(world) or str(battle.get("mode", "")) not in ["cold_exact", "materializing", "live", "dematerializing", "committed-unbound"]:
 			return fail("INVALID_SIEGE_SOURCE", "原四階段 siege source／version／phase 未准入")
 	return {"ok": true}
 
@@ -141,7 +141,7 @@ static func prune_completed_evaluations(registry: Dictionary, before: float) -> 
 ## checkpoint context validator (site_region_checkpoint.gd) all use it, so an
 ## event the dispatcher hands out can also be listed in a context at that world.
 static func reached(at: float, world: float) -> bool:
-	return at <= world + 0.00000001
+	return at <= world + RegionSaveSlot.clock_tolerance(world)
 
 static func pending_at(registry: Dictionary, world: float) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
@@ -187,7 +187,7 @@ static func validate_mode(value: Variant, owner: String, world: float) -> Dictio
 		return fail("REGION_MODE", "模式／來源／後端非法")
 	for field: String in ["game_seconds", "action_seconds", "tactical_until_action"]:
 		if not seconds(value[field]): return fail("REGION_MODE", "模式完成端點非法")
-	if float(value.game_seconds) > world + 0.00000001: return fail("REGION_MODE", "模式水印超前世界")
+	if float(value.game_seconds) > world + RegionSaveSlot.clock_tolerance(world): return fail("REGION_MODE", "模式水印超前世界")
 	if not value.activation.is_empty() and (str(value.activation.get("owner", "")) != owner or str(value.activation.get("mode", "")) != str(value.mode) or int(value.activation.get("mode_revision", -1)) != int(value.revision)):
 		return fail("REGION_MODE", "模式啟用收據來源不同")
 	return {"ok": true}
@@ -213,7 +213,7 @@ static func begin_permit(registry: Dictionary, owner: String, mode: String, gene
 	if not checked.ok: return checked
 	if str(value.mode) != mode or mode not in ["live", "cold_exact", "formula_active"] or int(value.generation) != generation or str(value.consumer) != consumer or value.activation.get("complete") != true:
 		return fail("REGION_PERMIT", "來源／模式／原 consumer 未准入")
-	if absf(float(value.game_seconds) - world) > 0.00000001 or absf(float(value.action_seconds) - action) > 0.00000001:
+	if absf(float(value.game_seconds) - world) > RegionSaveSlot.clock_tolerance(world) or absf(float(value.action_seconds) - action) > 0.00000001:
 		return fail("REGION_PERMIT", "原 consumer 與世界完成端點不同")
 	if not player_barrier(registry, world, held_player_death_ids).is_empty(): return fail("PLAYER_BARRIER", "玩家事件尚未處理，不能推新區間")
 	return {"ok": true, "owner": owner, "mode": mode, "mode_revision": int(value.revision), "generation": generation, "runtime_revision": int(registry.revision), "world_game_seconds": world, "action_seconds": action, "consumer": consumer, "backend": str(value.backend)}

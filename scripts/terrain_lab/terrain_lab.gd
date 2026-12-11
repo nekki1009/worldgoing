@@ -33,6 +33,7 @@ const COLD_REPLAY_CONTINUE_BUDGET_USEC := 250000
 const ACTION_TIME_EPSILON := 0.000000000001
 ## A travelling party against the world clock: the party is carried to the interval's end, the clock is the sum of the steps and
 ## may stand a last digit away (4.5e-13 at one game hour, 1.2e-10 after ten days; found 2026-11-25). As every other party check.
+## Past 2^26 s (day 776.7) a last digit is 1.49e-8: the game time is checked with RegionSaveSlot.clock_tolerance (2026-12-12).
 const PARTY_CLOCK_EPSILON := 0.00000001
 ## How far one shared step may stand past one action step (1/30 s): the Region slot's own bound for the same width
 ## (RegionSaveSlot preview and step, 1/30 + 1e-9). A Region step's width is the world fire clock's end minus its begin,
@@ -2425,7 +2426,7 @@ func replay_site_to(target_game_seconds: float, budget_usec: int = 0, max_steps:
 		var final_settlement: Dictionary = terrain.site.get("fire_settlement", {})
 		if not final_interval.is_empty() or int(final_settlement.get("sequence", -1)) != _fire_replay_end_sequence \
 				or absf(float(final_settlement.get("action_seconds", -1.0)) - _fire_replay_end_action) > 0.00000001 \
-			or absf(float(final_settlement.get("game_seconds", -1.0)) - _fire_replay_end_game) > 0.00000001:
+			or absf(float(final_settlement.get("game_seconds", -1.0)) - _fire_replay_end_game) > RegionSaveSlot.clock_tolerance(_fire_replay_end_game):
 			return SiteRuntime.fail("CLOCK_CONTRACT", "冷火場未消費完整固定 journal 端點")
 	_region_formal_duty_due(target_game_seconds)
 	var parent: TerrainLab = get_parent() as TerrainLab
@@ -10323,7 +10324,7 @@ func _region_gameplay_boundary_location(controller: String, token: String, party
 	var slot: RegionSaveSlot = site_controller.region_slot if site_controller != null else null
 	if slot == null or expected_slot == null or expected_slot.get_ref() != slot: return SiteRuntime.fail("WRONG_BOUNDARY_SLOT")
 	if controller not in ["player", "npc"] or party.get("controller") != controller or party.get("party_id") != token: return SiteRuntime.fail("INVALID_BOUNDARY_OWNER")
-	if absf(float(event.get("at", -1.0)) - float(slot.control.logical_game_seconds)) > 0.00000001: return SiteRuntime.fail("STALE_REGION_CONTACT")
+	if absf(float(event.get("at", -1.0)) - float(slot.control.logical_game_seconds)) > RegionSaveSlot.clock_tolerance(float(slot.control.logical_game_seconds)): return SiteRuntime.fail("STALE_REGION_CONTACT")
 	var requested: Variant = event.get("payload", {}).get("site", [coordinate.x, coordinate.y])
 	if not requested is Array or requested.size() != 2 or requested[0] != coordinate.x or requested[1] != coordinate.y: return SiteRuntime.fail("WRONG_BOUNDARY_SITE")
 	var actual: Dictionary = slot.region_original_party_runtime_proof(token, party)
@@ -11658,7 +11659,7 @@ func prepare_region_party_original_owner(token: String, party: Dictionary, slot:
 	if slot == null and site_controller != null: slot = site_controller.region_slot
 	if slot == null or token != str(party.get("party_id", "")) or not RegionPartyTravel.validate_identity(party.get("content", {}).get("travel_identity")):
 		return SiteRuntime.fail("INVALID_PARTY_OWNER")
-	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(slot.control.logical_game_seconds)) > 0.00000001:
+	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(slot.control.logical_game_seconds)) > RegionSaveSlot.clock_tolerance(float(slot.control.logical_game_seconds)):
 		return SiteRuntime.fail("UNSETTLED_PARTY")
 	var selected_owner := _region_selected_party_owner(token, party, slot)
 	if not selected_owner.ok or bool(selected_owner.get("handled", false)): return selected_owner
@@ -11829,8 +11830,8 @@ func _region_party_original_action_limit(maximum: float) -> float:
 
 func _region_gameplay_party_progress(token: String, before: Dictionary, after: Dictionary, interval: Dictionary) -> Dictionary:
 	var slot: RegionSaveSlot = site_controller.region_slot
-	if slot == null or absf(float(before.upkeep.at) - float(interval.game_begin)) > 0.00000001 \
-			or absf(float(after.upkeep.at) - float(interval.game_end)) > 0.00000001:
+	if slot == null or absf(float(before.upkeep.at) - float(interval.game_begin)) > RegionSaveSlot.clock_tolerance(float(interval.game_begin)) \
+			or absf(float(after.upkeep.at) - float(interval.game_end)) > RegionSaveSlot.clock_tolerance(float(interval.game_end)):
 		return SiteRuntime.fail("CLOCK_CONTRACT", "party %s upkeep %.17f..%.17f, interval %.17f..%.17f" % [token, float(before.upkeep.at), float(after.upkeep.at), float(interval.game_begin), float(interval.game_end)])
 	var gpp: int = Time.get_ticks_usec() if combat_profile_enabled else 0 # Optional counters only; never a simulation clock.
 	var restored := prepare_region_party_original_owner(token, before, slot)
@@ -12696,7 +12697,7 @@ func _region_advance_original_travel_interval(request: Dictionary) -> Dictionary
 		outcome = slot._region_live_party_candidate(interval, selected.party) if live_body else request.candidate.call(interval)
 		if not outcome is Dictionary or not outcome.get("ok", false):
 			return _region_preflight_failure(originals, outcome if outcome is Dictionary else SiteRuntime.fail("INVALID_TRAVEL_CANDIDATE"))
-	if not outcome.get("party") is Dictionary or str(outcome.party.party_id) != token or absf(float(outcome.get("at", -1.0)) - float(interval.game_end)) > 0.00000001 or absf(float(outcome.action_seconds) - accepted) > ACTION_TIME_EPSILON:
+	if not outcome.get("party") is Dictionary or str(outcome.party.party_id) != token or absf(float(outcome.get("at", -1.0)) - float(interval.game_end)) > RegionSaveSlot.clock_tolerance(float(interval.game_end)) or absf(float(outcome.action_seconds) - accepted) > ACTION_TIME_EPSILON:
 		return _region_preflight_failure(originals, SiteRuntime.fail("TRAVEL_CLOCK_CONTRACT"))
 	# The host is included among the true cold consumers. It is never ticked
 	# separately, and the party original does not run Site work or Sustain again.
@@ -12708,7 +12709,7 @@ func _region_advance_original_travel_interval(request: Dictionary) -> Dictionary
 	var body: Variant = request.party_progress.call(token, selected.party, outcome.party, interval)
 	if not body is Dictionary or not body.get("ok", false) or not body.get("complete", false):
 		return site_controller.latch_original_step_fault(body if body is Dictionary else SiteRuntime.fail("INCOMPLETE_PARTY_PROGRESS"))
-	if body.get("token") != token or absf(float(body.get("game_seconds", -1.0)) - float(interval.game_end)) > 0.00000001 or absf(float(body.get("action_seconds", -1.0)) - float(interval.action_end)) > ACTION_TIME_EPSILON:
+	if body.get("token") != token or absf(float(body.get("game_seconds", -1.0)) - float(interval.game_end)) > RegionSaveSlot.clock_tolerance(float(interval.game_end)) or absf(float(body.get("action_seconds", -1.0)) - float(interval.action_end)) > ACTION_TIME_EPSILON:
 		return site_controller.latch_original_step_fault(SiteRuntime.fail("TRAVEL_CLOCK_CONTRACT"))
 	outcome.party = body.party
 	var recorded := slot.record_completed_region_travel_step(token, prepared, outcome)
@@ -12902,9 +12903,9 @@ func _region_gameplay_endpoint_checkpoint(payload: Dictionary = {}) -> Dictionar
 
 func _region_gameplay_player_materialize(event: Dictionary) -> Dictionary:
 	var slot: RegionSaveSlot = site_controller.region_slot
-	if slot == null or float(event.get("at", INF)) > float(slot.control.logical_game_seconds) + 0.00000001:
+	if slot == null or float(event.get("at", INF)) > float(slot.control.logical_game_seconds) + RegionSaveSlot.clock_tolerance(float(slot.control.logical_game_seconds)):
 		return SiteRuntime.fail("STALE_REGION_EVENT")
-	if float(event.at) < float(slot.control.logical_game_seconds) - 0.00000001 and not slot._region_mapped_player_death(event):
+	if float(event.at) < float(slot.control.logical_game_seconds) - RegionSaveSlot.clock_tolerance(float(slot.control.logical_game_seconds)) and not slot._region_mapped_player_death(event):
 		return SiteRuntime.fail("STALE_REGION_EVENT")
 	var queued: Dictionary = {}
 	for original: Dictionary in slot.region_registry().events:
@@ -14603,7 +14604,7 @@ func _region_validate_party_graph(data: TerrainData, party: Dictionary, graph: D
 	if not lab_cursor.ok: return lab_cursor
 	var fire := SiteRuntime.validate_fire_snapshot(data, transport.fire_state, float(lab_cursor.value.fire_action_cursor))
 	if not fire.ok: return fire
-	if absf(float(party.upkeep.get("at", -1.0)) - float(context.game_seconds)) > PARTY_CLOCK_EPSILON \
+	if absf(float(party.upkeep.get("at", -1.0)) - float(context.game_seconds)) > RegionSaveSlot.clock_tolerance(float(context.game_seconds)) \
 			or absf(float(party.upkeep.get("owner_action_seconds", -1.0)) - float(context.action_seconds)) > PARTY_CLOCK_EPSILON:
 		return SiteRuntime.fail("UNSETTLED_PARTY_GRAPH")
 	var scene := validate_region_owner_bind_payload(data, _region_party_scene_owners(owners), context)
@@ -14624,7 +14625,7 @@ func capture_region_party_owner_graph(token: String, party: Dictionary, slot: Re
 		return SiteRuntime.fail("STALE_REGION_PARTY_OWNER")
 	var clock := _region_party_capture_clock(context)
 	if not clock.ok or not clock.party: return clock if not clock.ok else SiteRuntime.fail("INVALID_REGION_PARTY_CAPTURE")
-	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(context.game_seconds)) > PARTY_CLOCK_EPSILON \
+	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(context.game_seconds)) > RegionSaveSlot.clock_tolerance(float(context.game_seconds)) \
 			or absf(float(party.upkeep.get("owner_action_seconds", -1.0)) - float(context.action_seconds)) > PARTY_CLOCK_EPSILON:
 		return SiteRuntime.fail("UNSETTLED_PARTY")
 	# Verify the actual ORIGINAL sparse body/holder closure before serialization.
@@ -14858,7 +14859,7 @@ func _region_selected_party_owner(token: String, party: Dictionary, slot: Region
 	if prior.backend != "gd" or prior.consumer not in ["original_region_travel", "original_party"] \
 			or prior.mode not in ["cold_exact", "live"] or prior.consumer == "original_region_travel" and prior.mode != "cold_exact" \
 			or int(prior.generation) != int(selected.proof.generation) \
-			or absf(float(prior.game_seconds) - float(selected.proof.game_seconds)) > 0.00000001 \
+			or absf(float(prior.game_seconds) - float(selected.proof.game_seconds)) > RegionSaveSlot.clock_tolerance(float(selected.proof.game_seconds)) \
 			or absf(float(prior.action_seconds) - float(selected.proof.action_seconds)) > 0.00000001:
 		return SiteRuntime.fail("STALE_REGION_PARTY_MODE").merged({"handled": true}, true)
 	# Fresh open clears runtime activation; the selected marker retains its

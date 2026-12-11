@@ -395,7 +395,7 @@ func open_site(site: Vector2i, starter: bool = true) -> Dictionary:
 			var hot: Dictionary = Store.validate_region_snapshot(loaded.data, {})
 			if not hot.ok: return hot
 			if not bool(hot.context.effects_complete) or str(hot.context.mode) in ["materializing", "dematerializing", "committed-unbound"]:
-				if absf(float(hot.context.game_seconds) - float(control.logical_game_seconds)) > 0.00000001:
+				if absf(float(hot.context.game_seconds) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)):
 					if not _resolve_foreign_region_barrier(loaded.data, hot.context):
 						return fail("REGION_RECOVERY_REQUIRED", "內部端點須先由已提交原 owner 接續")
 				else:
@@ -2080,7 +2080,7 @@ func _sync_cold_fire_sites() -> Dictionary:
 		var result_data: TerrainData = settled.data
 		var result_settlement: Dictionary = result_data.site.get("fire_settlement", {})
 		if str(result_settlement.get("epoch", "")) != epoch or int(result_settlement.get("sequence", -1)) != sequence \
-				or absf(float(result_settlement.get("game_seconds", -1.0)) - target) > 0.00000001:
+				or absf(float(result_settlement.get("game_seconds", -1.0)) - target) > clock_tolerance(target):
 			return fail("CLOCK_CONTRACT", "冷火場候選未到固定共同水印")
 		var fire_active := bool(result_data.get_meta(&"region_fire_active", Runtime.fire_active(result_data))) \
 			or bool(row.get("fire_active", false)) and float(result_data.site.get("combat_left", 0.0)) > 0.0
@@ -2253,7 +2253,7 @@ func _region_stamp_siege_contact(identity: String, at: float, owner: String, pay
 	return {"ok": true, "payload": stamped}
 
 func queue_region_event(identity: String, kind: String, at: float, owner: String, payload: Dictionary = {}, player: bool = false) -> Dictionary:
-	if at < float(control.logical_game_seconds) - 0.00000001: return fail("REGION_EVENT", "新事件不能倒填已完成區間")
+	if at < float(control.logical_game_seconds) - clock_tolerance(float(control.logical_game_seconds)): return fail("REGION_EVENT", "新事件不能倒填已完成區間")
 	if kind == "player_encounter" and player and payload.get("contact_receipt", {}).get("kind") == "siege_channel" and payload.has("player_token"):
 		var prior: Dictionary = {}
 		for event: Dictionary in region_registry().events:
@@ -2620,6 +2620,8 @@ static func _fail(code: String, message: String) -> Dictionary:
 ## 1e-15 of the time (4.5 to 9 units in the last place, as TerrainLab._replay_pending_residue), whichever is more.
 ## Found 2026-12-12: the chief 8 world loaded on day 833 refused its first step at the minute end CLOCK_CONTRACT
 ## (原 consumer 完成端點), the world clock 71971260.0 and the step's journal end 71971259.999999985 one ULP apart.
+## Every check that two world times are one endpoint uses it: a party, event, contact, mode or watermark carried to an
+## interval's end against the world clock, and the pending time of a settled Site.
 static func clock_tolerance(a: float, b: float = 0.0) -> float:
 	return maxf(0.00000001, maxf(absf(a), absf(b)) * 0.000000000000001)
 
@@ -3344,7 +3346,7 @@ static func validate_fire_settlement(state: Dictionary, clock: Dictionary) -> Di
 	var previous_action := float(clock.get("base_action_seconds", 0.0))
 	if int(value.sequence) < base_sequence: return _fail("MISSING_FIRE_HISTORY", "Site 水印早於保留歷程")
 	if int(value.sequence) == base_sequence:
-		if absf(float(value.action_seconds) - previous_action) > 0.00000001 or absf(float(value.game_seconds) - previous_game) > 0.00000001: return _fail("CORRUPT_FIRE_SETTLEMENT", "原 epoch 基點")
+		if absf(float(value.action_seconds) - previous_action) > 0.00000001 or absf(float(value.game_seconds) - previous_game) > clock_tolerance(previous_game): return _fail("CORRUPT_FIRE_SETTLEMENT", "原 epoch 基點")
 		return {"ok": true}
 	# The rows stand in sequence order, each beginning one after the last (validate_fire_clock above), so the first row
 	# whose last_sequence reaches the watermark is found by halving. A live Site's watermark stands in the newest row:
@@ -3366,7 +3368,7 @@ static func validate_fire_settlement(state: Dictionary, clock: Dictionary) -> Di
 		var ratio := float(offset) / int(row.steps)
 		previous_action = lerpf(float(row.action_begin), float(row.action_end), ratio)
 		previous_game = lerpf(float(row.game_begin), float(row.game_end), ratio)
-		if absf(float(value.action_seconds) - previous_action) > 0.00000001 or absf(float(value.game_seconds) - previous_game) > 0.00000001: return _fail("CORRUPT_FIRE_SETTLEMENT", "水印不在原完成區間")
+		if absf(float(value.action_seconds) - previous_action) > 0.00000001 or absf(float(value.game_seconds) - previous_game) > clock_tolerance(previous_game): return _fail("CORRUPT_FIRE_SETTLEMENT", "水印不在原完成區間")
 		return {"ok": true}
 	return _fail("MISSING_FIRE_HISTORY", "火攻結算歷程缺失")
 
@@ -4100,7 +4102,7 @@ func commit_region_arrival(destination_data: TerrainData, bind_guard: Callable =
 	if not status.ok: return status
 	var own_final_arrival := bool(status.get("arrived", false))
 	if not endpoint.is_empty():
-		if not endpoint.get("event") is Dictionary or absf(float(endpoint.event.get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001 \
+		if not endpoint.get("event") is Dictionary or absf(float(endpoint.event.get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)) \
 				or not endpoint.get("site") is Vector2i or not endpoint.get("player_location") is Dictionary:
 			return fail("INVALID_JOINT_ENDPOINT", "joint入界須原同刻事件／位置證明")
 		status.arrived = true
@@ -4717,7 +4719,7 @@ func _region_cold_unpublished(original: TerrainLab) -> bool:
 	if _fire_cold_candidates.has(str(original.terrain.site.id)): return true
 	var context: Variant = original.terrain.site.get("region_snapshot", {}).get("context", {})
 	if not context is Dictionary or not context.has("game_seconds"): return false
-	return float(context.game_seconds) < float(control.logical_game_seconds) - 0.00000001
+	return float(context.game_seconds) < float(control.logical_game_seconds) - clock_tolerance(float(control.logical_game_seconds))
 
 func prepare_npc_region_arrival(event: Dictionary) -> Dictionary:
 	var token := str(event.get("payload", {}).get("token", ""))
@@ -4825,7 +4827,7 @@ func prepare_npc_region_arrival(event: Dictionary) -> Dictionary:
 			if live_clocks != [float(control.logical_game_seconds), float(control.fire_clock.action_seconds), int(control.fire_clock.sequence)]: return fail("CLOCK_CONTRACT", "到站前發布不得推進時鐘")
 			reference = region_registry().parties.get(token, {})
 	var party: Dictionary = loaded.party
-	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001:
+	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)):
 		return fail("UNSETTLED_PARTY", "原到站 party 與世界端點不同")
 	var contact_entry := str(event.get("payload", {}).get("contact_receipt", {}).get("kind", "")) == "npc_siege_channel"
 	if contact_entry:
@@ -5122,7 +5124,7 @@ func _queue_region_forecast(kept: Dictionary, identity: String, kind: String, at
 	for index: int in events.size():
 		var prior: Dictionary = events[index]
 		if str(prior.id) != identity: continue
-		if str(prior.status) == "pending" and float(prior.at) > float(control.logical_game_seconds) + 0.00000001 \
+		if str(prior.status) == "pending" and float(prior.at) > float(control.logical_game_seconds) + clock_tolerance(float(control.logical_game_seconds)) \
 				and (float(prior.at) != at or str(prior.kind) != kind or str(prior.owner) != owner or bool(prior.player) != player or prior.payload != payload):
 			events.remove_at(index)
 		break
@@ -5131,7 +5133,7 @@ func _queue_region_forecast(kept: Dictionary, identity: String, kind: String, at
 ## The forecasts of an earlier, cut step that the coming one no longer makes (the party was held up) lie ahead unused: they go.
 func _drop_region_forecasts(token: String, kept: Dictionary) -> void:
 	var events: Array = region_registry().events
-	var now := float(control.logical_game_seconds) + 0.00000001
+	var now := float(control.logical_game_seconds) + clock_tolerance(float(control.logical_game_seconds))
 	for index: int in range(events.size() - 1, -1, -1):
 		var prior: Dictionary = events[index]
 		var id := str(prior.id)
@@ -5690,7 +5692,7 @@ func collect_region_party_checkpoint(generation: int, next_control: Dictionary, 
 		var party: Dictionary = _region_npc_party_runtime[token]
 		var upkeep: Dictionary = party.get("upkeep", {})
 		if not _seconds(upkeep.get("at")) or not _seconds(upkeep.get("owner_action_seconds")) \
-				or absf(float(upkeep.at) - float(next_control.logical_game_seconds)) > 0.00000001 \
+				or absf(float(upkeep.at) - float(next_control.logical_game_seconds)) > clock_tolerance(float(next_control.logical_game_seconds)) \
 				or absf(float(upkeep.owner_action_seconds) - float(next_control.fire_clock.action_seconds)) > 0.00000001:
 			var refused := fail("UNSETTLED_PARTY", "共同 checkpoint 不能選定未完成同一雙時間端點的原 party")
 			refused.diagnostic = {"token": token, "phase": str(reference.phase), "generation": generation,
@@ -6448,7 +6450,7 @@ func consume_region_party_endpoint(event: Dictionary) -> Dictionary:
 	var wire_payload: Dictionary = event.get("payload", {})
 	var payload: Dictionary = wire_payload.get("event", wire_payload)
 	var owner := str(event.get("owner", ""))
-	if not owner.begins_with("travel:") or absf(float(event.get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001:
+	if not owner.begins_with("travel:") or absf(float(event.get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)):
 		return fail("STALE_REGION_EVENT", "不是此刻原旅隊生命端點")
 	var token := owner.trim_prefix("travel:")
 	var player: bool = region_travel_journey().get("token") == token
@@ -6469,9 +6471,9 @@ func consume_region_party_endpoint(event: Dictionary) -> Dictionary:
 	var after: Variant = consumed.get("party")
 	var receipt: Variant = consumed.get("receipt")
 	if not after is Dictionary or after.get("party_id") != token or not RegionTravel.validate_identity(after.get("content", {}).get("travel_identity")) \
-			or absf(float(after.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001 \
+			or absf(float(after.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)) \
 			or not receipt is Dictionary or receipt.get("token") != token or not bool(receipt.get("effects_complete", false)) \
-			or absf(float(receipt.get("game_seconds", -1.0)) - float(control.logical_game_seconds)) > 0.00000001 \
+			or absf(float(receipt.get("game_seconds", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)) \
 			or absf(float(receipt.get("action_seconds", -1.0)) - float(control.fire_clock.action_seconds)) > 0.00000001:
 		return fail("INVALID_REGION_RECEIPT", "原旅隊效果／捕獲不是同一完成 epoch")
 	if player:
@@ -6802,7 +6804,7 @@ func _region_contact_position(party: Dictionary, plan: Dictionary, route_positio
 func _region_contact_land_points(party: Dictionary, plan: Dictionary, to: float, moving: bool,
 		idle: Dictionary, context: Dictionary, cache: Dictionary) -> Dictionary:
 	var begin := float(control.logical_game_seconds)
-	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - begin) > 0.00000001:
+	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - begin) > clock_tolerance(begin):
 		return fail("UNSETTLED_PARTY", "接觸預檢不是共同完成端點")
 	if plan.is_empty():
 		var located := _region_contact_position(party, {}, idle, context, cache)
@@ -6819,7 +6821,7 @@ func _region_contact_land_points(party: Dictionary, plan: Dictionary, to: float,
 		if not points.is_empty() and float(points.back().at) == at: continue
 		var original := _region_route_position_at(party, plan, at, moving)
 		if not original.ok: return original
-		if absf(float(original.at) - at) > 0.00000001: break
+		if absf(float(original.at) - at) > clock_tolerance(at): break
 		var located := _region_contact_position(party, plan, original.position, context, cache)
 		if not located.ok: return located
 		var point := {"at": at, "position": located.position}
@@ -6836,7 +6838,7 @@ func _region_contact_sea_points(party: Dictionary, plan: Dictionary, to: float,
 		context: Dictionary, cache: Dictionary, interval: Dictionary) -> Dictionary:
 	for field: String in ["game_begin", "game_end", "action_begin", "action_end", "scale", "tactical_seconds"]:
 		if not interval.has(field) or not GameplayClock.seconds(interval[field]): return fail("MISSING_REGION_INTERVAL")
-	if to > float(interval.game_end) + 0.00000001: return fail("CONTACT_INTERVAL")
+	if to > float(interval.game_end) + clock_tolerance(float(interval.game_end)): return fail("CONTACT_INTERVAL")
 	var candidate := party.duplicate(true)
 	var now := float(control.logical_game_seconds)
 	var action_at := float(control.fire_clock.action_seconds)
@@ -6879,7 +6881,7 @@ func _region_contact_sea_points(party: Dictionary, plan: Dictionary, to: float,
 		if end <= now + 0.0000000001: return {"ok": true, "points": points, "until": now}
 		var advanced := RegionTravel.advance_upkeep(candidate, end, options)
 		if not advanced.ok: return advanced
-		if absf(float(advanced.at) - end) > 0.00000001:
+		if absf(float(advanced.at) - end) > clock_tolerance(end):
 			return {"ok": true, "points": points, "until": float(advanced.at)}
 		candidate = advanced.party
 		cursor = candidate.upkeep.sea_cursor
@@ -6935,8 +6937,8 @@ func _region_accept_player_travel_interval(token: String, accepted: Dictionary) 
 	var interval: Dictionary = accepted.interval
 	var outcome: Dictionary = accepted.outcome
 	if not outcome.get("party") is Dictionary or str(outcome.party.party_id) != token \
-			or absf(float(outcome.party.upkeep.at) - float(interval.game_end)) > 0.00000001 \
-			or absf(float(control.logical_game_seconds) - float(interval.game_end)) > 0.00000001 \
+			or absf(float(outcome.party.upkeep.at) - float(interval.game_end)) > clock_tolerance(float(interval.game_end)) \
+			or absf(float(control.logical_game_seconds) - float(interval.game_end)) > clock_tolerance(float(interval.game_end)) \
 			or absf(float(control.fire_clock.action_seconds) - float(interval.action_end)) > 0.00000001:
 		return fail("CLOCK_CONTRACT", "所有真原owner與原旅隊須完成同一世界截段")
 	var planned := region_travel_plan()
@@ -7031,7 +7033,7 @@ func _preview_npc_sea_party_to(token: String, party: Dictionary, plan: Dictionar
 	for field: String in ["game_begin", "game_end", "action_begin", "action_end", "scale", "tactical_seconds"]:
 		if not interval.has(field) or not GameplayClock.seconds(interval[field]): return fail("MISSING_REGION_INTERVAL", "原NPC船需真ACTION／tactical／scale")
 	var world := float(control.logical_game_seconds)
-	if absf(float(interval.game_begin) - world) > 0.00000001 or absf(float(interval.action_begin) - float(control.fire_clock.action_seconds)) > 0.00000001:
+	if absf(float(interval.game_begin) - world) > clock_tolerance(world) or absf(float(interval.action_begin) - float(control.fire_clock.action_seconds)) > 0.00000001:
 		return fail("CLOCK_CONTRACT", "ship interval %.17f/%.17f, world %.17f/%.17f" % [float(interval.game_begin), float(interval.action_begin), world, float(control.fire_clock.action_seconds)])
 	var cursor: Dictionary = party.upkeep.get("sea_cursor", {})
 	var index := int(cursor.get("action_index", -1))
@@ -7540,12 +7542,12 @@ func record_completed_region_travel_step(token: String, prepared: Dictionary, ou
 	if not expected.ok or not _seconds(interval.action_end) or not _seconds(interval.game_end) \
 			or float(interval.game_end) <= float(interval.game_begin) \
 			or absf(float(expected.action_end) - float(interval.action_end)) > 0.000000000001 \
-			or absf(float(expected.game_end) - float(interval.game_end)) > 0.00000001:
+			or absf(float(expected.game_end) - float(interval.game_end)) > clock_tolerance(float(interval.game_end)):
 		return fail("CLOCK_CONTRACT", "journey end %.17f/%.17f, expected %.17f/%.17f" % [float(interval.action_end), float(interval.game_end), float(expected.action_end), float(expected.game_end)])
 	expected.action_end = interval.action_end
 	expected.game_end = interval.game_end
 	if expected != interval: return fail("CLOCK_CONTRACT", "journey interval %s, expected %s" % [JSON.stringify(interval).left(400), JSON.stringify(expected).left(400)])
-	if not outcome.get("party") is Dictionary or str(outcome.party.get("party_id", "")) != token or absf(float(outcome.party.get("upkeep", {}).get("at", -1.0)) - float(interval.game_end)) > 0.00000001:
+	if not outcome.get("party") is Dictionary or str(outcome.party.get("party_id", "")) != token or absf(float(outcome.party.get("upkeep", {}).get("at", -1.0)) - float(interval.game_end)) > clock_tolerance(float(interval.game_end)):
 		return fail("INCOMPLETE_PARTY_PROGRESS")
 	if not region_original_travel_interval.is_valid(): return fail("MISSING_TRAVEL_HOST")
 	var host: Object = region_original_travel_interval.get_object()
@@ -7571,7 +7573,7 @@ func record_completed_region_travel_step(token: String, prepared: Dictionary, ou
 		if not is_instance_valid(original) or _region_original_labs.get(owner) != original: return fail("COMMITTED_UNBOUND")
 		var settled := validate_settlement(original.terrain.site, float(interval.game_end))
 		var fire: Dictionary = original.terrain.site.get("fire_settlement", {})
-		if not settled.ok or settled.legacy or float(settled.pending) > 0.00000001 or fire.get("epoch") != interval.epoch or int(fire.get("sequence", -1)) != int(interval.sequence) or float(fire.get("action_seconds", -1.0)) != float(interval.action_end) or float(fire.get("game_seconds", -1.0)) != float(interval.game_end) or not original._region_point_pending.get("interval_complete", false):
+		if not settled.ok or settled.legacy or float(settled.pending) > clock_tolerance(float(control.logical_game_seconds)) or fire.get("epoch") != interval.epoch or int(fire.get("sequence", -1)) != int(interval.sequence) or float(fire.get("action_seconds", -1.0)) != float(interval.action_end) or float(fire.get("game_seconds", -1.0)) != float(interval.game_end) or not original._region_point_pending.get("interval_complete", false):
 			return fail("INCOMPLETE_REGION_PROGRESS")
 	var delta := float(interval.game_end) - float(interval.game_begin)
 	var world_before := float(control.logical_game_seconds)
@@ -7636,7 +7638,7 @@ func _region_player_endpoint_location(status: Dictionary, party: Dictionary, coo
 	if not contact.is_empty():
 		# Same-point tolerance (1e-8) as every other endpoint consumer: a crowd Site's clock is never a round number and
 		# lands within ulps of the queued contact time (found 2026-11-10).
-		if absf(float(contact.get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001: return fail("STALE_REGION_CONTACT")
+		if absf(float(contact.get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)): return fail("STALE_REGION_CONTACT")
 		var position: Dictionary = contact.get("second", {}).get("position", {})
 		if not joint_pair_equals(position.get("site"), coordinate) or status.site != coordinate:
 			return _region_original_boundary_location("player", status.token, party, coordinate, event)
@@ -7656,7 +7658,7 @@ func _region_npc_endpoint_location(token: String, coordinate: Vector2i, event: D
 	var planned := _region_npc_plan(token)
 	if not planned.ok: return planned
 	var party: Dictionary = loaded.party
-	if absf(float(party.upkeep.at) - float(control.logical_game_seconds)) > 0.00000001: return fail("UNSETTLED_PARTY")
+	if absf(float(party.upkeep.at) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)): return fail("UNSETTLED_PARTY")
 	if str(party.get("mode", "land")) == "sea": return _region_endpoint_sea_location(planned.plan, party, coordinate)
 	var position := _region_current_land_position(party, planned.plan, str(region_registry().parties[token].plan_path))
 	var contact: Dictionary = event.get("payload", {}).get("contact_receipt", {})
@@ -7665,7 +7667,7 @@ func _region_npc_endpoint_location(token: String, coordinate: Vector2i, event: D
 	var step: Dictionary = planned.plan.steps[int(position.step_index)]
 	var entry := RegionRoute.entry_cell(step)
 	if not contact.is_empty():
-		if absf(float(contact.get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001: return fail("STALE_REGION_CONTACT")
+		if absf(float(contact.get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)): return fail("STALE_REGION_CONTACT")
 		var accepted: Dictionary = contact.get("first", {}).get("position", {})
 		if accepted.get("site") != position.site or not accepted.get("cell") is Array or accepted.cell.size() != 2:
 			return fail("STALE_REGION_CONTACT")
@@ -7885,7 +7887,7 @@ func _region_player_committed_close_action(person: Dictionary) -> float:
 ## Its original destination/body is inspected; old party files are never reborn.
 func _region_mapped_player_death(event: Dictionary) -> bool:
 	var payload: Dictionary = event.get("payload", {})
-	if event.get("player") != true or str(event.get("kind", "")) not in ["player_death", "life"] or payload.get("controlled") != true or payload.get("death") != true or not str(event.get("owner", "")).begins_with("travel:") or not GameplayClock.seconds(event.get("at")) or float(event.at) > float(control.logical_game_seconds) + 0.00000001: return false
+	if event.get("player") != true or str(event.get("kind", "")) not in ["player_death", "life"] or payload.get("controlled") != true or payload.get("death") != true or not str(event.get("owner", "")).begins_with("travel:") or not GameplayClock.seconds(event.get("at")) or float(event.at) > float(control.logical_game_seconds) + clock_tolerance(float(control.logical_game_seconds)): return false
 	if not _region_player_death_effect_receipt(event): return false
 	if payload.has("family_control_transition"):
 		var family := _region_family_life_source(event)
@@ -8128,7 +8130,7 @@ func _region_life_source_proof(event: Dictionary, proof: Dictionary) -> Dictiona
 	return document
 
 func _region_live_party_candidate(interval: Dictionary, party: Dictionary) -> Dictionary:
-	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(interval.get("game_begin", -2.0))) > 0.00000001:
+	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(interval.get("game_begin", -2.0))) > clock_tolerance(float(interval.get("game_begin", -2.0))):
 		return fail("UNSETTLED_PARTY")
 	var candidate: Dictionary = party.duplicate(true)
 	candidate.upkeep.at = float(interval.game_end)
@@ -8332,7 +8334,7 @@ func _region_selected_party_document(token: String, require_current: bool = true
 	if not party is Dictionary or party.get("party_id") != token or party.get("controller") != controller \
 			or not RegionTravel.validate_identity(party.get("content", {}).get("travel_identity")):
 		return fail("CORRUPT_SAVE", "真 party 閉包非法")
-	if require_current and (absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001 \
+	if require_current and (absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)) \
 			or absf(float(party.upkeep.get("owner_action_seconds", control.fire_clock.action_seconds)) - float(control.fire_clock.action_seconds)) > 0.00000001):
 		return fail("UNSETTLED_PARTY", "真 selected party 尚未完成同一共同雙時間端點")
 	var boarding: Dictionary = preload("res://scripts/terrain_lab/site_boarding_link_contract.gd").save_guard(party.content)
@@ -8357,7 +8359,7 @@ func _region_selected_party_document(token: String, require_current: bool = true
 ## same clock check for a cached document; the miss path already ran it.
 func _region_selected_party_result(token: String, reference: Dictionary, controller: String, party: Dictionary,
 		fingerprint: String, graph: Dictionary, require_current: bool) -> Dictionary:
-	if require_current and (absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001 \
+	if require_current and (absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)) \
 			or absf(float(party.upkeep.get("owner_action_seconds", control.fire_clock.action_seconds)) - float(control.fire_clock.action_seconds)) > 0.00000001):
 		return fail("UNSETTLED_PARTY", "真 selected party 尚未完成同一共同雙時間端點")
 	var phase := str(party.upkeep.get("live", {}).get("phase", reference.get("phase", "travelling")))
@@ -8549,7 +8551,7 @@ func region_live_party_candidate_proof(token: String, candidate: Dictionary, pro
 	var event := {}
 	for queued: Dictionary in region_registry().events:
 		if str(queued.id) == event_id and str(queued.status) == "pending": event = queued
-	if event.is_empty() or float(event.at) > float(control.logical_game_seconds) + 0.00000001:
+	if event.is_empty() or float(event.at) > float(control.logical_game_seconds) + clock_tolerance(float(control.logical_game_seconds)):
 		return fail("STALE_REGION_EVENT", "live materialize 須真同刻待點事件")
 	var sources := []
 	var expected := {}
@@ -8677,7 +8679,7 @@ func region_original_party_runtime_proof(token: String, party: Dictionary) -> Di
 	var receipt: Dictionary = original.region_bind_receipt(original.terrain)
 	if not receipt.get("complete", false) or not receipt.get("owners_restored", false): return fail("COMMITTED_UNBOUND")
 	if actual.get("party_id") != token or not RegionTravel.validate_identity(actual.get("content", {}).get("travel_identity")) \
-			or absf(float(actual.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001 \
+			or absf(float(actual.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)) \
 			or absf(float(actual.upkeep.get("owner_action_seconds", -1.0)) - float(control.fire_clock.action_seconds)) > 0.00000001:
 		return fail("UNSETTLED_PARTY")
 	var mode: Dictionary = region_registry().modes.get("travel:" + token, {})
@@ -8685,7 +8687,7 @@ func region_original_party_runtime_proof(token: String, party: Dictionary) -> Di
 			or str(mode.get("consumer", "")) not in ["original_region_travel", "original_party"] \
 			or str(mode.get("backend", "")) != "gd" \
 			or int(mode.get("generation", -1)) != int(_marker.get("generation", 0)) \
-			or absf(float(mode.get("game_seconds", -1.0)) - float(control.logical_game_seconds)) > 0.00000001 \
+			or absf(float(mode.get("game_seconds", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)) \
 			or absf(float(mode.get("action_seconds", -1.0)) - float(control.fire_clock.action_seconds)) > 0.00000001:
 		return fail("STALE_REGION_PARTY_MODE")
 	# This proof only reads the selected document. Its selected_party and
@@ -9794,7 +9796,7 @@ func _region_validate_npc_sea_pair_event(event: Dictionary) -> Dictionary:
 	for original: Dictionary in region_registry().events:
 		if str(original.id) == str(event.get("id", "")): queued = original
 	if queued.is_empty() or queued.status != "pending" or var_to_bytes(queued) != var_to_bytes(event): return fail("STALE_REGION_EVENT")
-	if queued.kind != "reinforcement" or bool(queued.player) or absf(float(queued.at) - float(control.logical_game_seconds)) > 0.00000001: return fail("STALE_REGION_CONTACT")
+	if queued.kind != "reinforcement" or bool(queued.player) or absf(float(queued.at) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)): return fail("STALE_REGION_CONTACT")
 	var receipt: Dictionary = queued.payload.get("contact_receipt", {})
 	if receipt.get("kind") != "npc_sea_sweep_boundary" or str(queued.payload.get("token", "")) != str(receipt.get("incoming_token", "")): return fail("INVALID_REGION_CONTACT")
 	var current := _region_npc_sea_pair_boundary(str(receipt.incoming_token), str(receipt.get("primary_token", "")))
@@ -9817,7 +9819,7 @@ func _region_land_route_node(party: Dictionary, plan: Dictionary, path: String, 
 
 func _region_land_route_preview(party: Dictionary, plan: Dictionary, path: String, to: float, moving: bool = true) -> Dictionary:
 	var world := float(control.logical_game_seconds)
-	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - world) > 0.00000001: return fail("UNSETTLED_PARTY")
+	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - world) > clock_tolerance(world): return fail("UNSETTLED_PARTY")
 	if not plan.get("steps") is Array or plan.steps.size() < 2 or not _seconds(to) or to < world: return fail("CORRUPT_ROUTE")
 	plan = _region_land_physical_plan(plan)
 	var input: Dictionary = party.duplicate(true)
@@ -10112,7 +10114,7 @@ func _region_publish_land_candidate(token: String, candidate: Dictionary, expect
 			or not original.region_bind_receipt(original.terrain).get("complete", false): return fail("COMMITTED_UNBOUND")
 	if expected_hash.is_empty() or original._region_party_input_hash != expected_hash \
 			or original.terrain.get_meta(&"region_party_owner", {}).get("party_hash") != expected_hash \
-			or absf(float(candidate.upkeep.at) - float(control.logical_game_seconds)) > 0.00000001 \
+			or absf(float(candidate.upkeep.at) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)) \
 			or absf(float(candidate.upkeep.owner_action_seconds) - float(control.fire_clock.action_seconds)) > 0.00000001:
 		return fail("STALE_REGION_PARTY_OWNER")
 	var old_hash := str(original._region_party_input_hash)
@@ -10156,7 +10158,7 @@ func _region_revalidate_completed_land_outcome(token: String, outcome: Dictionar
 			or str(node.get("plan_id", "")) != path or int(node.get("index", -1)) != index \
 			or node.get("site") != plan.steps[index].site or not RegionTravel._frame_pair(node.get("cell")) \
 			or not node.get("vehicle_poses") is Dictionary or not _seconds(proof.get("at")) \
-			or absf(float(proof.at) - float(party.upkeep.at)) > 0.00000001 \
+			or absf(float(proof.at) - float(party.upkeep.at)) > clock_tolerance(float(party.upkeep.at)) \
 			or not _seconds(proof.get("distance")) or absf(float(proof.distance) - float(party.upkeep.distance)) > 0.00000001:
 		return fail("CORRUPT_ROUTE_ENTRY", "已付原入口缺同一 source node／端點 proof")
 	var coordinates: Array[Vector2i] = [Vector2i(int(plan.steps[index].site[0]), int(plan.steps[index].site[1])),
@@ -10346,7 +10348,7 @@ func _region_land_event_committed_endpoint(event: Dictionary) -> Dictionary:
 		var reference: Dictionary = region_registry().parties.get(npc_token, {})
 		npc_published = str(reference.get("controller", "")) == "npc" and str(reference.get("phase", "")) == "entered" \
 			and str(reference.get("destination_site", "")) == owner \
-			and absf(float(reference.get("arrival_game_seconds", -1.0)) - float(event.at)) < 0.00000001 \
+			and absf(float(reference.get("arrival_game_seconds", -1.0)) - float(event.at)) < clock_tolerance(float(event.at)) \
 			and str(payload.get("entered_site", owner)) == owner
 	if not player_published and not npc_published: return {"ok": true, "committed": false}
 	if not player_token.is_empty() and not player_published or not npc_token.is_empty() and not npc_published:
@@ -10694,7 +10696,7 @@ func record_region_officer_feature_observation(original: TerrainLab, observer_id
 	var settled := validate_settlement(original.terrain.site, float(control.logical_game_seconds))
 	var fire: Dictionary = original.terrain.site.get("fire_settlement", {})
 	if not bind.get("complete", false) or int(bind.get("generation", -1)) != int(_marker.generation) \
-		or not settled.ok or settled.legacy or float(settled.pending) > 0.00000001 \
+		or not settled.ok or settled.legacy or float(settled.pending) > clock_tolerance(float(control.logical_game_seconds)) \
 		or not validate_fire_settlement(original.terrain.site, control.fire_clock).ok \
 		or int(fire.get("sequence", -1)) != int(control.fire_clock.sequence) \
 		or float(fire.get("action_seconds", -1.0)) != float(control.fire_clock.action_seconds): return fail("STALE_ORIGINAL_OBSERVER")
@@ -11151,7 +11153,7 @@ func record_region_officer_geography_observation(original: TerrainLab, observer_
 	var bind := original.region_bind_receipt(original.terrain)
 	var settled := validate_settlement(original.terrain.site, float(control.logical_game_seconds))
 	if not bind.get("complete", false) or int(bind.get("generation", -1)) != int(_marker.generation) \
-		or not settled.ok or settled.legacy or float(settled.pending) > 0.00000001: return fail("STALE_ORIGINAL_OBSERVER")
+		or not settled.ok or settled.legacy or float(settled.pending) > clock_tolerance(float(control.logical_game_seconds)): return fail("STALE_ORIGINAL_OBSERVER")
 	var reference := RegionAI.person_ref(original.terrain.site, observer_id)
 	var person := _region_delivery_person(original, reference)
 	if person.is_empty() or not SiteSettlement._fit(person) or _region_delivery_office(original, observer_id).is_empty(): return fail("NO_OBSERVER_OFFICE")
@@ -11924,7 +11926,7 @@ func _region_n08_original_person_can_act(source_lab: TerrainLab, source_person_i
 	for token: String in region_registry().parties:
 		if region_registry().parties[token].get("phase") != "travelling": continue
 		var selected_npc := _region_npc_party(token)
-		if not selected_npc.ok or absf(float(selected_npc.party.upkeep.at) - float(control.logical_game_seconds)) > 0.00000001: continue
+		if not selected_npc.ok or absf(float(selected_npc.party.upkeep.at) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)): continue
 		for identity: String in selected_npc.party.content.travel_identity.refs.get("person", {}):
 			if RegionTravel.stable_key(selected_npc.party.content.travel_identity.refs.person[identity]) != wanted: continue
 			var bodies := RegionTravel._body_records(selected_npc.party.content)
@@ -12473,7 +12475,7 @@ func admit_original_region_contact_battle(original: TerrainLab) -> Dictionary:
 	var action := float(control.fire_clock.action_seconds)
 	var settled := validate_settlement(original.terrain.site, world)
 	var fire: Dictionary = original.terrain.site.get("fire_settlement", {})
-	if not settled.ok or settled.legacy or float(settled.pending) > 0.00000001 or fire.get("epoch") != control.fire_clock.epoch or int(fire.get("sequence", -1)) != int(control.fire_clock.sequence) or absf(float(fire.get("game_seconds", -1.0)) - world) > 0.00000001 or absf(float(fire.get("action_seconds", -1.0)) - action) > 0.00000001 or absf(original.fire_action_cursor - action) > 0.00000001 or int(mode.get("generation", -1)) != int(_marker.generation) or absf(float(mode.get("game_seconds", -1.0)) - world) > 0.00000001 or absf(float(mode.get("action_seconds", -1.0)) - action) > 0.00000001:
+	if not settled.ok or settled.legacy or float(settled.pending) > clock_tolerance(float(control.logical_game_seconds)) or fire.get("epoch") != control.fire_clock.epoch or int(fire.get("sequence", -1)) != int(control.fire_clock.sequence) or absf(float(fire.get("game_seconds", -1.0)) - world) > clock_tolerance(world) or absf(float(fire.get("action_seconds", -1.0)) - action) > 0.00000001 or absf(original.fire_action_cursor - action) > 0.00000001 or int(mode.get("generation", -1)) != int(_marker.generation) or absf(float(mode.get("game_seconds", -1.0)) - world) > clock_tolerance(world) or absf(float(mode.get("action_seconds", -1.0)) - action) > 0.00000001:
 		return fail("INCOMPLETE_ORIGINAL_BATTLE_POINT")
 	for existing: Dictionary in region_registry().battles.values():
 		if str(existing.get("site_id", "")) == owner and str(existing.get("phase", "")) != "finished":
@@ -12863,9 +12865,9 @@ func refresh_original_region_siege_battle(original: TerrainLab) -> Dictionary:
 		and absf(float(pending_point.get("fire_action_end", -1.0)) - action) <= 0.00000001
 	if not settled.ok or settled.get("legacy", true) or float(settled.get("pending", INF)) > 0.00000001 \
 		or str(fire.get("epoch", "")) != str(control.fire_clock.epoch) or int(fire.get("sequence", -1)) != int(control.fire_clock.sequence) \
-		or absf(float(fire.get("game_seconds", -1.0)) - world) > 0.00000001 or absf(float(fire.get("action_seconds", -1.0)) - action) > 0.00000001 \
+		or absf(float(fire.get("game_seconds", -1.0)) - world) > clock_tolerance(world) or absf(float(fire.get("action_seconds", -1.0)) - action) > 0.00000001 \
 		or absf(original.fire_action_cursor - action) > 0.00000001 and not cursor_deferred or int(mode.get("generation", -1)) != int(_marker.get("generation", 0)) \
-		or absf(float(mode.get("game_seconds", -1.0)) - world) > 0.00000001 or absf(float(mode.get("action_seconds", -1.0)) - action) > 0.00000001:
+		or absf(float(mode.get("game_seconds", -1.0)) - world) > clock_tolerance(world) or absf(float(mode.get("action_seconds", -1.0)) - action) > 0.00000001:
 		return fail("INCOMPLETE_ORIGINAL_SIEGE_POINT")
 	if not region_player_barrier().is_empty() or not original._region_point_pending.is_empty() or original._region_point_consuming or original._region_point_dispatching \
 		or not original._region_point_contacts.is_empty() or not original._region_point_wakes.is_empty() or not original._combat_contacts.is_empty() \
@@ -13017,7 +13019,7 @@ func _region_validate_npc_siege_contact(event: Dictionary) -> Dictionary:
 		return fail("INVALID_NPC_CONTACT")
 	# The same-point tolerance every other endpoint consumer uses (1e-8): a crowd Site's clipped shared step lands within
 	# 1 ulp of the event time (found 2026-11-10 porting region_npc_static_siege_entry: 34.5 vs 34.49999999999997).
-	if float(contact.get("at", -1.0)) != float(event.get("at", -2.0)) or absf(float(event.at) - float(control.logical_game_seconds)) > 0.00000001: return fail("STALE_NPC_CONTACT")
+	if float(contact.get("at", -1.0)) != float(event.get("at", -2.0)) or absf(float(event.at) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)): return fail("STALE_NPC_CONTACT")
 	var token := str(witness.party_token)
 	var reference: Dictionary = region_registry().parties.get(token, {})
 	if str(reference.get("controller", "")) != "npc" or str(reference.get("phase", "")) != "travelling": return {"ok": true, "valid": false, "reason": "NPC_ROUTE_CHANGED"}
@@ -13068,7 +13070,7 @@ func _region_validate_npc_arrival_duplicate_event(token: String, event_id: Strin
 	for queued: Dictionary in region_registry().events:
 		if str(queued.id) == event_id: actual = queued
 	if actual.is_empty() or not GameplayClock.validate_event(actual).ok or actual.kind not in ["arrival", "player_arrival", "reinforcement"] \
-			or str(actual.payload.get("token", "")) != token or float(actual.at) > float(control.logical_game_seconds) + 0.00000001 \
+			or str(actual.payload.get("token", "")) != token or float(actual.at) > float(control.logical_game_seconds) + clock_tolerance(float(control.logical_game_seconds)) \
 			or var_to_bytes(actual) != var_to_bytes(event): return fail("STALE_NPC_ARRIVAL", "原重複到站不是同一NPC的當前真事件")
 	return {"ok": true, "reference": reference, "event": actual}
 
@@ -13091,7 +13093,7 @@ func _observe_original_food_result(original: TerrainLab, kind: String, identity:
 		# The common clocks reach the endpoint by their own accumulation; like every other
 		# endpoint proof here, they are that endpoint within the shared clock tolerance.
 		accepted = str(control.fire_clock.epoch) == str(point.epoch) and int(control.fire_clock.sequence) == int(point.sequence) \
-			and absf(float(control.logical_game_seconds) - float(point.game_end)) <= 0.00000001 and absf(float(control.fire_clock.action_seconds) - float(point.action_end)) <= 0.00000001
+			and absf(float(control.logical_game_seconds) - float(point.game_end)) <= clock_tolerance(float(point.game_end)) and absf(float(control.fire_clock.action_seconds) - float(point.action_end)) <= 0.00000001
 	_original_food_results.append({"site_id": str(original.terrain.site.id), "owner_kind": kind, "owner_id": identity, "at_game_seconds": at_game_seconds, "consumed_rations": float(consumed), "interval": identity_interval, "accepted": accepted})
 
 func take_original_food_results() -> Array[Dictionary]:
@@ -13626,7 +13628,7 @@ func _faction_scan(sites: Dictionary, clock: Dictionary, journey: Dictionary, pr
 			person_sources.append({"projection": persons, "location": {"kind": "party", "id": str(summary.owner)}})
 		# A party carried to its interval's end may stand a last digit past the world's clock (the sum of the steps): it is now.
 		var as_of: Variant = summary.at
-		if _seconds(as_of) and float(as_of) > float(clock.logical_game_seconds) and float(as_of) <= float(clock.logical_game_seconds) + 0.00000001: as_of = float(clock.logical_game_seconds)
+		if _seconds(as_of) and float(as_of) > float(clock.logical_game_seconds) and float(as_of) <= float(clock.logical_game_seconds) + clock_tolerance(float(clock.logical_game_seconds)): as_of = float(clock.logical_game_seconds)
 		receipts.append({"owner": "party:" + str(summary.owner), "source_generation": null, "runtime_revision": null, "checksum": checksum, "as_of_game_seconds": as_of, "complete": true})
 		if with_organization_sources: organization_sources.append({"kind": "party", "owner": str(summary.owner), "path": folder.path_join(path), "checksum": checksum, "historical": historical, "phase": str(reference.get("phase", "travelling")), "original_receipt": receipts.back().duplicate(true)})
 	# Battle participant fields and remote claims are projected by their original registry/Sites.
