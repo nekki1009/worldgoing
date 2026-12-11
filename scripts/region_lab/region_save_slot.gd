@@ -2615,6 +2615,14 @@ const SETTLEMENT_FIELD := "simulation_settlement"
 static func _fail(code: String, message: String) -> Dictionary:
 	return {"ok": false, "code": code, "message": message}
 
+## Two world times that are one endpoint: the world clock and a journal end reach it by different sums, and past 2^26 s
+## (day 776.7) one unit in the last place of it is 1.49e-8, over the 1e-8 these checks allowed. They allow 1e-8 or
+## 1e-15 of the time (4.5 to 9 units in the last place, as TerrainLab._replay_pending_residue), whichever is more.
+## Found 2026-12-12: the chief 8 world loaded on day 833 refused its first step at the minute end CLOCK_CONTRACT
+## (原 consumer 完成端點), the world clock 71971260.0 and the step's journal end 71971259.999999985 one ULP apart.
+static func clock_tolerance(a: float, b: float = 0.0) -> float:
+	return maxf(0.00000001, maxf(absf(a), absf(b)) * 0.000000000000001)
+
 static func _seconds(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value) >= 0.0
 
@@ -5320,7 +5328,7 @@ func prepare_region_gameplay_interval(interval: Dictionary) -> Dictionary:
 func advance_prepared_region_formula_progress(prepared: Dictionary) -> Dictionary:
 	if not prepared.get("ok", false) or int(prepared.generation) != int(_marker.get("generation", 0)) or int(prepared.revision) != int(region_registry().revision):
 		return fail("STALE_REGION_PERMIT", "原 Region progress 候選過期")
-	if absf(float(control.logical_game_seconds) - float(prepared.interval.game_begin)) > 0.00000001:
+	if absf(float(control.logical_game_seconds) - float(prepared.interval.game_begin)) > clock_tolerance(float(prepared.interval.game_begin)):
 		return fail("CLOCK_CONTRACT", "原 progress 已非共同區間起点")
 	for owner: String in prepared.permits:
 		var checked := GameplayClock.check_permit(region_registry(), prepared.permits[owner], int(_marker.get("generation", 0)),
@@ -5341,7 +5349,7 @@ func advance_prepared_region_formula_progress(prepared: Dictionary) -> Dictionar
 		var candidate: Dictionary = prepared.parties[token]
 		if not region_original_party_progress.is_valid(): return fail("MISSING_REGION_PARTY_PROGRESS")
 		var progressed: Variant = region_original_party_progress.call(token, candidate.source_party, candidate.party, prepared.interval)
-		if not progressed is Dictionary or not progressed.get("ok", false) or not progressed.get("complete", false) or progressed.get("token") != token or absf(float(progressed.get("game_seconds", -1.0)) - float(prepared.interval.game_end)) > 0.00000001 or absf(float(progressed.get("action_seconds", -1.0)) - float(prepared.interval.action_end)) > 0.00000001:
+		if not progressed is Dictionary or not progressed.get("ok", false) or not progressed.get("complete", false) or progressed.get("token") != token or absf(float(progressed.get("game_seconds", -1.0)) - float(prepared.interval.game_end)) > clock_tolerance(float(prepared.interval.game_end)) or absf(float(progressed.get("action_seconds", -1.0)) - float(prepared.interval.action_end)) > 0.00000001:
 			return progressed if progressed is Dictionary and not progressed.get("ok", false) else fail("INCOMPLETE_PARTY_PROGRESS")
 		candidate.party = progressed.party
 	prepared.progress_complete = true
@@ -5362,7 +5370,7 @@ func _region_snap_cold_fire_endpoint(original: TerrainLab) -> void:
 	var clock_game := float(control.logical_game_seconds)
 	var over := float(watermark.get("action_seconds", 0.0)) - clock_action
 	if over <= 0.0 or over > TerrainLab.ACTION_TIME_EPSILON: return
-	if absf(float(watermark.get("game_seconds", 0.0)) - clock_game) > 0.00000001: return
+	if absf(float(watermark.get("game_seconds", 0.0)) - clock_game) > clock_tolerance(clock_game): return
 	if absf(original.fire_action_cursor - float(watermark.action_seconds)) > TerrainLab.ACTION_TIME_EPSILON: return
 	watermark.action_seconds = clock_action
 	watermark.game_seconds = clock_game
@@ -5373,7 +5381,7 @@ func commit_region_gameplay_progress(prepared: Dictionary) -> Dictionary:
 	if not prepared.get("ok", false) or int(prepared.generation) != int(_marker.get("generation", 0)) or int(registry.revision) != int(prepared.revision) + 1:
 		return fail("STALE_REGION_PERMIT", "原 Region consumer 須接同一次原時鐘發布")
 	var interval: Dictionary = prepared.interval
-	if absf(float(control.logical_game_seconds) - float(interval.game_end)) > 0.00000001 or absf(float(control.fire_clock.action_seconds) - float(interval.action_end)) > 0.00000001 or str(control.fire_clock.epoch) != str(interval.epoch) or int(control.fire_clock.sequence) != int(interval.sequence):
+	if absf(float(control.logical_game_seconds) - float(interval.game_end)) > clock_tolerance(float(interval.game_end)) or absf(float(control.fire_clock.action_seconds) - float(interval.action_end)) > 0.00000001 or str(control.fire_clock.epoch) != str(interval.epoch) or int(control.fire_clock.sequence) != int(interval.sequence):
 		return fail("CLOCK_CONTRACT", "原 consumer 完成端點與已發布 journal 不同")
 	if (not prepared.battles.is_empty() or not prepared.get("cold_labs", {}).is_empty()) and not bool(prepared.get("progress_complete", false)):
 		return fail("INCOMPLETE_REGION_PROGRESS", "原公式 progress 尚未完成")
@@ -5393,7 +5401,7 @@ func commit_region_gameplay_progress(prepared: Dictionary) -> Dictionary:
 		var fire_check := validate_fire_settlement(original.terrain.site, control.fire_clock)
 		if not fire_check.ok: return fire_check
 		var watermark: Dictionary = original.terrain.site.fire_settlement
-		if int(watermark.sequence) != int(interval.sequence) or absf(float(watermark.action_seconds) - float(interval.action_end)) > 0.00000001 or absf(float(watermark.game_seconds) - float(interval.game_end)) > 0.00000001: return fail("INCOMPLETE_REGION_PROGRESS")
+		if int(watermark.sequence) != int(interval.sequence) or absf(float(watermark.action_seconds) - float(interval.action_end)) > 0.00000001 or absf(float(watermark.game_seconds) - float(interval.game_end)) > clock_tolerance(float(interval.game_end)): return fail("INCOMPLETE_REGION_PROGRESS")
 		var coordinate := _coordinate(original.terrain)
 		if not coordinate.ok: return coordinate
 		var grace := original._fire_activity() or original._fire_replay_keep_tactical and float(original.terrain.site.get("combat_left", 0.0)) > 0.0
