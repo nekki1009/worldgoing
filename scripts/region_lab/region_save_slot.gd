@@ -3453,8 +3453,24 @@ static func _fire_journal_rows(value: Dictionary, world_game: Variant, from: int
 		previous_action = float(row.action_end)
 		previous_game = float(row.game_end)
 	if previous_sequence != int(value.sequence) or previous_action != float(value.action_seconds) or previous_game != float(world_game): return _fail("CORRUPT_FIRE_JOURNAL", "共同完成端點不一致")
+	# An index entry this incremental check passed before and that is unchanged since (Dictionary == is exact: same keys,
+	# types and values) is not checked again: on this path the base is the same and the journal only grew, so its bounds
+	# only widened and it passes again. A new or changed entry is checked in full. Perf (2026-12-11): the index of every
+	# Site of the world was checked field by field several times a step, about 2 s of a 60 s profiled village day.
+	# The bounds an entry passed under are kept: an entry is skipped only while every bound is at least as wide (a shortened
+	# last row narrows them, and then every entry is checked again). Only String keys and Dictionary entries are skipped (a
+	# StringName key finds a String key's entry).
+	var bounds := [base_sequence, previous_sequence, previous_action, previous_game]
+	var seen: Dictionary = memo.get("index_seen", {})
+	var seen_bounds: Variant = memo.get("index_bounds")
+	if not seen_bounds is Array or int(seen_bounds[0]) != base_sequence or previous_sequence < int(seen_bounds[1]) \
+		or previous_action < float(seen_bounds[2]) or previous_game < float(seen_bounds[3]): seen = {}
+	var passed := {}
 	for identity: Variant in value.index:
 		var entry: Variant = value.index[identity]
+		if identity is String and entry is Dictionary and seen.has(identity) and seen[identity] == entry:
+			passed[identity] = seen[identity]
+			continue
 		if not identity is String or identity.is_empty() or not entry is Dictionary or entry.size() not in [5, 6] \
 			or not entry.get("coordinate") is Array or entry.coordinate.size() != 2 \
 			or not entry.get("active") is bool or not _whole(entry.get("sequence"), base_sequence, previous_sequence) \
@@ -3463,6 +3479,9 @@ static func _fire_journal_rows(value: Dictionary, world_game: Variant, from: int
 			or float(entry.action_seconds) > previous_action + maxf(0.00000001, previous_action * 0.000000001) \
 			or float(entry.game_seconds) > previous_game + maxf(0.00000001, previous_game * 0.000000001):
 			return _fail("CORRUPT_FIRE_INDEX", "原 Site 活動索引非法")
+		passed[identity] = entry.duplicate(true)
+	memo["index_seen"] = passed
+	memo["index_bounds"] = bounds # skipped entries passed under bounds no wider than these, the others under these
 	return {"ok": true}
 
 static func preview_fire_interval(clock: Dictionary, game_begin: float, action_seconds: float, scale: float, tactical_seconds: float) -> Dictionary:
