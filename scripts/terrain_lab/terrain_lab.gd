@@ -42,6 +42,17 @@ const PARTY_CLOCK_EPSILON := 0.00000001
 ## after (INVALID_NATIVE_BEGIN_WINDOW); past 65536 s every 1/30 step rounds to 1/30 + 6.8e-12. 1e-9 holds until the
 ## clock passes 2^42 s.
 const ACTION_WIDTH_EPSILON := 0.000000001
+## A Region interval's game span against its action span (game = action * 60 * speed). Each end of each clock is held
+## to its own size, so each span carries up to a unit in the last place (ULP) of its ends, and the action one is 60 *
+## speed times wider in game seconds. The check allows twice both, over the old fixed 1e-8. Found 2026-12-12: past world
+## second 2^26 (day 776.7) one game ULP is 1.49e-8, the step crossing it was refused REGION_OWNER_CLOCK and a chief's
+## world stood still on day 776.
+const CLOCK_ULP_FACTOR := 2.220446049250313e-16 # 2^-52: |x| times this is at least one ULP of x.
+
+static func interval_span_tolerance(interval: Dictionary, speed: float) -> float:
+	var game := maxf(absf(float(interval.get("game_begin", 0.0))), absf(float(interval.get("game_end", 0.0))))
+	var action := maxf(absf(float(interval.get("action_begin", 0.0))), absf(float(interval.get("action_end", 0.0))))
+	return 0.00000001 + 2.0 * CLOCK_ULP_FACTOR * (game + SiteRuntime.game_seconds(action) * maxf(1.0, absf(speed)))
 ## Accumulated minute-phase drift admitted at a step's end (action seconds); see _region_owner_action_limit.
 const PHASE_BOUNDARY_TOLERANCE := 0.00000001
 const SIMULATION_SPEEDS: Array[float] = [0.5, 1.0, 2.0, 4.0]
@@ -2044,7 +2055,7 @@ func _audio_original_shared_step(elapsed: float, replay_target: float = -1.0,
 	if formula_interval:
 		if not replaying or not _region_owner_interval_active or fire_replay_interval.is_empty(): return _region_preflight_failure(region_originals, SiteRuntime.fail("REGION_FORMULA_CONTRACT"))
 		region_interval = fire_replay_interval.duplicate(true)
-		if absf(completed_game_seconds - (float(region_interval.game_end) - float(region_interval.game_begin))) > 0.00000001: return _region_preflight_failure(region_originals, SiteRuntime.fail("REGION_FORMULA_CLOCK"))
+		if absf(completed_game_seconds - (float(region_interval.game_end) - float(region_interval.game_begin))) > interval_span_tolerance(region_interval, simulation_speed): return _region_preflight_failure(region_originals, SiteRuntime.fail("REGION_FORMULA_CLOCK"))
 	if not native_begin.is_empty() and (elapsed != float(native_begin.action_seconds) or absf(completed_game_seconds - float(native_begin.game_seconds)) > maxf(0.00000001, float(native_begin.game_seconds) * 0.000000001)):
 		return _region_preflight_failure(region_originals, SiteRuntime.fail("NATIVE_BEGIN_WINDOW_CHANGED", "action %.17f/%.17f game %.17f/%.17f speed %s" % [elapsed,
 			float(native_begin.action_seconds), completed_game_seconds, float(native_begin.game_seconds), str(simulation_speed)]))
@@ -2369,7 +2380,7 @@ func replay_site_to(target_game_seconds: float, budget_usec: int = 0, max_steps:
 			simulation_speed = float(fire_interval.scale)
 			var journal_game_seconds := SiteRuntime.game_seconds(action_step) * simulation_speed # TCM: one Site rate
 			var site_game_seconds := SiteRuntime.game_seconds(action_step, combat_left) * simulation_speed
-			var tolerance := maxf(0.00000001, journal_game_seconds * 0.000000001)
+			var tolerance := maxf(maxf(0.00000001, journal_game_seconds * 0.000000001), interval_span_tolerance(fire_interval, simulation_speed))
 			if absf(journal_game_seconds - (float(fire_interval.game_end) - float(fire_interval.game_begin))) > tolerance \
 					or absf(site_game_seconds - journal_game_seconds) > tolerance \
 					or absf(fire_action_cursor - float(fire_interval.action_begin)) > 0.00000001:
@@ -10202,7 +10213,7 @@ func _region_original_interval_guard(interval: Dictionary) -> Dictionary:
 	var elapsed := float(interval.action_end) - float(interval.action_begin)
 	var tactical := float(interval.tactical_seconds)
 	if elapsed <= 0.0 or tactical > elapsed + ACTION_TIME_EPSILON or float(interval.scale) != simulation_speed: return SiteRuntime.fail("REGION_OWNER_CLOCK")
-	if absf(SiteRuntime.game_seconds(elapsed, tactical) * simulation_speed - (float(interval.game_end) - float(interval.game_begin))) > 0.00000001: return SiteRuntime.fail("REGION_OWNER_CLOCK")
+	if absf(SiteRuntime.game_seconds(elapsed, tactical) * simulation_speed - (float(interval.game_end) - float(interval.game_begin))) > interval_span_tolerance(interval, simulation_speed): return SiteRuntime.fail("REGION_OWNER_CLOCK")
 	var party_owner := terrain.has_meta(&"region_party_owner")
 	if party_owner:
 		var slot: RegionSaveSlot = site_controller.region_slot
