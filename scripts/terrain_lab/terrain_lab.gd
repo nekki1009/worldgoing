@@ -2487,8 +2487,14 @@ func _advance_combat(delta: float, combat_clock: float = -1.0) -> void:
 	if combat_clock < 0.0:
 		combat_clock = float(terrain.site.get("combat_left", 0.0)) if terrain != null else 0.0
 	var remaining := delta
+	var substep: float = EXCHANGE_ACTION_STEP if exchange_enabled else ACTION_STEP
 	while remaining > ACTION_TIME_EPSILON:
-		var elapsed := minf(remaining, EXCHANGE_ACTION_STEP if exchange_enabled else ACTION_STEP)
+		# A Region step's width is the world fire clock's end minus its begin, and it can round past a whole step by up to
+		# ACTION_WIDTH_EPSILON (see there): that width is one step. Cut at the whole step, its rounding was run as a second
+		# step of a few 1e-12 s that has no width on the clock and no native work point, and the crowd Site refused it
+		# (CLOCK_NOT_READY at _finish_native_checked_body_prefixes). Found 2026-12-11: two worlds stood still on days 363
+		# and 364 at the step crossing 32768 s (1/30 + 3.15e-12); past 65536 s every whole step rounds past 1/30.
+		var elapsed := remaining if remaining <= substep + ACTION_WIDTH_EPSILON else substep
 		remaining -= elapsed
 		var fire_action_begin := fire_action_cursor
 		var completed_fire_end := fire_action_begin + elapsed
