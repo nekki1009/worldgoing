@@ -15762,6 +15762,8 @@ func run_rest_hooks() -> void:
 func _militia_auto(alarm: bool) -> void:
 	if Settlement.record(lab.terrain).is_empty(): return
 	var allowed: Dictionary = Militia.authority(lab, -1)
+	# Nobody to decide (the head fell in the raid): the drafted still go home when the alarm is over (2026-12-11).
+	if not allowed.ok and not alarm and lab.terrain.site.has(Militia.SECTION) and str(allowed.get("code", "")) == "OFFICE_PAUSED": Militia.release_unattended(lab)
 	if not allowed.ok or int(allowed.decider) == int(lab.controlled_person_id()): return
 	if alarm and float(lab.terrain.site.get("combat_left", 0.0)) <= 0.0 and ResidentSchedule.danger(lab): Militia.draft(lab, int(allowed.decider))
 	elif not alarm and lab.terrain.site.has(Militia.SECTION): Militia.release(lab, int(allowed.decider))

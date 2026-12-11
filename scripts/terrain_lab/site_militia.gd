@@ -87,6 +87,19 @@ static func draft(lab: Variant, requester_id: int) -> Dictionary:
 static func release(lab: Variant, requester_id: int) -> Dictionary:
 	var allowed := authority(lab, requester_id)
 	if not allowed.ok: return allowed
+	return _release(lab)
+
+## The drafted go home by themselves when nobody can decide (2026-12-11): the 營務 seat is empty and its stand-in, the
+## head, is dead, empty or unfit (OFFICE_PAUSED). A captain's village lost its head in the raid that called the militia;
+## nobody released the drafted, a team of soldiers with housed members gets no daily rations, and four of the six left
+## starved three days later beside 171 grain. Same rules as a decided release (no danger, no fight). Refused while a
+## decider exists: he decides.
+static func release_unattended(lab: Variant) -> Dictionary:
+	var allowed := authority(lab, -1)
+	if allowed.ok or str(allowed.get("code", "")) != "OFFICE_PAUSED": return Runtime.fail("NO_AUTHORITY", "營務有人決定時由他解編")
+	return _release(lab)
+
+static func _release(lab: Variant) -> Dictionary:
 	var record: Dictionary = lab.terrain.site.get(SECTION, {})
 	if record.get("drafted", []).is_empty(): return Runtime.fail("NO_TARGET", "沒有在役鄉勇")
 	if float(lab.terrain.site.get("combat_left", 0.0)) > 0.0 or Schedule.danger(lab): return Runtime.fail("BUSY", "敵情未解除，鄉勇不能解編")
@@ -96,7 +109,9 @@ static func release(lab: Variant, requester_id: int) -> Dictionary:
 	for raw: Variant in record.drafted:
 		var identity := int(raw)
 		var person: Dictionary = actions._person(identity, false)
-		if person.is_empty(): continue # gone (dead, left): nothing to turn back
+		# Gone (left) or dead: nothing to turn back. A dead militiaman cannot change teams (NOT_READY) and was kept drafted
+		# for good (2026-12-11, a record from day 106 still held him on day 150).
+		if person.is_empty() or float(person.hp) <= 0.0: continue
 		if _role(person) != "soldier": continue # promoted or changed by hand since: not ours any more
 		# Home first, then a civilian (2026-12-09): a militiaman still lying after the fight cannot change teams yet
 		# (NOT_READY). Turned civilian where he lay, he stayed in the defenders' team with a house of his own, the record

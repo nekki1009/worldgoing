@@ -8,9 +8,14 @@ extends SceneTree
 ## - a drafted member still lying when the danger passes cannot change teams: the release leaves him a drafted soldier
 ##   with the defenders and releases the other (2026-12-09: turned civilian where he lay, he stayed in a team of soldiers
 ##   with a house of his own, and that team got no daily rations);
-## - once he is up the next release takes him home: a civilian again, back in the residents' team, the record cleared.
+## - once he is up the next release takes him home: a civilian again, back in the residents' team, the record cleared;
+## - drafted again, the head's seat then left empty (nobody can decide, OFFICE_PAUSED) and the drafted member in the
+##   defenders' team dead: while the danger stays the controller's alarm check keeps them drafted; once it passes the
+##   same check releases them without a decider, the dead one is dropped, the record cleared (2026-12-11: a village whose
+##   head fell in the raid kept its militia drafted for good; the soldiers' team got no rations and four starved).
 ## Output: SITE_MILITIA_CROWD_PASS on success; quit(1) on any failure or the deadline. `--patch=<res script>|<file>` for
-## the red run (.godot-temp/probe/old/site_militia_release_role_first.gd.txt fails the lying-member check).
+## the red run (.godot-temp/probe/old/site_militia_release_role_first.gd.txt fails the lying-member check; the
+## 2026-12-11 parent's site_militia.gd and site_controller.gd fail the unattended release).
 
 const SITE := "res://scenes/terrain_lab/TerrainLab.tscn"
 const RegionEntry = preload("res://scripts/region_lab/region_entry.gd")
@@ -107,8 +112,26 @@ func _run() -> void:
 	if not _check(lab.crowd_site.set_soldier_fields(lying, {"ko": 0.0}), "he gets up"): return
 	var released: Dictionary = Militia.release(lab, player)
 	if not _check(released.ok and _role(controller, first) == "civilian" and _role(controller, second) == "civilian" and int(_team_of(lab, second).team_id) == home and not lab.terrain.site.has(Militia.SECTION), "released once up: a civilian again, back in the residents' team, the record cleared", [released, _team_of(lab, second)]): return
+
+	# Drafted again; then nobody can decide and the moved member dies.
+	if not _check(lab.crowd_site.native_set_military_role(raider, "soldier").ok, "the danger is back"): return
+	var again: Dictionary = Militia.draft(lab, player)
+	if not _check(again.ok and int(_team_of(lab, second).team_id) == int(defenders.team_id) and _role(controller, first) == "soldier", "drafted again", again): return
+	SiteOffices.head_position(lab.terrain.site.settlement.offices)["holder"] = -1
+	var nobody: Dictionary = Militia.authority(lab, -1)
+	if not _check(not nobody.ok and str(nobody.get("code", "")) == "OFFICE_PAUSED", "with the head's seat empty nobody can decide", nobody): return
+	if not _check(lab.crowd_site.set_soldier_fields(int(lab.crowd_site._index_by_id[second]), {"hp": 0.0, "ko": 0.0}) and float(controller.person_actions._person(second, false).hp) <= 0.0, "the drafted member in the defenders' team dies"): return
+	controller._militia_auto(false)
+	if not _check(lab.terrain.site.has(Militia.SECTION) and _role(controller, first) == "soldier", "while the danger stays they stay drafted", lab.terrain.site.get(Militia.SECTION)): return
+	if not _check(lab.crowd_site.native_set_military_role(raider, "civilian").ok, "the danger passes again"): return
+	SiteOffices.head_position(lab.terrain.site.settlement.offices)["holder"] = player
+	controller._militia_auto(false)
+	if not _check(lab.terrain.site.has(Militia.SECTION) and _role(controller, first) == "soldier", "with a decider (the controlled head) the alarm check leaves the release to him", lab.terrain.site.get(Militia.SECTION)): return
+	SiteOffices.head_position(lab.terrain.site.settlement.offices)["holder"] = -1
+	controller._militia_auto(false)
+	if not _check(not lab.terrain.site.has(Militia.SECTION) and _role(controller, first) == "civilian" and int(_team_of(lab, first).team_id) == home, "the alarm check releases them without a decider; the dead one is dropped", [lab.terrain.site.get(Militia.SECTION), _role(controller, first)]): return
 	lab.terrain.site.erase("settlement")
 	lab.terrain.site.erase("housing")
 	_finished = true
-	print("SITE_MILITIA_CROWD_PASS: ", checks, " checks; drafted residents join the defenders and go back, a lying one once he is up")
+	print("SITE_MILITIA_CROWD_PASS: ", checks, " checks; drafted residents join the defenders and go back, a lying one once he is up, all without a decider once the alarm is over")
 	quit(0)
