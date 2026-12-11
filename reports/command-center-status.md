@@ -1,7 +1,19 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-11 11:15（台北）
+更新：2026-12-11 21:00（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-11 21:00（台北）全套 981 項全過；火攻索引省法（560be098）；酋長 8、村長 10 第 363、364 日停住，原因是動作時鐘越過 32768 秒那一步寬了 3.15e-12，被切成一整步加一個小步，已修（937022bb）
+- FULL_1211A（11:15–14:22，到 29ecff84）981/981 全過，含今天新加的 3 項。
+- 省法 560be098：`RegionSaveSlot._fire_journal_rows` 的地點索引，上次驗過且沒變的條目（字串鍵、型別嚴格的 Dictionary ==）不再逐欄重驗；只有四個界限（base_sequence 相同，previous_sequence／action／game 不小於上次）都不變寬時才跳過，否則全驗；每 512 次的全查換掉記憶。影子對照 4.6 萬次新舊答案全同；平常一日這部分 1.97 → 0.73 秒。新測試 region_fire_index_skip_test（3513 項）。
+- 隊長 9 第 227 日隊長和兩名村民餓死：村子從第 106 日起被劫多次，地上只剩 5 糧、兩塊田各產 7 糧，閒著的玩家 10 人隊伍沒糧。平衡上的結果，不是程式錯誤（存檔 `captain9_piece9_died`）。換成新的隊長 4 世界。food_share 的 `carry` 是不足一糧的百分比餘數，不是存糧；famine_watch 要飢荒 10 日才讓人逃難。
+- 驗證器 TimeoutSeconds 上限 3600：設 5400 的列根本不跑（RUNNER_CAUGHT）。隊長 4 每段跑 20 日（一日約 90–120 秒）。
+- BREADTH15（17:41–18:22）：村長 1 到第 345 日；村長 6、領袖 7 到第 375 日；隊長 4 到第 65 日，全過、沒人死。酋長 8 第 363 日、村長 10 第 364 日停住：`CLOCK_NOT_READY`（沒有訊息的那種）。兩個存檔的火攻時鐘是 32678.72、32763.56，都在 32768 秒前。
+- 追法：標出每個 `fail("CLOCK_NOT_READY")` 的位置（`.godot-temp/probe/clock_tag`），從停住前的存檔重跑；約十次中一次停（時鐘落點跟著實際幀時間走）。停在 terrain_lab `_finish_native_checked_body_prefixes`：原生工作點沒開。再加最後 12 步的環狀記錄（`clock_tag5`、`clock_tag7`）：起點 32767.968750000353 那一步寬 1/30 + 3.15e-12，`_advance_combat` 用 `minf(remaining, 1/30)` 切步，剩下的 3.15e-12 大於 ACTION_TIME_EPSILON（1e-12）又跑一小步；小步在時鐘上寬度是 0，也沒有原生工作點，收尾檢查拒絕。過 65536 秒後每一整步都會寬出約 6.8e-12，所以玩久了（全速約第 680 日、x1 約 18 小時）一定停。注意：GDScript `%` 沒有 `%e`，用了那一輪診斷白跑。
+- 修正 937022bb：`_advance_combat` 的寬度在一整步加 ACTION_WIDTH_EPSILON 內就當一步；更寬的照舊切。新測試 region_step_width_substep_test：新世界連走三步「找到的寬度」沒有步進錯誤，紅測（舊 terrain_lab.gd）第一步就停（低時鐘下是 STALE_FIRE_BOUNDARY）。相關 21 項（船隊三項、圍城原生、跑步疲勞窗、工作流程、保留批次、火攻水印／時鐘／日誌、旅行、船上糧食、帶回情報、共同步重播、戰鬥兩項、殘差、輸入）全過。從停住前的存檔重跑 24 次，2 次正好碰到那一步，全過。
+- 未查：村長 10 從 BREADTH15 一開始 orphan Node2D +163。
+- BREADTH16（20:48 起）：酋長 8、村長 10 從停住的存檔再跑 30 日（`_piece13b`），村長 1 `_piece13`，村長 6、領袖 7 `_piece14`，隊長 4 `_piece4`（20 日）。
+- 本機提交、未推送：7efb4e58、b2ddc42b、12a6bbcb、634ec890、cfad6da3、83dc2287、d1c4ec24、fd086788、29ecff84、560be098、937022bb 和這份看板。下一個時鐘關口是 65536 秒。
 
 ## 2026-12-11 11:15（台北）六個世界都到第 225 日（村長 1 到第 195 日）；村長 6 第 182 日停住，原因是動作時鐘越過 16384 秒那一步寬了 1.334e-12，已修（d1c4ec24）
 - BREADTH9（08:32–09:15）：酋長 8、村長 10、隊長 9、領袖 7 第 165→195 日、村長 1 第 135→165 日全過、沒人死（`_piece7`、`head1_piece6`）。村長 6 第 182 日 00:31 停住：`INVALID_NATIVE_BEGIN_WINDOW … action 0.03333333333467`（保留 `head6_piece7_failed`，含停住前的存檔）。
