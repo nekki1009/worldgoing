@@ -203,6 +203,11 @@ static func legacy_state_hash(state: Dictionary) -> String:
 ## saved body can never re-hash equal at full precision. Integral values below
 ## 1e15 hash exactly; other finite numbers hash at 12 significant digits, far
 ## coarser than the round-trip error and far finer than any game rule.
+## True when two numbers hash the same in a state hash (state_hash, _hash_number): a Site value may only be replaced by
+## another it hashes the same as, or the snapshot written with it no longer authenticates.
+static func same_hash_number(a: float, b: float) -> bool:
+	return _hash_number(a) == _hash_number(b)
+
 static func _hash_number(value: float) -> String:
 	if is_nan(value): return "nan"
 	if is_inf(value): return "inf" if value > 0.0 else "-inf"

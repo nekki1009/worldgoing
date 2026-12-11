@@ -3298,6 +3298,12 @@ static func _fire_watermark_after_clock(watermark: Variant, clock_action: Varian
 ## saved: at the same epoch and sequence, and within the validated tolerance (validate_fire_settlement, 1e-8 s), the
 ## loaded watermark takes the index's exact seconds. Any other index (another sequence, another epoch, a farther
 ## value) leaves the watermark as loaded. True when it changed the watermark.
+## A field the reader moved across an integer is left as loaded too (as RegionCheckpoint.keep_exact_fire_watermark leaves
+## it when a capture is settled): integers hash exactly and other numbers at 12 significant digits, so the exact value
+## hashes differently from the one the written snapshot authenticates. Found 2026-12-12: a Site watermark at
+## 1973.9999999999998 game seconds was written, read back as 1974.0 and restored, and the checkpoint's own readback
+## refused it CORRUPT_REGION_SNAPSHOT (hash); past a minute end of a long world a step's journal end can stand one ULP
+## below the minute (71971259.999999985) the same way.
 static func restore_exact_fire_watermark(state: Dictionary, clock: Dictionary) -> bool:
 	var watermark: Variant = state.get("fire_settlement")
 	var index: Variant = clock.get("index")
@@ -3311,6 +3317,7 @@ static func restore_exact_fire_watermark(state: Dictionary, clock: Dictionary) -
 	var changed := false
 	for field: String in ["action_seconds", "game_seconds"]:
 		if watermark[field] is float and float(watermark[field]) == float(exact[field]): continue
+		if not RegionCheckpoint.same_hash_number(float(watermark[field]), float(exact[field])): continue
 		watermark[field] = float(exact[field])
 		changed = true
 	return changed
