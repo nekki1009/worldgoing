@@ -2484,17 +2484,88 @@ func advance_housing_jobs(action_seconds: float) -> void:
 		job["route_elapsed"] = float(job.route_elapsed) + action_seconds
 		if float(job.route_elapsed) < 0.5: continue
 		job["route_elapsed"] = 0.0
-		var route: Array[Vector2i] = _job_walk_route(job, person, lab.terrain.cell_from_index(int(job.cell)))
-		if route.is_empty(): job["paused"] = "WAIT_OCCUPANCY"; continue
-		var committed := false
-		if person.owner is CrowdOwner:
-			committed = bool(person.owner.crowd_site.crowd.order_housing_step(int(person.unit), lab.terrain.index(route[0])))
-			if committed: person.owner.crowd_site._occupancy_cache.clear()
-		elif int(person.unit) >= 0: committed = person.owner._reserve_combat_step(int(person.unit), route[0])
-		else: committed = person.owner.step(route[0] - Vector2i(person.cell), false)
+		# A walk giving way goes to its cell aside first, then on its way again (_give_way).
+		if job.has("aside") and lab.terrain.index(person.cell) == int(job.aside): job.erase("aside")
+		var target: Vector2i = lab.terrain.cell_from_index(int(job.get("aside", job.cell)))
+		var route: Array[Vector2i] = _job_walk_route(job, person, target)
+		if route.is_empty() and not job.has("aside") and _give_way(job, person):
+			route = _job_walk_route(job, person, lab.terrain.cell_from_index(int(job.aside)))
+		if route.is_empty():
+			job.erase("aside")
+			job["paused"] = "WAIT_OCCUPANCY"
+			job["refused"] = int(job.get("refused", 0)) + 1
+			continue
+		var committed := _order_walk_step(person, route[0])
 		job["paused"] = "" if committed else "WAIT_OCCUPANCY"
+		job["refused"] = 0 if committed else int(job.get("refused", 0)) + 1
 		# The rest of the route, from the cell this step was ordered into (a refused step searches again).
 		if committed: _keep_walk_route(job, route[0], route.slice(1), bool(job.get("walk_tight", false)))
+
+## One step of a walk home or to a cart into `cell`, the same original step for every owner.
+func _order_walk_step(person: Dictionary, cell: Vector2i) -> bool:
+	if person.owner is CrowdOwner:
+		var committed := bool(person.owner.crowd_site.crowd.order_housing_step(int(person.unit), lab.terrain.index(cell)))
+		if committed: person.owner.crowd_site._occupancy_cache.clear()
+		return committed
+	if int(person.unit) >= 0: return person.owner._reserve_combat_step(int(person.unit), cell)
+	return person.owner.step(cell - Vector2i(person.cell), false)
+
+const GIVE_WAY_REFUSALS := 2 # checks in a row (half an action second apart) a walk is refused before it may give way
+const GIVE_WAY_REACH := 8 # cells along each walk's way that count as meeting
+const GIVE_WAY_CELLS := 64 # cells searched for a place aside
+
+## Two walks that meet head on where neither can pass each wait for the other for good. The captain's village stood on a
+## plateau that one cell of ramp joined to its depot below; on day 307 two residents walking home met on that ramp, one
+## going down and one going up, and from then on nobody crossed: the carriers could not reach the depot and searched the
+## whole Site once a game minute each, 370-440 s of planning a game day instead of 5 (found 2026-12-12).
+## A walk refused GIVE_WAY_REFUSALS checks in a row looks for such a meeting: another waiting walk that stands within
+## GIVE_WAY_REACH cells along this walk's way (its route if nobody stood anywhere) while this walker stands within as many
+## cells along that walk's way. Then the walker with the larger person id gives way, or the other one if he has nowhere
+## to go: he walks to the nearest cell off the other's way that he can reach (back along a lane, then aside) and sets
+## job.aside; the other then finds his way open, and the one aside walks on from there. Returns whether this walk gives way.
+func _give_way(job: Dictionary, person: Dictionary) -> bool:
+	if int(job.get("refused", 0)) + 1 < GIVE_WAY_REFUSALS: return false
+	var identity := int(person.person_id)
+	var way: Array[Vector2i] = lab.terrain.path_between(person.cell, lab.terrain.cell_from_index(int(job.cell)), Callable())
+	if way.is_empty(): return false
+	var near := way.slice(0, GIVE_WAY_REACH)
+	var keys: Array = _jobs.keys()
+	keys.sort_custom(func(a: String, b: String) -> bool: return int(a) < int(b))
+	for key: String in keys:
+		var other_job: Dictionary = _jobs[key]
+		if is_same(other_job, job) or not str(other_job.kind) in ["housing_return", "cart_walk"] or bool(other_job.cancelled): continue
+		if str(other_job.get("paused", "")) != "WAIT_OCCUPANCY" or other_job.has("aside"): continue
+		var other := _person(int(other_job.executor_id), false)
+		if other.is_empty() or bool(other.moving) or not near.has(Vector2i(other.cell)): continue
+		var other_way: Array[Vector2i] = lab.terrain.path_between(other.cell, lab.terrain.cell_from_index(int(other_job.cell)), Callable())
+		if not other_way.slice(0, GIVE_WAY_REACH).has(Vector2i(person.cell)): continue
+		var mine := _aside_cell(person, Vector2i(other.cell), other_way)
+		if mine.x < 0: return false
+		if int(other.person_id) > identity and _aside_cell(other, Vector2i(person.cell), way).x >= 0: return false
+		job["aside"] = lab.terrain.index(mine)
+		job.erase("walk_route")
+		return true
+	return false
+
+## The nearest cell `person` can walk to that is off `other_way` and not `other_cell`, through cells nobody stands in
+## (walk_route's second try); (-1, -1) when there is none within GIVE_WAY_CELLS.
+func _aside_cell(person: Dictionary, other_cell: Vector2i, other_way: Array[Vector2i]) -> Vector2i:
+	var none: Array[Dictionary] = []
+	var blocker := prison_route_blocker([int(person.person_id)], none, true)
+	var start := Vector2i(person.cell)
+	var seen := {start: true}
+	var pending: Array[Vector2i] = [start]
+	var head := 0
+	while head < pending.size() and pending.size() < GIVE_WAY_CELLS:
+		var current := pending[head]
+		head += 1
+		for direction: Vector2i in TerrainData.DIRECTIONS:
+			var next := current + direction
+			if seen.has(next) or next == other_cell or not lab.terrain.contains(next) or not lab.terrain.can_step(current, next) or bool(blocker.call(next)): continue
+			if not other_way.has(next): return next
+			seen[next] = true
+			pending.append(next)
+	return Vector2i(-1, -1)
 
 ## A team member walks to its cart's driving place (the tax team's and the caravan's cart driver, SiteCartDriver), cell by
 ## cell on the same original step as a housing return; nothing else happens on arrival (the driver is then assigned by
