@@ -2625,6 +2625,20 @@ static func _fail(code: String, message: String) -> Dictionary:
 static func clock_tolerance(a: float, b: float = 0.0) -> float:
 	return maxf(0.00000001, maxf(absf(a), absf(b)) * 0.000000000000001)
 
+## How far a fire journal row's game seconds may stand from its action seconds times the rate and speed. Each of the
+## row's steps added its game seconds to the world clock and its action seconds to the action clock, and each sum rounds
+## by up to half a unit in the last place of that clock; the row's differences carry all of them. The old allowance was
+## 1e-8 or 1e-9 of the row's game seconds: past 2^26 game seconds (day 776.7) one unit of the world clock is 1.49e-8, and
+## past 2^16 action seconds one unit of the action clock times 60 x 16 is 1.4e-8, so a short step at a minute end (a few
+## game seconds, under the 1e-8 floor) could miss by 1.4e-8 and the journal was refused for good.
+## Found 2026-12-12: the leader 7 world (day 788) and the head 10 world (day 796) stood still, CORRUPT_FIRE_JOURNAL
+## 區間時鐘不符, at about one short step in twenty past those clocks. Now a row of n steps also allows n whole units of
+## both clocks (twice what they can round by), whichever is more: 3e-8 a step at the found clocks, over the old 1e-8
+## only once the game clock and 60 x speed x the action clock together pass 4.5e7 (about day 260 of a world at x16).
+static func fire_row_tolerance(expected: float, steps: int, game_end: float, action_end: float, scale: float) -> float:
+	var rounding := float(maxi(1, steps)) * (absf(game_end) + Runtime.GAME_RATE * absf(scale) * absf(action_end)) * 0.0000000000000002220446049250313
+	return maxf(maxf(0.00000001, expected * 0.000000001), rounding)
+
 static func _seconds(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value) >= 0.0
 
@@ -3263,7 +3277,7 @@ static func validate_fire_clock(value: Variant, world_game: Variant) -> Dictiona
 			or float(row.tactical_seconds) > float(row.action_end) - previous_action + 0.000000001:
 			return _fail("CORRUPT_FIRE_JOURNAL", "區間不連續或倍率非法")
 		var expected := (float(row.action_end) - previous_action) * 60.0 * float(row.scale)
-		if not Runtime.interval_game_ok(float(row.game_end) - previous_game, float(row.action_end) - previous_action, float(row.tactical_seconds), float(row.scale), maxf(0.00000001, expected * 0.000000001)): return _fail("CORRUPT_FIRE_JOURNAL", "雙時間不一致")
+		if not Runtime.interval_game_ok(float(row.game_end) - previous_game, float(row.action_end) - previous_action, float(row.tactical_seconds), float(row.scale), fire_row_tolerance(expected, int(row.steps), float(row.game_end), float(row.action_end), float(row.scale))): return _fail("CORRUPT_FIRE_JOURNAL", "雙時間不一致")
 		previous_sequence = int(row.last_sequence)
 		previous_action = float(row.action_end)
 		previous_game = float(row.game_end)
@@ -3297,7 +3311,8 @@ static func _fire_watermark_after_clock(watermark: Variant, clock_action: Varian
 ## more than ACTION_TIME_EPSILON, so a live Site whose watermark came back one ULP below the world clock was refused by
 ## the interval guard at every frame and the world stood still after the load (a leader's world kept on day 105; 4 of
 ## its last 10 commits had such a Site file). The index holds the watermark as it was in memory when the file was
-## saved: at the same epoch and sequence, and within the validated tolerance (validate_fire_settlement, 1e-8 s), the
+## saved: at the same epoch and sequence, and within the validated tolerance (validate_fire_settlement: 1e-8 action
+## seconds, clock_tolerance game seconds, so a game watermark one unit off past 2^26 s is restored too), the
 ## loaded watermark takes the index's exact seconds. Any other index (another sequence, another epoch, a farther
 ## value) leaves the watermark as loaded. True when it changed the watermark.
 ## A field the reader moved across an integer is left as loaded too (as RegionCheckpoint.keep_exact_fire_watermark leaves
@@ -3315,7 +3330,8 @@ static func restore_exact_fire_watermark(state: Dictionary, clock: Dictionary) -
 		or not (exact.get("sequence") is int or exact.get("sequence") is float) or not (watermark.get("sequence") is int or watermark.get("sequence") is float) \
 		or int(exact.sequence) != int(watermark.sequence): return false
 	for field: String in ["action_seconds", "game_seconds"]:
-		if not _seconds(exact.get(field)) or not _seconds(watermark.get(field)) or absf(float(exact[field]) - float(watermark[field])) > 0.00000001: return false
+		if not _seconds(exact.get(field)) or not _seconds(watermark.get(field)) \
+			or absf(float(exact[field]) - float(watermark[field])) > (clock_tolerance(float(exact[field])) if field == "game_seconds" else 0.00000001): return false
 	var changed := false
 	for field: String in ["action_seconds", "game_seconds"]:
 		if watermark[field] is float and float(watermark[field]) == float(exact[field]): continue
@@ -3465,7 +3481,7 @@ static func _fire_journal_rows(value: Dictionary, world_game: Variant, from: int
 			or float(row.tactical_seconds) > float(row.action_end) - previous_action + 0.000000001:
 			return _fail("CORRUPT_FIRE_JOURNAL", "區間不連續或倍率非法")
 		var expected := (float(row.action_end) - previous_action) * 60.0 * float(row.scale)
-		if not Runtime.interval_game_ok(float(row.game_end) - previous_game, float(row.action_end) - previous_action, float(row.tactical_seconds), float(row.scale), maxf(0.00000001, expected * 0.000000001)): return _fail("CORRUPT_FIRE_JOURNAL", "區間時鐘不符")
+		if not Runtime.interval_game_ok(float(row.game_end) - previous_game, float(row.action_end) - previous_action, float(row.tactical_seconds), float(row.scale), fire_row_tolerance(expected, int(row.steps), float(row.game_end), float(row.action_end), float(row.scale))): return _fail("CORRUPT_FIRE_JOURNAL", "區間時鐘不符")
 		previous_sequence = int(row.last_sequence)
 		previous_action = float(row.action_end)
 		previous_game = float(row.game_end)

@@ -247,7 +247,8 @@ static func make(state: Dictionary, context: Dictionary, owners: Dictionary) -> 
 ## read back one ULP past the world fire clock refused every later step (REGION_OWNER_FIRE_SOURCE): found on day 106 of a
 ## captain world, when a band left its lair to raid (lair watermark 9600.57239583388, bits 40c2c04944444571, world clock
 ## 9600.572395833879, 40c2c04944444570). A reload of the written file restores the index's exact seconds the same way
-## (RegionSaveSlot.restore_exact_fire_watermark). Only a difference within the validated 1e-8 s that the state hash does
+## (RegionSaveSlot.restore_exact_fire_watermark). Only a difference within the validated tolerance (1e-8 action seconds,
+## RegionSaveSlot.clock_tolerance game seconds) that the state hash does
 ## not see (_hash_number, 12 significant digits) is the codec's: a value the reader moves across an integer (0.9999999999999999
 ## reads back 1.0, which hashes as an integer) and any other value stay as the settle read them, so the written snapshot
 ## still authenticates on every reload.
@@ -259,7 +260,9 @@ static func keep_exact_fire_watermark(source: Dictionary, settled: Dictionary) -
 		var value: Variant = exact.get(field)
 		var read: Variant = mark.get(field)
 		if not (value is float or value is int) or not (read is float or read is int): continue
-		if float(value) == float(read) or absf(float(value) - float(read)) > 0.00000001: continue
+		# Game seconds as RegionSaveSlot.clock_tolerance: past 2^26 s (day 776.7) one unit of them is 1.49e-8 (2026-12-12).
+		var tolerance := maxf(0.00000001, absf(float(value)) * 0.000000000000001) if field == "game_seconds" else 0.00000001
+		if float(value) == float(read) or absf(float(value) - float(read)) > tolerance: continue
 		if _hash_number(float(value)) == _hash_number(float(read)): mark[field] = float(value)
 
 ## Preserve typed detached state while settling floats with Store.save's codec.
