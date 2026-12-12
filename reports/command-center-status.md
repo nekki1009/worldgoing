@@ -1,7 +1,18 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-12 19:55（台北）
+更新：2026-12-12 22:26（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-12 22:26（台北）窄路面對面的兩人讓路（dc2f0764）；BREADTH31 22:24 起
+- BREADTH30：酋長 8 到第 1583 日（`piece27`），村長 10 到第 829 日（`piece27`），領袖 7 到第 821 日（`piece28`），村長 6 到第 825 日（`piece28`），村長 1（`piece27`）全過、沒人死。784d4980 之後火攻時間帳沒再擋。
+- 隊長 4 第 307 日起一天 370–440 秒（平常約 70）：全在 `cw_work_team_requests`。背貨的工人每個遊戲分鐘都 UNREACHABLE「回營地路線受阻」，每次都整張地圖找一遍。
+- 原因：村子在高度 4 的高台，營地（49,49）在高度 3，只靠坡道 (73,29)/(73,30) 相連。第 307 日晚上兩人返家在坡道上面對面（8 號在坡頂往下、3 號在坡底往上），兩邊的路都被對方擋，兩人一直 `WAIT_OCCUPANCY`。工作隊的佔位（每人自己那一格）把高台 4,054 格和營地切開。沿用路線（02f08eaa）讓這種事更容易發生：兩人從兩端照舊路走進窄路，而不是在外面等整條路空。
+- 修正 dc2f0764（`SitePersonActions.advance_housing_jobs`）：一段走路連續 2 次找不到路就看 `_give_way`：另一個在等的走路者在自己的路（不看人的 path_between）前 8 格內、自己也在對方的路前 8 格內，則號碼大的（他沒地方去就換號碼小的）走到 `_aside_cell`（不擋對方的路、最近、只經過沒人站的格，最多搜 64 格），記在 `job.aside`，到了再照常走。走一步抽成 `_order_walk_step`。
+- 新測試 `site_walk_give_way_test`（牆隔出 6 格長的一格寬小路，兩名幹部從兩端同時走進去；父版紅：兩人在路中間相鄰卡死）。相關集 GIVEWAY7 27/27 全過（返家、上工、車伕、商隊、收稅 5 種、土匪避難與清剿、工作隊交貨、路線擋格一致）。
+- 隊長 4 從 `captain4_slow308` 接著跑：第 309 日 119 秒（疏通中）、310 日 85 秒、311 日 74 秒，38 人都在、沒人死，存成 `captain4_giveway311`。行為改變（走路者會退讓），要告知 Nekki 可否決。
+- 診斷工具：`.godot-temp/probe/wtdepot/site_work_team.gd`（用 `--patch`）畫營地附近地圖、從工人比較不看人和看人的可達範圍、列出擋住的格子和原因、格子上的人和他們的工作、高度圖、在等的返家路線被哪幾格擋。群眾的 px/py 是「格」不是像素。
+- BREADTH31（22:24 起）：酋長 8 `piece27`→`piece28`（90 日），村長 10 `piece27`→`piece28`，領袖 7 `piece28`→`piece29`，村長 6 `piece28`→`piece29`，村長 1 `piece27`→`piece28`，隊長 4 `captain4_giveway311`→`piece19`（15 日）。
+- 20:47 依 Nekki「Push」推 3 個（d42fbcab→031e3189，PR 3）。本機未推：dc2f0764、這份看板。下次全套要加 `region_fire_row_rounding_test`、`site_walk_give_way_test`。
 
 ## 2026-12-12 19:55（台北）火攻時間帳短步四捨五入（784d4980）；BREADTH30 19:54 起
 - BREADTH29：酋長 8（`piece26`，90 日）、村長 6（`piece27`）、村長 1（`piece26`）、隊長 4（`piece17`）全過、沒人死。領袖 7 第 788 日、村長 10 第 796 日世界停住：`refused CORRUPT_FIRE_JOURNAL 區間時鐘不符`（`_fire_journal_rows`）。卡住時的存檔在 `evidence/BREADTH1210B/leader7_stuck788`、`head10_stuck796`。
