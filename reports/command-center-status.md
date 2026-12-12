@@ -1,7 +1,14 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-12 18:20（台北）
+更新：2026-12-12 19:55（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-12 19:55（台北）火攻時間帳短步四捨五入（784d4980）；BREADTH30 19:54 起
+- BREADTH29：酋長 8（`piece26`，90 日）、村長 6（`piece27`）、村長 1（`piece26`）、隊長 4（`piece17`）全過、沒人死。領袖 7 第 788 日、村長 10 第 796 日世界停住：`refused CORRUPT_FIRE_JOURNAL 區間時鐘不符`（`_fire_journal_rows`）。卡住時的存檔在 `evidence/BREADTH1210B/leader7_stuck788`、`head10_stuck796`。
+- 原因：火攻時間帳每列比對「遊戲秒」和「行動秒 × 60 × 倍率」，容許 1e-8 或 1e-9 倍。過了 2^26 遊戲秒一個最小單位是 1.49e-8，行動鐘過了 2^16 秒一個最小單位 × 960 是 1.4e-8；分鐘末的短步（幾秒遊戲時間）誤差可到 1.4e-8，大約每 20 個短步一次。
+- 修正 784d4980：`RegionSaveSlot.fire_row_tolerance` = 舊容許值或「步數 ×（遊戲鐘 + 60 × 倍率 × 行動鐘）× 2^-52」取大，兩處列檢查都用；同類兩處水印（`restore_exact_fire_watermark`、`Checkpoint.keep_exact_fire_watermark`）的遊戲秒改用 `clock_tolerance`。新測試 `region_fire_row_rounding_test`（父版紅：第 13 步被擋）。相關 56 項加兩個卡住世界從卡點接跑 3 日，58/58 全過（`FIREROW2`）。
+- BREADTH30（19:54 起）：酋長 8 `piece26`→`piece27`（90 日），村長 10 `head10_fix796`→`piece27`，領袖 7 `leader7_fix788`→`piece28`，村長 6 `piece27`→`piece28`，村長 1 `piece26`→`piece27`，隊長 4 `piece17`→`piece18`。
+- 本機未推：d4bbc31b（看板）、784d4980、這份看板。下次全套要加 `region_fire_row_rounding_test`。
 
 ## 2026-12-12 18:20（台北）FULL_1212B_H 988/988 全過（到 d42fbcab）；推送到 d42fbcab；BREADTH29 18:17 起
 - BREADTH27、28 全過、沒人死：村長 10 過 2^26 世界秒（`head10_piece25`，第 810 日），酋長 8 到第 1403 日（`piece25`），村長 6、領袖 7 到第 765 日（`piece26`），村長 1 到第 765 日（`piece25`），隊長 4 到第 285 日（`piece16`）。
