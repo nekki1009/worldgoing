@@ -1,7 +1,19 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-12 22:26（台北）
+更新：2026-12-13 01:35（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-13 01:35（台北）坡頂等門口的人讓路、閒著的工人讓出門口格（344cc61f）；BREADTH33 01:33 起
+- BREADTH31、32 全過、沒人死：酋長 8 到第 1763 日（`chief8_piece29`），村長 10 到第 889 日（`head10_piece29`），領袖 7 到第 881 日（`leader7_piece30`），村長 6 到第 885 日（`head6_piece30`），村長 1 到第 855 日（`head1_piece29`，有打架：昏倒 20、救回 2、醒來 12）。
+- 隊長 4 第 335 日起一天 1,090–1,190 秒（`piece19`→ 兩列都超時；存檔 `captain4_slow334` 中途抄出）。第 336 日剖析：`cw_work_team_requests` 849 秒、住屋走路工作 133 秒、`advance_combat` 152 秒。
+- 原因（CAPSLOW21，`wtdepot` 診斷）：同一條坡道。6 號返家站在坡頂 (73,29)，要去房子 4 門口格 (57,45)，那格被工作隊閒著的 11 號站著（在等田裡長回來，「目標不存在：無可用工作／等待資源恢復」），careful/tight 都擋，6 號 refused 261 次。8 號 (73,27)、5 號 (48,31) 在後面等，背貨的工人到不了營地。dc2f0764 的讓路只管面對面，這次擋路的是站在目的地上的不走路的人。
+- 修正 344cc61f：
+  - `SiteWorkTeam._leave_walk_destination`：選工作失敗的工人，如果站在某個在等（WAIT_OCCUPANCY）的返家或車伕走路的終點格，就往沒人站、也不是別人終點的鄰格走一步（和 `_leave_depot_cell` 同一處）。
+  - `SitePersonActions._give_way`：在等的走路者，只要別人在等的走路（不看人的路）前 8 格經過自己的格子，就讓（不只面對面）；面對面仍由號碼大的讓。自己的路不通（終點被牆擋）也可以讓。靜態路一次 `advance_housing_jobs` 每人只找一次（`_static_way` 記憶）。
+- 測試：`site_walk_give_way_test --case=stuck_ahead`（前面的人在小路裡終點被牆封住；父版紅：兩人卡死），新的 `site_walk_destination_yield_crowd_test`（工人站在走路終點；父版紅：工人不讓）。GIVEWAY8 紅綠 5/5 如預期，相關集 GIVEWAY9 42/42 全過（GIVEWAY7 那 27 項＋兩個新測試＋工作隊 13 項：工作隊、水、T6 權重、計畫整合、師徒組 v2、平時工作 8 種）。
+- 隊長 4 從 `captain4_slow334` 接著跑：第 336 日 135 秒（疏通中）、337 日 76 秒、338 日 82 秒，存成 `captain4_yield338`。行為改變（閒著的工人讓出門口格、擋路的等候者先讓），要告知 Nekki 可否決。
+- BREADTH33（01:33 起）：酋長 8 `piece29`→`piece30`（90 日），隊長 4 `captain4_yield338`→`piece20`（20 日），村長 10 `piece29`→`piece30`，領袖 7 `piece30`→`piece31`，村長 6 `piece30`→`piece31`，村長 1 `piece29`→`piece30`。
+- 本機未推：dc2f0764、2a0e00d9、344cc61f、這份看板。下次全套要加 `region_fire_row_rounding_test`、`site_walk_give_way_test`（兩種：預設和 `--case=stuck_ahead`）、`site_walk_destination_yield_crowd_test`（`--crowd --crowd-test <token> --crowd-atlas-root res://output/site_siege_close_20261004/equipment_atlas_runtime`）。
 
 ## 2026-12-12 22:26（台北）窄路面對面的兩人讓路（dc2f0764）；BREADTH31 22:24 起
 - BREADTH30：酋長 8 到第 1583 日（`piece27`），村長 10 到第 829 日（`piece27`），領袖 7 到第 821 日（`piece28`），村長 6 到第 825 日（`piece28`），村長 1（`piece27`）全過、沒人死。784d4980 之後火攻時間帳沒再擋。
