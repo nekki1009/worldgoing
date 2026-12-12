@@ -6852,6 +6852,12 @@ static func validate_fire_snapshot(data: TerrainData, raw: Variant, action_curso
 		or not _building_number(raw.observed_action_end, 0.0, float(FIRE_MAX_STEP) / FIRE_HZ) \
 		or absf(float(raw.observed_action_end) - action_cursor) > FIRE_EPS \
 		or int(raw.step_index) != floori(action_cursor * FIRE_HZ + FIRE_EPS): return fail("INVALID_FIRE_BARRIER")
+	# Rows stamped at the observed end (a weather change, a work input, a contact) stay valid when the cursor the load
+	# reads is a rounding below it: a loaded Site's cursor is fire_settlement.action_seconds, which the barrier above lets
+	# differ from observed_action_end by FIRE_EPS, and a JSON read can move a saved time by one unit. The captain's village
+	# saved on day 423 with its last weather row at the observed end and the settlement one ULP (7.3e-12 s) below it, and
+	# the save was refused on load, INVALID_FIRE_WEATHER (found 2026-12-13).
+	var stamped_end := maxf(action_cursor, float(raw.observed_action_end))
 	for field: String in ["receipt_ids", "units", "active", "contacts", "repair_generations"]:
 		if not raw[field] is Dictionary or raw[field].size() > 65536: return fail("INVALID_FIRE_COLLECTION")
 	var state: Dictionary = raw.duplicate(true)
@@ -6873,7 +6879,7 @@ static func validate_fire_snapshot(data: TerrainData, raw: Variant, action_curso
 		if not _building_integer(contact.projectile_id, 1, 2147483647) or key != "arrow:%d" % int(contact.projectile_id) or contact.event_id != key \
 			or not contact.unit_key is String or not state.units.has(contact.unit_key) or not _building_integer(contact.generation, 1, 2147483647) \
 			or int(contact.generation) != int(state.units[contact.unit_key].generation) \
-			or not _building_number(contact.start_action, 0.0, action_cursor) or not _building_number(contact.end_action, 0.0, float(FIRE_MAX_STEP) / FIRE_HZ) \
+			or not _building_number(contact.start_action, 0.0, stamped_end) or not _building_number(contact.end_action, 0.0, float(FIRE_MAX_STEP) / FIRE_HZ) \
 			or float(contact.end_action) <= maxf(float(contact.start_action), float(state.step_index) / FIRE_HZ) \
 			or not _building_number(contact.budget, FIRE_EPS, 1.0e12) or not _building_number(contact.rate, FIRE_EPS, 1.0e12) \
 			or not state.active.has(contact.unit_key) \
@@ -6885,10 +6891,10 @@ static func validate_fire_snapshot(data: TerrainData, raw: Variant, action_curso
 		if not state.units.has(key) or str(state.units[key].kind) != "feature" or not _building_integer(raw.repair_generations[key], 1, int(state.units[key].generation)):
 			return fail("INVALID_FIRE_REPAIR")
 		state.repair_generations[key] = int(raw.repair_generations[key])
-	var work := _validate_fire_inputs_snapshot(state, action_cursor)
+	var work := _validate_fire_inputs_snapshot(state, stamped_end)
 	if not work.ok: return work
 	if state.has("weather"):
-		var weather := _validate_fire_weather_snapshot(state.weather, action_cursor)
+		var weather := _validate_fire_weather_snapshot(state.weather, stamped_end)
 		if not weather.ok: return weather
 		state["weather"] = weather.weather
 	if state.has("smoke"):
