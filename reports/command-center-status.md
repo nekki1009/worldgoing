@@ -1,7 +1,13 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-12 13:10（台北）
+更新：2026-12-12 18:20（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-12 18:20（台北）FULL_1212B_H 988/988 全過（到 d42fbcab）；推送到 d42fbcab；BREADTH29 18:17 起
+- BREADTH27、28 全過、沒人死：村長 10 過 2^26 世界秒（`head10_piece25`，第 810 日），酋長 8 到第 1403 日（`piece25`），村長 6、領袖 7 到第 765 日（`piece26`），村長 1 到第 765 日（`piece25`），隊長 4 到第 285 日（`piece16`）。
+- FULL_1212B_H（14:54–18:17）：988 項平行一次全過（FULL_1212A_H 加 site_walk_route_kept_test；三個要新資料夾的列改用 fb_1212 / fb12c127 / fb12c128 / fb12c132）。日誌在 `evidence/FULL_1212B`。
+- 17:52 依 Nekki「Push」推 2 個（a21c88bb→d42fbcab）。本機未推：這份看板。
+- BREADTH29（18:17 起）：酋長 8 `piece25`→`piece26`（90 日），村長 10 `piece25`→`piece26`，村長 1 `piece25`→`piece26`，村長 6、領袖 7 `piece26`→`piece27`（這三個過 2^26），隊長 4 `piece16`→`piece17`。
 
 ## 2026-12-12 13:10（台北）推送 20 個（到 a21c88bb）；返家走路沿用路線（02f08eaa）；BREADTH27 13:04 起
 - 依 Nekki 10:10「push」推到 PR 3 分支（49ee1bb2→a21c88bb）。之後本機新提交：02f08eaa、這份看板。
