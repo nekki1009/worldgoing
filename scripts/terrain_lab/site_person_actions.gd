@@ -2470,6 +2470,7 @@ func advance_housing_jobs(action_seconds: float) -> void:
 	if not is_finite(action_seconds) or action_seconds <= 0.0 or bool(lab.terrain.site.get("paused", false)): return
 	var keys: Array = _jobs.keys()
 	keys.sort_custom(func(a: String, b: String) -> bool: return int(a) < int(b))
+	var ways := {} # _give_way's routes with nobody in the way, one search a walker in this call
 	for key: String in keys:
 		var job: Dictionary = _jobs[key]
 		if not str(job.kind) in ["housing_return", "cart_walk"] or bool(job.cancelled): continue
@@ -2488,7 +2489,7 @@ func advance_housing_jobs(action_seconds: float) -> void:
 		if job.has("aside") and lab.terrain.index(person.cell) == int(job.aside): job.erase("aside")
 		var target: Vector2i = lab.terrain.cell_from_index(int(job.get("aside", job.cell)))
 		var route: Array[Vector2i] = _job_walk_route(job, person, target)
-		if route.is_empty() and not job.has("aside") and _give_way(job, person):
+		if route.is_empty() and not job.has("aside") and _give_way(job, person, ways):
 			route = _job_walk_route(job, person, lab.terrain.cell_from_index(int(job.aside)))
 		if route.is_empty():
 			job.erase("aside")
@@ -2517,17 +2518,19 @@ const GIVE_WAY_CELLS := 64 # cells searched for a place aside
 ## Two walks that meet head on where neither can pass each wait for the other for good. The captain's village stood on a
 ## plateau that one cell of ramp joined to its depot below; on day 307 two residents walking home met on that ramp, one
 ## going down and one going up, and from then on nobody crossed: the carriers could not reach the depot and searched the
-## whole Site once a game minute each, 370-440 s of planning a game day instead of 5 (found 2026-12-12).
-## A walk refused GIVE_WAY_REFUSALS checks in a row looks for such a meeting: another waiting walk that stands within
-## GIVE_WAY_REACH cells along this walk's way (its route if nobody stood anywhere) while this walker stands within as many
-## cells along that walk's way. Then the walker with the larger person id gives way, or the other one if he has nowhere
-## to go: he walks to the nearest cell off the other's way that he can reach (back along a lane, then aside) and sets
-## job.aside; the other then finds his way open, and the one aside walks on from there. Returns whether this walk gives way.
-func _give_way(job: Dictionary, person: Dictionary) -> bool:
+## whole Site once a game minute each, 370-440 s of planning a game day instead of 5 (found 2026-12-12). On day 335 one
+## resident stood at the top of that ramp waiting for his door's slot, which a worker held, and the two behind him could
+## not pass either (found 2026-12-13).
+## A walk refused GIVE_WAY_REFUSALS checks in a row looks for another waiting walk whose way (its route if nobody stood
+## anywhere) passes within GIVE_WAY_REACH cells through this walker's cell. Then this walker gives way: he walks to the
+## nearest cell off that way that he can reach (back or on along a lane, then aside) and sets job.aside; the other then
+## finds his way open, and the one aside walks on from there. When the two stand in each other's way (head on), the walker
+## with the larger person id gives way, or the other one if he has nowhere to go. Returns whether this walk gives way.
+## `ways`: the routes with nobody in the way, one search a walker per advance_housing_jobs call (nobody moves during it).
+func _give_way(job: Dictionary, person: Dictionary, ways: Dictionary) -> bool:
 	if int(job.get("refused", 0)) + 1 < GIVE_WAY_REFUSALS: return false
 	var identity := int(person.person_id)
-	var way: Array[Vector2i] = lab.terrain.path_between(person.cell, lab.terrain.cell_from_index(int(job.cell)), Callable())
-	if way.is_empty(): return false
+	var way := _static_way(job, person, ways)
 	var near := way.slice(0, GIVE_WAY_REACH)
 	var keys: Array = _jobs.keys()
 	keys.sort_custom(func(a: String, b: String) -> bool: return int(a) < int(b))
@@ -2536,16 +2539,23 @@ func _give_way(job: Dictionary, person: Dictionary) -> bool:
 		if is_same(other_job, job) or not str(other_job.kind) in ["housing_return", "cart_walk"] or bool(other_job.cancelled): continue
 		if str(other_job.get("paused", "")) != "WAIT_OCCUPANCY" or other_job.has("aside"): continue
 		var other := _person(int(other_job.executor_id), false)
-		if other.is_empty() or bool(other.moving) or not near.has(Vector2i(other.cell)): continue
-		var other_way: Array[Vector2i] = lab.terrain.path_between(other.cell, lab.terrain.cell_from_index(int(other_job.cell)), Callable())
+		if other.is_empty() or bool(other.moving): continue
+		var other_way := _static_way(other_job, other, ways)
 		if not other_way.slice(0, GIVE_WAY_REACH).has(Vector2i(person.cell)): continue
+		if near.has(Vector2i(other.cell)) and int(other.person_id) > identity and _aside_cell(other, Vector2i(person.cell), way).x >= 0: return false
 		var mine := _aside_cell(person, Vector2i(other.cell), other_way)
-		if mine.x < 0: return false
-		if int(other.person_id) > identity and _aside_cell(other, Vector2i(person.cell), way).x >= 0: return false
+		if mine.x < 0: continue
 		job["aside"] = lab.terrain.index(mine)
 		job.erase("walk_route")
 		return true
 	return false
+
+## A walk's route from where its walker stands to its end if nobody stood anywhere, searched once per `ways` memo.
+func _static_way(job: Dictionary, person: Dictionary, ways: Dictionary) -> Array[Vector2i]:
+	var key := str(person.person_id)
+	if not ways.has(key): ways[key] = lab.terrain.path_between(person.cell, lab.terrain.cell_from_index(int(job.cell)), Callable())
+	var way: Array[Vector2i] = ways[key]
+	return way
 
 ## The nearest cell `person` can walk to that is off `other_way` and not `other_cell`, through cells nobody stands in
 ## (walk_route's second try); (-1, -1) when there is none within GIVE_WAY_CELLS.

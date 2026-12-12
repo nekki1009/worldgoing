@@ -10,6 +10,11 @@ extends SceneTree
 ## - both walks begin and both meet in the lane (each is refused his way at least once);
 ## - the walker with the larger person id steps aside, off the other's way, then walks on;
 ## - both arrive. At HEAD they stood in the lane for good (fails "the two walkers stand in the lane for good").
+## `--case=stuck_ahead` (2026-12-13; the same ramp on day 335: a resident stood at its top waiting for his door's slot,
+## which a worker held, and the two behind him could not pass): both start west and walk east, the smaller person id
+## ahead; once he is in the lane his destination is walled off (static_blocked), so he waits there for good. Checks: both
+## are refused, the one ahead (the smaller id: this is not a head-on meeting) gives way out of the lane, and the one behind
+## arrives. At dc2f0764 they stood in and before the lane for good.
 ## Output: SITE_WALK_GIVE_WAY_PASS on success; quit(1) on any failure or the deadline.
 ## `--patch=<res script>|<file>` loads a staged copy of a script first.
 
@@ -90,6 +95,7 @@ func _run() -> void:
 	if not _check(cadres.size() >= 2, "the player has two cadres", defenders.person_ids): return
 	var west := cadres[0]
 	var east := cadres[1]
+	var stuck_ahead := OS.get_cmdline_user_args().has("--case=stuck_ahead")
 
 	# An open patch near the player's people, nobody on or beside it.
 	var none: Array[Dictionary] = []
@@ -120,6 +126,11 @@ func _run() -> void:
 	# cell, and a walker searching the whole way waits outside the lane while the other is in it).
 	var starts := {west: Vector2i(origin.x - 6, origin.y - 2), east: Vector2i(origin.x + LANE + 5, origin.y - 2)}
 	var goals := {west: Vector2i(origin.x + LANE + 5, origin.y + 2), east: Vector2i(origin.x - 6, origin.y + 2)}
+	if stuck_ahead:
+		# Both west of the lane, the one behind a step further from it; the one ahead's end is walled off once he is in it.
+		starts = {west: Vector2i(origin.x - 6, origin.y - 2), east: Vector2i(origin.x - 7, origin.y + 2)}
+		goals = {west: Vector2i(origin.x + LANE + 4, origin.y - 2), east: Vector2i(origin.x + LANE + 5, origin.y + 2)}
+	var walled := false
 	# Placed first, then each stands apart in his own team, whose place is then where he stands (a team member placed
 	# away from his team's place walks back to it).
 	for walker: int in [west, east]:
@@ -147,6 +158,11 @@ func _run() -> void:
 		lab._reset_action_elapsed_input()
 		lab._process(1.0 / 30.0)
 		controller.person_actions.settle_after_contacts()
+		var ahead: Vector2i = actions._person(west, false).cell
+		if stuck_ahead and not walled and ahead.y == origin.y and ahead.x >= origin.x + 2 and ahead.x < origin.x + LANE:
+			lab.terrain.static_blocked[lab.terrain.index(goals[west])] = 1
+			walled = true
+			trail.append("walled %s@%d" % [str(goals[west]), frame])
 		var both_waiting := true
 		var notes: Array = []
 		for walker: int in [west, east]:
@@ -160,11 +176,20 @@ func _run() -> void:
 		var note := " | ".join(notes)
 		if trail.is_empty() or str(trail.back()).get_slice("@", 0) != note: trail.append("%s@%d" % [note, frame])
 		stuck = stuck + 1 if both_waiting else 0
-		if arrived.size() == 2: break
+		if arrived.size() == 2 or stuck_ahead and arrived.has(east): break
 		if stuck >= 300:
 			_fail("the two walkers stand in the lane for good", {"lane": [lane[0], lane.back()], "trail": trail.slice(maxi(0, trail.size() - 12))})
 			return
 	if not _check(refused.has(west) and refused.has(east), "both walkers met: each was refused his way at least once", {"refused": refused.keys(), "trail": trail.slice(0, 30)}): return
+	if stuck_ahead:
+		if not _check(walled, "the one ahead's end was walled off while he was in the lane", trail.slice(0, 30)): return
+		if not _check(aside.has(west) and not aside.has(east), "the one ahead (the smaller person id) gave way", {"aside": aside, "trail": trail.slice(0, 30)}): return
+		if not _check(not lane.has(aside[west]), "he stepped out of the lane", aside[west]): return
+		if not _check(arrived.has(east) and not arrived.has(west), "the one behind arrives; the one ahead still waits for his walled-off end", {"arrived": arrived, "trail": trail.slice(maxi(0, trail.size() - 20))}): return
+		_finished = true
+		print("SITE_WALK_GIVE_WAY_PASS: ", checks, " checks (stuck_ahead); the one behind arrived at frame %d, the one ahead stepped aside to %s" % [int(arrived[east]), aside[west]])
+		quit(0)
+		return
 	if not _check(aside.has(east) and not aside.has(west), "the larger person id gave way", {"aside": aside, "trail": trail.slice(0, 30)}): return
 	var stepped: Vector2i = aside[east]
 	if not _check(not lane.has(stepped), "he stepped aside out of the lane", stepped): return

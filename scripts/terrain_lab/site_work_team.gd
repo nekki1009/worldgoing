@@ -452,6 +452,7 @@ func _advance_selected(seconds: float, prepare_only: bool = false) -> Dictionary
 			if not bool(selected.ok):
 				_retry_left[identity] = _retry_wait(identity)
 				_leave_depot_cell(person, searched)
+				_leave_walk_destination(person, searched)
 				continue
 		var claim := SiteRuntime.work_claim_key(task)
 		if claims.has(claim) and int(claims[claim]) != identity:
@@ -1272,6 +1273,24 @@ func _leave_depot_cell(person: Dictionary, occupied: Callable) -> void:
 	for direction: Vector2i in [away, Vector2i(away.y, away.x), Vector2i(-away.y, -away.x)]:
 		var next := cell + direction
 		if not lab.terrain.can_step(cell, next) or bool(occupied.call(next)): continue
+		if _work_step(person, next): return
+
+## A worker who found nothing to do steps off a cell that a waiting walk home or to a cart must end on (a door's slot). The
+## captain's village's resident stood at the top of its one ramp for days waiting for his door's slot, which a worker held
+## while a field grew again, and nobody else could cross the ramp (found 2026-12-13). As _leave_depot_cell: one step, to
+## a cell nobody stands in and no such walk needs.
+func _leave_walk_destination(person: Dictionary, occupied: Callable) -> void:
+	var controller: Variant = lab.get("site_controller")
+	if controller == null or controller.person_actions == null or _moving(person): return
+	var wanted := {}
+	for job: Dictionary in controller.person_actions._jobs.values():
+		if str(job.get("kind", "")) in ["housing_return", "cart_walk"] and not bool(job.get("cancelled", false)) and str(job.get("paused", "")) == "WAIT_OCCUPANCY":
+			wanted[int(job.cell)] = true
+	var cell: Vector2i = person.cell
+	if not wanted.has(lab.terrain.index(cell)): return
+	for direction: Vector2i in TerrainData.DIRECTIONS:
+		var next := cell + direction
+		if not lab.terrain.contains(next) or wanted.has(lab.terrain.index(next)) or not lab.terrain.can_step(cell, next) or bool(occupied.call(next)): continue
 		if _work_step(person, next): return
 
 func _work_step(person: Dictionary, destination: Vector2i) -> bool:
