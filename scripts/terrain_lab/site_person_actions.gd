@@ -2371,11 +2371,13 @@ func begin_housing_return(person_id: int, requester_id: int, flee: bool = false)
 	if checked.person.owner is CrowdOwner and not checked.person.owner.crowd_site.crowd.has_method("order_housing_step"): return Runtime.fail("CROWD_BUILD_MISMATCH")
 	if Housing._attends(lab, person_id): return Runtime.ok("原人物已在家")
 	var destination: Vector2i = lab.terrain.cell_from_index(int(registered.cell))
-	var route: Array[Vector2i] = walk_route(checked.person, destination)
+	var used := {}
+	var route: Array[Vector2i] = walk_route(checked.person, destination, used)
 	if checked.person.cell != destination and route.is_empty(): return Runtime.fail("UNREACHABLE")
 	var job := _new_job(checked.person, "housing_return", 0)
 	job.merge({"house_id": str(registered.house_id), "cell": int(registered.cell), "requester_id": requester_id, "duration": 0.0, "flee": flee,
 		"terrain": lab.terrain, "site_state": lab.terrain.site, "cancelled": false, "reason": "", "route_elapsed": 0.5})
+	_keep_walk_route(job, Vector2i(checked.person.cell), route, bool(used.get("tight", false)))
 	_jobs[str(person_id)] = job
 	if person_id == int(lab.controlled_person_id()): lab._clear_movement_input()
 	return Runtime.ok("原人物逐格返家；在途作業完成或取消收束後才可保存")
@@ -2390,15 +2392,55 @@ func begin_housing_return(person_id: int, requester_id: int, flee: bool = false)
 ## whose door slot lay in a neighbour's margin did that every half action second on the way home (the captain town:
 ## ~120 such searches a game day, ~30 ms each; 2026-12-07). The blocker's reads are pure and its memo is the one the
 ## search would fill, so every answer is the same.
-func walk_route(person: Dictionary, destination: Vector2i) -> Array[Vector2i]:
+## `used` (optional) gets "tight": whether the route came from the second try. walk_route_searches counts the calls.
+func walk_route(person: Dictionary, destination: Vector2i, used: Dictionary = {}) -> Array[Vector2i]:
+	walk_route_searches += 1
 	var identity := int(person.person_id)
 	var route: Array[Vector2i] = []
+	used["tight"] = false
 	var careful := prison_route_blocker([identity])
 	if not bool(careful.call(destination)): route = lab.terrain.path_between(person.cell, destination, careful)
 	if route.is_empty() and person.cell != destination and person.owner is CrowdOwner:
 		var tight := prison_route_blocker([identity], [], true)
-		if not bool(tight.call(destination)): route = lab.terrain.path_between(person.cell, destination, tight)
+		if not bool(tight.call(destination)):
+			route = lab.terrain.path_between(person.cell, destination, tight)
+			used["tight"] = not route.is_empty()
 	return route
+
+var walk_route_searches := 0
+
+## A walk home or to a cart follows the route its last search found: while the walker stands where that route's last
+## ordered step took him, the next cell can still be stepped into and passes the careful blocker that found the route
+## (asked again now, so somebody standing there since is seen), and the destination still passes it, the rest of the route is
+## the way; otherwise walk_route searches again from where he stands. Every half-second check searched the whole way
+## again before: a 70-cell walk home cost ~15 ms a cell, 11 of the 70 seconds a game day of the captain's 38-person
+## village took (found 2026-12-12). The walk keeps to its route where a new search might take another route of the same
+## length, or turn earlier around somebody standing further along; it never steps into a cell the blocker refuses. Only
+## memory: a timetable walk is not saved (_timetable_walk). A route of walk_route's second try (through the cells beside
+## people) is never kept: kept, it took its walker past the people at their work all the way where a new search goes
+## back to keeping clear of them as soon as it can, and the captain's village's work team spent 86 s a game day
+## planning around them (5 s before); such walks search at every cell as before.
+func _job_walk_route(job: Dictionary, person: Dictionary, destination: Vector2i) -> Array[Vector2i]:
+	var kept: Variant = job.get("walk_route")
+	job.erase("walk_route")
+	if kept is Array and kept.size() >= 2 and Vector2i(kept[0]) == Vector2i(person.cell) and Vector2i(kept.back()) == destination:
+		var rest: Array[Vector2i] = []
+		rest.assign(kept.slice(1))
+		var blocker := prison_route_blocker([int(person.person_id)])
+		if lab.terrain.can_step(Vector2i(person.cell), rest[0]) and not bool(blocker.call(rest[0])) and not bool(blocker.call(destination)): return rest
+	var used := {}
+	var route := walk_route(person, destination, used)
+	job["walk_tight"] = bool(used.get("tight", false))
+	return route
+
+## The route a walk follows after its walker stood at `from` (route[0] is his next cell); `tight`: the route came from
+## walk_route's second try, and is not kept.
+func _keep_walk_route(job: Dictionary, from: Vector2i, route: Array, tight: bool) -> void:
+	if route.is_empty() or tight: job.erase("walk_route"); return
+	var kept: Array[Vector2i] = []
+	kept.append(from)
+	for cell: Variant in route: kept.append(Vector2i(cell))
+	job["walk_route"] = kept
 
 func _housing_job_context(job: Dictionary) -> Dictionary:
 	if not is_same(job.terrain, lab.terrain) or not is_same(job.site_state, lab.terrain.site): return Runtime.fail("STALE_SITE")
@@ -2442,7 +2484,7 @@ func advance_housing_jobs(action_seconds: float) -> void:
 		job["route_elapsed"] = float(job.route_elapsed) + action_seconds
 		if float(job.route_elapsed) < 0.5: continue
 		job["route_elapsed"] = 0.0
-		var route: Array[Vector2i] = walk_route(person, lab.terrain.cell_from_index(int(job.cell)))
+		var route: Array[Vector2i] = _job_walk_route(job, person, lab.terrain.cell_from_index(int(job.cell)))
 		if route.is_empty(): job["paused"] = "WAIT_OCCUPANCY"; continue
 		var committed := false
 		if person.owner is CrowdOwner:
@@ -2451,6 +2493,8 @@ func advance_housing_jobs(action_seconds: float) -> void:
 		elif int(person.unit) >= 0: committed = person.owner._reserve_combat_step(int(person.unit), route[0])
 		else: committed = person.owner.step(route[0] - Vector2i(person.cell), false)
 		job["paused"] = "" if committed else "WAIT_OCCUPANCY"
+		# The rest of the route, from the cell this step was ordered into (a refused step searches again).
+		if committed: _keep_walk_route(job, route[0], route.slice(1), bool(job.get("walk_tight", false)))
 
 ## A team member walks to its cart's driving place (the tax team's and the caravan's cart driver, SiteCartDriver), cell by
 ## cell on the same original step as a housing return; nothing else happens on arrival (the driver is then assigned by
@@ -2462,11 +2506,13 @@ func begin_cart_walk(person_id: int, cell: Vector2i, requester_id: int) -> Dicti
 	if person.owner is CrowdOwner and not person.owner.crowd_site.crowd.has_method("order_housing_step"): return Runtime.fail("CROWD_BUILD_MISMATCH")
 	if not lab.terrain.contains(cell) or not lab.terrain.is_walkable(cell): return Runtime.fail("UNREACHABLE")
 	if person.cell == cell: return Runtime.ok("原人物已在車旁")
-	var route: Array[Vector2i] = walk_route(person, cell)
+	var used := {}
+	var route: Array[Vector2i] = walk_route(person, cell, used)
 	if route.is_empty(): return Runtime.fail("UNREACHABLE")
 	var job := _new_job(person, "cart_walk", 0)
 	job.merge({"cell": int(lab.terrain.index(cell)), "requester_id": requester_id, "duration": 0.0, "terrain": lab.terrain, "site_state": lab.terrain.site,
 		"cancelled": false, "reason": "", "route_elapsed": 0.5})
+	_keep_walk_route(job, Vector2i(person.cell), route, bool(used.get("tight", false)))
 	_jobs[str(person_id)] = job
 	return Runtime.ok("原人物走向車旁")
 
