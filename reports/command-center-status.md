@@ -1,7 +1,13 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-12 05:55（台北）
+更新：2026-12-12 09:15（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-12 09:15（台北）FULL_1212A_H 987/987 全過（到 75bb48bc）；BREADTH24 09:11 起
+- FULL_1212A_H（05:51–09:11）：987 項平行一次全過，沒有單獨重跑。涵蓋 12/11 全套之後的 560be098、937022bb、8b70f843、b3dcd249、2f6d6052、5df10bd6 和新 6 項測試。日誌在 `evidence/FULL_1212A`。
+- 注意：一批超過 100 項時，`godot_verify` 只留最新 100 個完成的資料夾，要從複製到 evidence 的資料夾或 `<label>.w*.log` 數結果。
+- BREADTH24（09:11 起）：酋長 8 `chief8_piece20`→`piece21`（90 日，到第 1043 日），村長 10 `piece20`→`piece21`，村長 1 `piece20`→`piece21`，村長 6、領袖 7 `piece21`→`piece22`，隊長 4 `piece11`→`piece12`（15 日）。
+- 本機提交、未推送：到這份看板（12/10 推送後共 20 個）。
 
 ## 2026-12-12 05:55（台北）同類時鐘檢查全面改（5df10bd6）；圍城階段測試回歸找到原因並修（2f6d6052）；全套 FULL_1212A_H 05:51 起
 - BREADTH23（04:11–04:58）全過、沒人死：酋長 8 到第 953 日（`chief8_piece20`），村長 6、領袖 7 到第 615 日（`piece21`），村長 1 到第 615 日、村長 10 到第 634 日（`piece20`），隊長 4 到第 210 日（`captain4_piece11`）。
