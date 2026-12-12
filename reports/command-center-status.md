@@ -1,7 +1,16 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-12 09:15（台北）
+更新：2026-12-12 13:10（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-12 13:10（台北）推送 20 個（到 a21c88bb）；返家走路沿用路線（02f08eaa）；BREADTH27 13:04 起
+- 依 Nekki 10:10「push」推到 PR 3 分支（49ee1bb2→a21c88bb）。之後本機新提交：02f08eaa、這份看板。
+- BREADTH24–26 全過、沒人死：酋長 8 到第 1223 日（`chief8_piece23`），村長 6、領袖 7 到第 705 日（`piece24`），村長 1 到第 705 日（`piece23`），村長 10 到第 724 日（`piece23`），隊長 4 到第 255 日（`piece14`）。
+- 隊長 4（38 人）一天約 70 秒，村長們（12 人）約 40 秒。`--profile` 拆出 `person_fire_housing_structure_jobs` 14.6 秒，再拆（scratchpad `make_jobs_split_diag.py`）全在 `advance_housing_jobs`：返家與走去車旁每半秒（每走一格）重找整條路，一天 1,057 次、11 秒。
+- 02f08eaa：`_job_walk_route` / `_keep_walk_route` 沿用找到的路，下一格被擋、人不在該在的格、目的地變了才重找；`begin_housing_return`、`begin_cart_walk` 用自己已找的路起頭。**貼身的第二種路（tight）不能沿用**：試過沿用，第 2 日工作隊 `cw_work_team_requests` 從 5 秒變 86 秒（重跑相同）。結果：隊長 4 第 226、227 日 70.0+70.7 秒→62.6+60.3 秒。行為改變（同長的路可能走另一條、遠處有人站著較晚繞開），13:05 已告知 Nekki 可否決。
+- 新測試 `site_walk_route_kept_test`（HEAD 紅，綠 3/3）。曾時好時壞：x16 下人走到後同一幀就回隊伍原位，測試沒看到，改成 x1、每幀 1/30 秒。相關集 RELWALK1 其他 35 項全過。
+- BREADTH27（13:04 起，含 02f08eaa）：酋長 8 `piece23`→`piece24`（90 日），村長 10 `piece23`→`piece24`（56 日，會過 2^26 世界秒，第 777 日），村長 1 `piece23`→`piece24`，村長 6、領袖 7 `piece24`→`piece25`，隊長 4 `piece14`→`piece15`。
+- 下一步：今晚全套回歸（FULL_1211A 清單加 site_walk_route_kept_test）。
 
 ## 2026-12-12 09:15（台北）FULL_1212A_H 987/987 全過（到 75bb48bc）；BREADTH24 09:11 起
 - FULL_1212A_H（05:51–09:11）：987 項平行一次全過，沒有單獨重跑。涵蓋 12/11 全套之後的 560be098、937022bb、8b70f843、b3dcd249、2f6d6052、5df10bd6 和新 6 項測試。日誌在 `evidence/FULL_1212A`。
