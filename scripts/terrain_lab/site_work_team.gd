@@ -40,6 +40,8 @@ const MENTOR_LIMIT := 3
 const MENTOR_BOOST := 1.5
 var _manual_hits: Dictionary = {}
 var _routes: Dictionary = {} # Discardable paths for active original IDs only.
+var _aside: Dictionary = {} # identity -> Vector2i: a cell a travelling worker steps to first to let another pass (_work_give_way); discardable like _routes
+var _route_refused: Dictionary = {} # identity -> true while a travelling worker's last route search found no way; discardable
 var _prepared_work: Array[Dictionary] = [] # One original shared interval, never saved.
 var _prepared_ladders: Dictionary = {}
 var _prepared_retry: Dictionary = {} # Original row/task handles; consume elapsed once.
@@ -88,6 +90,8 @@ func init(context: Variant) -> void:
 	_working.clear()
 	_manual_hits.clear()
 	_routes.clear()
+	_aside.clear()
+	_route_refused.clear()
 	_prepared_work.clear()
 	_prepared_ladders.clear()
 	_prepared_retry.clear()
@@ -304,6 +308,8 @@ func cancel(identity: int) -> Dictionary:
 	_working.erase(identity)
 	_manual_hits.erase(identity)
 	_routes.erase(identity)
+	_aside.erase(identity)
+	_route_refused.erase(identity)
 	# An already reserved original movement step finishes normally; no teleport.
 	return SiteRuntime.ok("取消工作；已携带物资仍在原人物身上")
 
@@ -471,13 +477,25 @@ func _advance_selected(seconds: float, prepare_only: bool = false) -> Dictionary
 			task["mode"] = "travel"
 			if not _work_retry_ready(identity, person, seconds, prepare_only):
 				continue
-			var next := _next_step(identity, person.cell, destination, _search_occupied(team, index, threats))
+			var searched := _search_occupied(team, index, threats)
+			if _aside.has(identity) and person.cell == _aside[identity]: _aside.erase(identity)
+			var goal: Vector2i = _aside.get(identity, destination)
+			var next := _next_step(identity, person.cell, goal, searched)
+			if next == TerrainArmy.INVALID_CELL and not _aside.has(identity) and _work_give_way(identity, person, destination, searched):
+				goal = _aside[identity]
+				next = _next_step(identity, person.cell, goal, searched)
 			if next == TerrainArmy.INVALID_CELL or not _work_step(person, next):
+				_aside.erase(identity)
 				_routes.erase(identity)
+				_route_refused[identity] = true
 				_retry_left[identity] = _retry_wait(identity)
 				task["status"] = "路程或原步进预约受阻，等待"
+			else:
+				_route_refused.erase(identity)
 			continue
 		_routes.erase(identity)
+		_aside.erase(identity)
+		_route_refused.erase(identity)
 		if str(task.target) == "depot":
 			var depot: Vector2i = lab.terrain.cell_from_index(int(lab.terrain.site.depot_cell))
 			if destination != depot and not lab.terrain.can_step(destination, depot):
@@ -1292,6 +1310,80 @@ func _leave_walk_destination(person: Dictionary, occupied: Callable) -> void:
 		var next := cell + direction
 		if not lab.terrain.contains(next) or wanted.has(lab.terrain.index(next)) or not lab.terrain.can_step(cell, next) or bool(occupied.call(next)): continue
 		if _work_step(person, next): return
+
+## Two travellers that meet head on where neither can pass wait for each other for good. In the soak's captain village
+## (2026-12-13) a carrier walking down the one-cell ramp to the depot met a worker walking up to a field; each route
+## search found no way, both retried once a game minute for hours, and every other carrier waited for the depot: a game
+## day took 105-120 s instead of 70. As SitePersonActions._give_way for walks: a travelling worker whose route search
+## found no way looks for another waiting traveller (a worker whose last route search found no way, or a resident's walk
+## home or to a cart that waits, WAIT_OCCUPANCY) whose way (its route if nobody stood anywhere) passes within
+## GIVE_WAY_REACH cells through this worker's cell. Then this worker steps aside: to the nearest cell off that way he can
+## reach through cells nobody stands in (_work_aside_cell), kept in _aside; from there he goes on once the way is open.
+## Head on with another worker the larger person id gives way, or the other one if he has nowhere to go; head on with a
+## walk the worker gives way (a walk gives way only to walks). Returns whether this worker gives way.
+const GIVE_WAY_REACH := 8 # cells along each way that count as meeting
+const GIVE_WAY_CELLS := 64 # cells searched for a place aside
+func _work_give_way(identity: int, person: Dictionary, destination: Vector2i, occupied: Callable) -> bool:
+	var mine: Vector2i = person.cell
+	var way: Array[Vector2i] = lab.terrain.path_between(mine, destination, Callable())
+	var near := way.slice(0, GIVE_WAY_REACH)
+	for other: Dictionary in _waiting_travellers(identity, mine):
+		var other_cell: Vector2i = other.cell
+		var other_way: Array[Vector2i] = lab.terrain.path_between(other_cell, other.goal, Callable())
+		if not other_way.slice(0, GIVE_WAY_REACH).has(mine): continue
+		if near.has(other_cell) and bool(other.worker) and int(other.id) > identity and _work_aside_cell(other_cell, mine, way, occupied).x >= 0: return false
+		var aside := _work_aside_cell(mine, other_cell, other_way, occupied)
+		if aside.x < 0: continue
+		_aside[identity] = aside
+		_routes.erase(identity)
+		return true
+	return false
+
+## The travellers within GIVE_WAY_REACH cells of `from` that wait for their way, in person id order: other travelling
+## workers whose last route search found no way and residents' walks paused WAIT_OCCUPANCY; none moving or already
+## stepping aside.
+func _waiting_travellers(identity: int, from: Vector2i) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	var ids: Array = _route_refused.keys()
+	ids.sort()
+	for other_id: int in ids:
+		if other_id == identity or _aside.has(other_id) or not _active_ids.has(other_id): continue
+		var other := _person(other_id)
+		if other.is_empty() or _moving(other) or str(other.row.get("work_task", {}).get("mode", "")) != "travel": continue
+		var cell: Vector2i = other.cell
+		if maxi(absi(cell.x - from.x), absi(cell.y - from.y)) > GIVE_WAY_REACH: continue
+		found.append({"id": other_id, "cell": cell, "goal": lab.terrain.cell_from_index(int(other.row.work_task.work_cell)), "worker": true})
+	var controller: Variant = lab.get("site_controller")
+	if controller == null or controller.person_actions == null: return found
+	var keys: Array = controller.person_actions._jobs.keys()
+	keys.sort_custom(func(a: String, b: String) -> bool: return int(a) < int(b))
+	for key: String in keys:
+		var job: Dictionary = controller.person_actions._jobs[key]
+		if not str(job.get("kind", "")) in ["housing_return", "cart_walk"] or bool(job.get("cancelled", false)): continue
+		if str(job.get("paused", "")) != "WAIT_OCCUPANCY" or job.has("aside"): continue
+		var walker: Dictionary = controller.person_actions._person(int(job.executor_id), false)
+		if walker.is_empty() or bool(walker.moving): continue
+		var cell: Vector2i = walker.cell
+		if maxi(absi(cell.x - from.x), absi(cell.y - from.y)) > GIVE_WAY_REACH: continue
+		found.append({"id": int(job.executor_id), "cell": cell, "goal": lab.terrain.cell_from_index(int(job.cell)), "worker": false})
+	return found
+
+## The nearest cell reachable from `from` through cells `occupied` leaves free that is off `other_way` and not
+## `other_cell`; (-1, -1) when there is none within GIVE_WAY_CELLS.
+func _work_aside_cell(from: Vector2i, other_cell: Vector2i, other_way: Array[Vector2i], occupied: Callable) -> Vector2i:
+	var seen := {from: true}
+	var pending: Array[Vector2i] = [from]
+	var head := 0
+	while head < pending.size() and pending.size() < GIVE_WAY_CELLS:
+		var current := pending[head]
+		head += 1
+		for direction: Vector2i in TerrainData.DIRECTIONS:
+			var next := current + direction
+			if seen.has(next) or next == other_cell or not lab.terrain.contains(next) or not lab.terrain.can_step(current, next) or bool(occupied.call(next)): continue
+			if not other_way.has(next): return next
+			seen[next] = true
+			pending.append(next)
+	return Vector2i(-1, -1)
 
 func _work_step(person: Dictionary, destination: Vector2i) -> bool:
 	return bool(person.owner.siege_approach_step(int(person.unit), destination)) if _native_person(person) else bool(person.owner._reserve_combat_step(int(person.unit), destination))
