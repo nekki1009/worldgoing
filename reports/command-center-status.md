@@ -1,7 +1,18 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-13 01:35（台北）
+更新：2026-12-13 04:55（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-13 04:55（台北）工作隊在一格寬坡道面對面讓路（1acb8aa1）；推送到 398861d1；BREADTH36 04:54 起
+- BREADTH33–35 全過、沒人死：酋長 8 到第 2033 日（`chief8_piece32`），村長 10 到第 979 日（`head10_piece32`），領袖 7 到第 971 日（`leader7_piece33`），村長 6 到第 975 日（`head6_piece33`），村長 1 到第 945 日（`head1_piece32`），隊長 4 到第 398 日（`captain4_piece22`）。記憶體穩在 2.3–2.5 GB。
+- 03:57 依 Nekki「Push」推 4 個（031e3189→398861d1，PR 3）。
+- 隊長 4 修好 344cc61f 後平常一天約 72 秒，但大約每 7 天有一天 95–120 秒，多的都在 `cw_work_team_requests`（7→46 秒）。
+- 診斷（BREADTH35 的 `captain4_wtdiag370`，`.godot-temp/probe/wtdepot2/site_work_team.gd` 用 `--patch`：WTDIAG 每 300 次加上分鐘、WTDEPOT 每 200 次印一次）：第 361 日和第 368 日都是兩個工作隊的人在坡道 (73,29)/(73,30) 面對面，上面那個背貨要去營地 (49,48)，下面那個要上坡去田（feature 16/17）。兩人每遊戲分鐘重找一次路（整張地圖）都找不到，約 5 小時遊戲時間；其他背貨的人「前一位搬運者正交庫，保留本人貨物等待」。
+- 修正 1acb8aa1（`SiteWorkTeam._work_give_way`）：工作隊的人找不到路時，比照 `_give_way`：8 格內另一個在等的旅行者（找不到路的工作隊員 `_route_refused`，或 WAIT_OCCUPANCY 的返家／車伕走路）的不看人的路前 8 格經過自己的格子，就退到 `_work_aside_cell`（最近、不在對方路上、只經過空格，最多搜 64 格），記在 `_aside`。和工作隊員面對面由號碼大的讓（他沒地方去就換對方）；和走路的人面對面由工作的人讓。`_aside`、`_route_refused` 和 `_routes` 一樣不存檔。
+- 新測試 `site_work_give_way_crowd_test`（試驗群眾 Site，牆隔出 6 格長的小路，兩名工作隊員直接寫入旅行工作；父版紅：兩人卡在路中間）。相關集 WORKGW2 43/43 全過（GIVEWAY9 那 41 項＋新測試＋隊長 4）。
+- 隊長 4 從 `captain4_piece20` 用修正版重跑 12 天：第 361 日 95→70 秒、第 368 日 119→70 秒，12 天都在 68–76 秒（`captain4_workgw370`）。行為改變（工作的人會讓路），要告知 Nekki 可否決。
+- BREADTH36（04:54 起）：酋長 8 `piece32`→`piece33`（90 日），隊長 4 `piece22`→`piece23`（25 日），村長 10 `piece32`→`piece33`，領袖 7 `piece33`→`piece34`，村長 6 `piece33`→`piece34`，村長 1 `piece32`→`piece33`。
+- 本機未推：1acb8aa1、這份看板。下次全套要加 `region_fire_row_rounding_test`、`site_walk_give_way_test`（預設和 `--case=stuck_ahead`）、`site_walk_destination_yield_crowd_test`、`site_work_give_way_crowd_test`（後兩個用 `--crowd --crowd-test <token> --crowd-atlas-root res://output/site_siege_close_20261004/equipment_atlas_runtime`）。
 
 ## 2026-12-13 01:35（台北）坡頂等門口的人讓路、閒著的工人讓出門口格（344cc61f）；BREADTH33 01:33 起
 - BREADTH31、32 全過、沒人死：酋長 8 到第 1763 日（`chief8_piece29`），村長 10 到第 889 日（`head10_piece29`），領袖 7 到第 881 日（`leader7_piece30`），村長 6 到第 885 日（`head6_piece30`），村長 1 到第 855 日（`head1_piece29`，有打架：昏倒 20、救回 2、醒來 12）。
