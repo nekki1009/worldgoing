@@ -1,7 +1,14 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-13 18:00（台北）
+更新：2026-12-13 21:15（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-13 21:15（台北）長跑與新世界全過；玩家兩次死於夜襲（照規則）
+- 18:00–21:15 全部 PASS、世界沒停：隊長 4 到第 1073 日（`captain4_piece47`，每 25 日約 1700–1950 秒，記憶體 2535–2556 MB、物件約 20.9k 持平），酋長 1 到第 630 日（`chief1_piece7`，世界很靜，10 人），隊長 2 帶 3f039a8b 從第 59 日跑到第 139 日（`captain2_piece5`，沒人死），領袖 2 到第 120 日（`leader2_piece5`）。
+- 新世界：隊長 3（`captain3_piece1`–`piece4`，到第 120 日）三次夜襲，倒下的當場救回或戰後收治，沒人死；鄰村 1173:13253 被土匪 105 打的那天（第 58 日）跑 179 秒、物件暫時 +4.3k（冷 Site 劫掠成本，屬已知的計畫 C 範圍）。村長 2（`head2_piece1`，30 日）兩次夜襲倒下 19 人、戰後收治 12 人，沒人死。
+- 玩家死亡兩次（探針到玩家死亡就停）：隊長 1 新世界（`captain1_piece1`）第 16 日 01:45 土匪 103 九人夜襲，隊上 12 人 20 分鐘內全被打昏，場上沒有能動的同陣營，戰後收治條件不成立，12 人約 3 小時後流血死（含玩家）；村長 8 第 150 日（`head8_piece6`）土匪 106 夜襲，開打 3 分鐘村長被當場打死（沒有先昏倒）。兩者都照 12/08 規則，不是卡住；記在這裡備查。
+- 領袖 2 每日成本（`--profile-daily`，20 日平均 69.5 秒）：`pmi_work` 30.2、`advance_combat` 16.5、`nb_collect_work` 14.9、`shared_record` 7.5、`settle_life_orders_family` 7.0。最大的是每步共享工作準備，動它屬「每幀準備＋步後全驗」結構，要先寫計畫。
+- 接著跑：BREADTH73A 第二列（領袖 2 `piece6`），BREADTH74E（村長 2 `piece2`），BREADTH75E（隊長 3 `piece5`）。
 
 ## 2026-12-13 18:00（台北）隊長 2 第 59 天世界停住，三處修正（3f039a8b，未推送）
 - BREADTH52B 隊長 2 從 `green_keep2` 接著跑，第 59 日 01:09 世界停住：土匪 104 打玩家的村子打輸，牠的隊離村回巢，原本那一幀反覆試約 960 個到站候選直到 3600 秒被砍；讀檔後則是每幀被拒 STALE_REGION_PARTY_BODY。證據在 `evidence/CAPT2_HANG59/run_143916`（存檔 commit 1、128、153、166、193、194、236、1346–1355）。
