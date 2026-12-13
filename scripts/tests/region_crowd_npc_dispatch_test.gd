@@ -8,6 +8,9 @@ extends "res://scripts/tests/region_crowd_offscreen_step_test.gd"
 ## - prepare_npc_region_dispatch admits the NPC team (land) with every refusal decided before the live Site changes;
 ## - commit publishes the party and rebinds the live Site from the published origin: the three people left the live crowd
 ##   natively, the player keeps control, and the origin saves and reloads;
+## - the party's owner is built before its first step and a checkpoint accepts it (2026-12-13: a band sent home was
+##   checkpointed by a player event in the step it left; its crowd roster rows never equal the owner's TerrainArmy capture
+##   and every step was refused STALE_REGION_PARTY_BODY);
 ## - shared steps carry the party to the neighbouring Site, where the same three people stand as one team.
 ## Run only with: --crowd --crowd-test <fresh_run_id>
 ## Output: REGION_CROWD_NPC_DISPATCH_PASS on success; quit(1) on any failure. Deadline 420 s (in-file).
@@ -136,6 +139,12 @@ func _run() -> void:
 	var effective: Dictionary = slot.effective_site_path(Vector2i.ZERO)
 	var reread: Dictionary = slot._load_checked(str(effective.get("path", "")), Vector2i.ZERO)
 	if not _check(effective.ok and reread.get("ok", false) == true, "the origin reloads through the slot read path", reread.get("code")): return
+	var stored: Dictionary = slot._region_npc_party(token)
+	if not _check(stored.get("ok", false) == true, "the published party reads back", stored.get("code")): return
+	var owner: Dictionary = lab.prepare_region_party_original_owner(token, stored.party, slot)
+	if not _check(owner.get("ok", false) == true, "the party's owner is built before its first step", owner.get("code")): return
+	var fresh: Dictionary = controller.checkpoint_region_internal("region_checkpoint", true)
+	if not _check(fresh.ok, "a checkpoint before the party's first step accepts the body its owner restored", fresh): return
 
 	# Shared steps carry the party to the neighbouring Site.
 	var steps := 0

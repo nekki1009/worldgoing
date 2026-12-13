@@ -8901,6 +8901,10 @@ func consume_region_point(dispatch_world: bool = true) -> Dictionary:
 			if not held: return SiteRuntime.fail("STALE_REGION_EVENT")
 		var checkpoint: Dictionary = _region_gameplay_endpoint_checkpoint()
 		if not checkpoint.ok: return checkpoint
+	# A siege on record at the player's live Site whose besiegers are gone is lifted now that its point is consumed.
+	if site_controller.region_slot != null and site_controller.region_slot.has_method("lift_live_siege_battle"):
+		var lifted: Dictionary = site_controller.region_slot.lift_live_siege_battle(self)
+		if not lifted.ok: return lifted
 	# Every original endpoint has completed before the final Family review.
 	site_controller.check_family_death()
 	if not restore_only and not get_tree().paused and not bool(terrain.site.get("paused", false)):
@@ -11639,6 +11643,12 @@ var _region_party_token := ""
 
 var _region_party_input_hash := ""
 
+# The body this owner restored from the party it was built from, while that party has not stepped (its hash). A crowd
+# departure writes its teams as crowd roster rows (crowd_state, the counts the crowd keeps); this owner holds them as
+# TerrainArmy teams, whose capture names the same people in the TerrainArmy row shape until the first step adopts it.
+var _region_party_bound_hash := ""
+var _region_party_bound_body := PackedByteArray()
+
 # party_id -> [Variant bytes, digest] of the last fingerprinted party. The digest is a pure function of the bytes, so a
 # party whose bytes equal the remembered bytes has the remembered digest; any byte change computes it again. The merged
 # two-fleet party is ~340 KB and its runtime proof runs several times per step (2026-11-20: 86 s of melee_or_meal).
@@ -11787,6 +11797,17 @@ func prepare_region_party_original_owner(token: String, party: Dictionary, slot:
 	original._region_party_input_hash = fingerprint
 	var pending: Dictionary = party.upkeep.get("original_deaths", {})
 	for identity: String in pending: original.site_controller._pending_deaths[int(identity)] = float(pending[identity])
+	# A checkpoint may come before this party's first step (2026-12-13: a band sent home from the player's village at
+	# day 59 was checkpointed in the same step by a player event; its crowd-shaped rows never equal the TerrainArmy
+	# capture, every step was refused STALE_REGION_PARTY_BODY and the world stood still). The capture of the owner just
+	# restored from exactly this party is the body that party names until it steps.
+	original._region_party_bound_hash = ""
+	original._region_party_bound_body = PackedByteArray()
+	var restored: Dictionary = _region_capture_original_party(original, party, slot, float(party.upkeep.at),
+		float(party.upkeep.get("owner_action_seconds", slot.control.fire_clock.action_seconds)), true)
+	if restored.get("ok", false):
+		original._region_party_bound_hash = fingerprint
+		original._region_party_bound_body = _region_party_canonical(restored.party)
 	cached[token] = original
 	slot.set_meta(&"region_party_owner_labs", cached)
 	original.site_controller.family_continuity.resolve_owner = func(reference: Dictionary) -> Dictionary:
@@ -11908,6 +11929,12 @@ static func _region_sorted_copy(value: Variant) -> Variant:
 		for item: Variant in value: items.append(_region_sorted_copy(item))
 		return items
 	return value
+
+
+## The party this owner was built from has not stepped and the owner still holds the body it restored from it.
+func _region_party_still_bound(captured: Dictionary) -> bool:
+	return not _region_party_bound_hash.is_empty() and _region_party_bound_hash == _region_party_input_hash \
+		and _region_party_canonical(captured) == _region_party_bound_body
 
 
 ## Diagnostic for STALE_REGION_PARTY_BODY: the top-level party and content keys whose values differ.
@@ -14639,7 +14666,8 @@ func capture_region_party_owner_graph(token: String, party: Dictionary, slot: Re
 	if not original.ok: return original
 	# Key order is not part of the closure: a team row restored into this Lab's live TerrainArmy comes back with its
 	# hot fields in the Lab's own order. Values (and their types) must still match exactly.
-	if var_to_bytes(original.party) != var_to_bytes(party) and _region_party_canonical(original.party) != _region_party_canonical(party):
+	if var_to_bytes(original.party) != var_to_bytes(party) and _region_party_canonical(original.party) != _region_party_canonical(party) \
+			and not _region_party_still_bound(original.party):
 		return SiteRuntime.fail("STALE_REGION_PARTY_BODY", "Original body/holder closure differs from submitted party: " + str(_region_party_diff_keys(original.party, party)))
 	var scene := capture_region_owner_state(context)
 	if not scene.ok: return scene
@@ -14653,7 +14681,9 @@ func capture_region_party_owner_graph(token: String, party: Dictionary, slot: Re
 		"context": context.duplicate(true), "owners": owners}
 	var checked := _region_validate_party_graph(terrain, party, graph)
 	if not checked.ok: return checked
-	return SiteRuntime.ok("", {"party": original.party, "original_live_graph": graph})
+	# The graph names the submitted bytes; a party this owner still holds as it restored it is kept in those bytes.
+	var named: Dictionary = original.party if var_to_bytes(original.party) == var_to_bytes(party) else party
+	return SiteRuntime.ok("", {"party": named, "original_live_graph": graph})
 
 func prepare_region_party_live_bind(token: String, candidate: Dictionary, slot: RegionSaveSlot,
 		proof: Dictionary) -> Dictionary:

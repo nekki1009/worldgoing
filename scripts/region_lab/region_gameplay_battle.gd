@@ -666,6 +666,24 @@ static func original_siege_path(lab: TerrainLab, identity: int, goal: Vector2i) 
 	return lab.terrain.path_between(source, goal, Callable(), blocked)
 
 
+## A soldier or siege crew of the attacker on the Site, alive and not held (on his feet or down).
+static func _siege_besieger(lab: TerrainLab, identity: int) -> bool:
+	var person: Dictionary = lab.site_controller.person_actions._person(identity, false)
+	return not person.is_empty() and float(person.hp) > 0.0 and not bool(person.captive) and person.body.get("site_exited") != true \
+		and person.body.get("departed") != true and SiteSettlement._role(person) != "civilian"
+
+
+## The besieger of a siege on record is gone: none of its attackers is on the Site alive and free, and no shot of his
+## side is in the air (the 解圍 rule of prepare_original_siege, read from the record's own attackers).
+static func siege_besieger_gone(lab: TerrainLab, battle: Dictionary) -> bool:
+	var attacker := int(battle.get("siege", {}).get("attacker_faction", -1))
+	if attacker < 0: return false
+	if lab.siege_projectiles.any(func(flight: Dictionary) -> bool: return int(flight.get("faction", -1)) == attacker): return false
+	for identity: Variant in battle.get("attackers", []):
+		if _siege_besieger(lab, int(identity)): return false
+	return true
+
+
 static func prepare_original_siege(lab: TerrainLab, battle: Dictionary = {}) -> Dictionary:
 	if not is_instance_valid(lab) or lab.terrain == null or lab.site_controller == null or lab.site_controller.region_slot == null:
 		return _fail("MISSING_ORIGINAL_SIEGE_OWNER")
@@ -720,8 +738,19 @@ static func prepare_original_siege(lab: TerrainLab, battle: Dictionary = {}) -> 
 		hostile.erase(defender)
 		if hostile.size() != 1 or int(hostile[0]) < 0: return {"ok": true, "present": false, "reason": "EXACT_FACTION_TOPOLOGY"}
 		attacker = int(hostile[0])
-	for faction: int in factions:
-		if faction not in [attacker, defender]: return {"ok": true, "present": false, "reason": "EXACT_FACTION_TOPOLOGY"}
+	# 解圍 beside a newcomer (2026-12-13): a siege on record whose besieger has nobody left on the Site alive and free and
+	# no shot in the air is over even when a third side now stands there; its last record names only the two sides it
+	# was between. Before, any third side kept the old record as it was: in the captain 2 soak world band 104 raided the
+	# player's village on day 58, where band 102's siege of day 45 was still on record, and from then on every region
+	# step queued a player encounter for that stale record and rebuilt the village.
+	var lifted := not existing.is_empty() and not lab.siege_projectiles.any(func(flight: Dictionary) -> bool: return int(flight.get("faction", -1)) == attacker)
+	for identity: int in factions.get(attacker, []):
+		if _siege_besieger(lab, identity): lifted = false
+	for faction: int in factions.keys():
+		if faction in [attacker, defender]: continue
+		if not lifted: return {"ok": true, "present": false, "reason": "EXACT_FACTION_TOPOLOGY"}
+		for identity: int in factions[faction]: bodies.erase(str(identity))
+		factions.erase(faction)
 	var structures := {}
 	var work := {}
 	var feature_keys: Array = data.site.features.keys()
@@ -790,8 +819,7 @@ static func prepare_original_siege(lab: TerrainLab, battle: Dictionary = {}) -> 
 	var besieging := false # a soldier or siege crew of the attacker is on the Site, alive and not held (on his feet or down)
 	for identity: int in factions.get(attacker, []):
 		var person: Dictionary = lab.site_controller.person_actions._person(identity, false)
-		if not person.is_empty() and float(person.hp) > 0.0 and not bool(person.captive) and person.body.get("site_exited") != true and person.body.get("departed") != true \
-				and SiteSettlement._role(person) != "civilian": besieging = true
+		if _siege_besieger(lab, identity): besieging = true
 		if not SiteSettlement._fit(person) or SiteSettlement._role(person) == "civilian" or lab.site_controller.vehicles.is_siege_crew(identity): continue
 		# G6: a native crowd attacker takes the same ATTACK / MOVE-into-the-capture-zone rule. Its formation
 		# order and goal are the native formation's; its route proof is the same original path from its cell.

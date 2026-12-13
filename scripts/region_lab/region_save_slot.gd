@@ -7745,6 +7745,15 @@ func _region_arrival_factions(state: Dictionary) -> Dictionary:
 	return factions
 
 
+## A battle on record that the arriving side cannot join (its sides are not one faction each on the Site, or the
+## newcomer is on neither side) stays with its exact owner: the live Site's Lab where the player is, the cold GD
+## original elsewhere. Before, it was always handed to the cold owner (2026-12-13: a band raiding the player's own
+## village found the record of an earlier band's siege there; the record went cold while the Site stayed live, every
+## region step then queued a player encounter for it and rebuilt the village, and the band's party home was refused).
+static func _region_arrival_unsided_battle(seed: Dictionary, player_present: bool) -> Dictionary:
+	seed.mode = "live" if player_present else "cold_exact"
+	return {"ok": true, "battle": seed}
+
 func _region_arrival_battle_candidate(before: Dictionary, after: Dictionary, party: Dictionary,
 		mapping: Dictionary, token: String, binding: Dictionary, player_present: bool) -> Dictionary:
 	var site_id := str(after.id)
@@ -7789,10 +7798,10 @@ func _region_arrival_battle_candidate(before: Dictionary, after: Dictionary, par
 			var values := {}
 			for identity: Variant in seed.get(side, []):
 				if factions.has(int(identity)): values[int(factions[int(identity)])] = true
-			if values.size() != 1: seed.mode = "cold_exact"; return {"ok": true, "battle": seed}
+			if values.size() != 1: return _region_arrival_unsided_battle(seed, player_present)
 			sides[side] = int(values.keys()[0])
 		var side := "attackers" if int(sides.attackers) == faction else ("defenders" if int(sides.defenders) == faction else "")
-		if side.is_empty(): seed.mode = "cold_exact"; return {"ok": true, "battle": seed}
+		if side.is_empty(): return _region_arrival_unsided_battle(seed, player_present)
 		for identity: int in incoming:
 			if not seed[side].has(identity): seed[side].append(identity)
 		seed.round_inputs = {}
@@ -12867,6 +12876,41 @@ func _commit_region_departure_bound(prepared: Dictionary) -> Dictionary:
 	return {"ok": true, "token": token, "generation": int(_marker.generation), "ownership_generation": published.generation, "binding": bound, "source_data": checked.data,
 		"party": prepared.party, "vacated_housing": prepared.vacated_housing}
 
+
+## 解圍 on the player's live Site (2026-12-13). The siege refresh runs where a region step ends, and the live Site's own
+## point is still being dispatched there (its effects pending), so the live Site's siege record was never refreshed:
+## the rule that lifts a siege whose besieger is gone (2026-12-09) held only for cold Sites. In the captain 2 soak world
+## band 102's siege of the player's village stayed on record from day 45: passing parties met it, and when band 104
+## raided the village on day 58 its arrival handed the stale record to the cold owner and the world stood still on day
+## 59. Once the live point has been consumed, a siege on record there whose attackers are all gone, dead or held and
+## that has no shot of theirs in the air is finished. A besieger who comes back opens a new siege.
+func lift_live_siege_battle(original: TerrainLab) -> Dictionary:
+	if not is_instance_valid(original) or original.terrain == null: return {"ok": true, "changed": false}
+	var owner := str(original.terrain.site.get("id", ""))
+	if owner.is_empty() or owner != str(control.active_site_id) or str(region_registry().modes.get(owner, {}).get("mode", "")) != "live": return {"ok": true, "changed": false}
+	var identifier := ""
+	for id: String in region_registry().battles:
+		var open: Dictionary = region_registry().battles[id]
+		if str(open.get("site_id", "")) == owner and str(open.get("kind", "")) == "siege" and str(open.get("phase", "")) != "finished": identifier = id
+	if identifier.is_empty(): return {"ok": true, "changed": false}
+	var battle: Dictionary = region_registry().battles[identifier]
+	if battle.get("siege", {}).is_empty() or not battle.get("pending", []).is_empty() or battle.has("prepared_endpoint"): return {"ok": true, "changed": false}
+	if _region_bound_original_lab(original.terrain) != original or not RegionBattle.siege_besieger_gone(original, battle): return {"ok": true, "changed": false}
+	var candidate: Dictionary = region_registry().duplicate(true)
+	var lifted: Dictionary = candidate.battles[identifier]
+	lifted.phase = "finished"
+	lifted.siege.phase = "finished"
+	lifted.siege.source_sha256 = RegionBattle._siege_source_hash(lifted.siege)
+	lifted.completed_game_time = float(control.logical_game_seconds)
+	lifted.round_inputs = {}
+	lifted.revision = int(lifted.revision) + 1
+	candidate.revision = int(candidate.revision) + 1
+	var valid := GameplayClock.validate_registry(candidate, float(control.logical_game_seconds))
+	if not valid.ok: return valid
+	var registry := region_registry()
+	registry.clear()
+	registry.merge(candidate, true)
+	return {"ok": true, "changed": true, "battle_id": identifier}
 
 func refresh_original_region_siege_battle(original: TerrainLab) -> Dictionary:
 	if not is_instance_valid(original) or original.terrain == null or original.site_controller == null or original.site_controller.region_slot != self:
