@@ -154,6 +154,7 @@ func _run() -> void:
 	var head_name := str(lab.crowd_site._records.get(head_id, {}).get("name", ""))
 	var trade_name := str(lab.crowd_site._records.get(int(trade_seat.get("holder", -1)), {}).get("name", ""))
 	if not _check(head_name == "甲" and trade_name == "乙", "the head is 甲 and the 市正 is 乙: " + str([head_name, trade_name])): return
+	if not _check(bool(settlement.offices.duty_ai), "the NPC head runs the village's duties on the duty AI (as every NPC head)"): return
 	if not _check(RegionPeerage.world_person_id(registry.entries["1"].leader_ref) == head_id, "the head leads faction 1"): return
 	var stored: Dictionary = SiteStockpiles.storage(lab.terrain, warehouse)
 	if not _check(int(stored.get("cargo", {}).get("grain", 0)) == 50 and int(stored.cargo.get("wood", 0)) == 20, "the warehouse opens with 50 grain and 20 wood: " + str(stored.get("cargo", {}))): return

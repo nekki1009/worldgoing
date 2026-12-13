@@ -108,7 +108,11 @@ func _run() -> void:
 		if not _ok(housing.has(str(player)), "he keeps his house"): return
 		var head := int(SiteOffices.head_position(lab.terrain.site.get("settlement", {}).get("offices", {})).get("holder", -1))
 		if not _ok(head == player, "he keeps the settlement head post", head): return
+		if not _ok(not bool(lab.terrain.site.settlement.offices.duty_ai), "his own settlement duties are not run by the duty AI"): return
 	else:
+		var own_settlement: Dictionary = lab.terrain.site.get("settlement", {})
+		if not own_settlement.is_empty() and int(SiteOffices.head_position(own_settlement.get("offices", {})).get("holder", -1)) > 0:
+			if not _ok(bool(own_settlement.offices.duty_ai), "the NPC head of his Site's settlement runs its duties on the duty AI"): return
 		if not _ok(team.get("person_ids", []).size() == int(person.people), "his scenario team is whole (%d)" % int(person.people), team): return
 	var registry: Dictionary = slot.control.faction_registry
 	var entry: Dictionary = registry.entries.get(str(int(person.faction_id)), {})

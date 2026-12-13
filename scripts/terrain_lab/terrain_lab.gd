@@ -12352,6 +12352,9 @@ func prepare_initial_scenario_settlement(new_data: TerrainData, offices: Array, 
 		var head: Dictionary = SiteOffices.head_position(settlement.offices)
 		if head.is_empty() or not named.has(str(row.head)): return SiteRuntime.fail("NO_TARGET", "劇本首長「%s」不是這個 Site 的居民" % str(row.head))
 		head["holder"] = int(named[str(row.head)])
+		# The head is one of the Site's residents, an NPC: his duties run on the duty AI, as for every NPC head
+		# (SiteSettlement.claim_head and the founding/capture seats). A scenario start that takes over this head turns it off.
+		settlement.offices["duty_ai"] = true
 		for duty: String in row.duties:
 			var seat_id := str(settlement.offices.get("duties", {}).get(duty, ""))
 			var seat: Dictionary = SiteOffices.position(settlement.offices, seat_id)

@@ -12816,6 +12816,11 @@ func _prepare_initial_world_candidate(candidate: RegionSaveSlot, starting_site: 
 				if chosen <= 0: birth = Runtime.fail("NO_TARGET", "劇本裡找不到所選人物：%s" % str(author.start.name))
 				else:
 					birth.data.site["controlled_person_id"] = chosen
+					# The player's own settlement duties are his to run (as claim_head): the AI stays off for a chosen head.
+					var chosen_settlement: Variant = birth.data.site.get("settlement", {})
+					if chosen_settlement is Dictionary and chosen_settlement.get("offices") is Dictionary \
+						and int(SiteOffices.head_position(chosen_settlement.offices).get("holder", -1)) == chosen:
+						chosen_settlement.offices["duty_ai"] = false
 					# As the created start (prepare_fresh_initial_population): every person is a roster row, and the
 					# Lab's template actor is explicitly absent (without this it bound as a second person #1).
 					birth.data.site["actors"] = {}
