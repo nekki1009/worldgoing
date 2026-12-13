@@ -1,7 +1,17 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-13 14:40（台北）
+更新：2026-12-13 18:00（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-13 18:00（台北）隊長 2 第 59 天世界停住，三處修正（3f039a8b，未推送）
+- BREADTH52B 隊長 2 從 `green_keep2` 接著跑，第 59 日 01:09 世界停住：土匪 104 打玩家的村子打輸，牠的隊離村回巢，原本那一幀反覆試約 960 個到站候選直到 3600 秒被砍；讀檔後則是每幀被拒 STALE_REGION_PARTY_BODY。證據在 `evidence/CAPT2_HANG59/run_143916`（存檔 commit 1、128、153、166、193、194、236、1346–1355）。
+- 第一處：玩家所在（現役）Site 的圍村紀錄永遠不收場。`refresh_original_region_siege_battle` 在區域步結尾跑，那時現役 Site 自己這一點還在分派中，300 次呼叫全部回 ORIGINAL_EFFECTS_PENDING（point_pending、dispatching、fire_boundary），所以 da349d7b 的解圍規則只對冷 Site 有效，土匪 102 第 45 日的圍村一直開到第 58 日。修正：`TerrainLab.consume_region_point` 處理完這一點後呼叫新的 `RegionSaveSlot.lift_live_siege_battle`，攻方的人都不在、死了或被抓、空中沒有攻方的投射物（`RegionBattle.siege_besieger_gone`）就收場。`prepare_original_siege` 也改成：舊圍村的攻方走光時，旁邊多了第三方也照樣收場（原本 EXACT_FACTION_TOPOLOGY 永遠不收）。
+- 第二處：到站隊伍分不出站哪邊時，就把那場戰鬥交給冷模式，連玩家所在 Site 也一樣，於是每一區域步都排一個玩家遭遇事件、把村子重建一次。修正：`_region_arrival_unsided_battle` 在玩家所在的 Site 保持 live。新測試 `region_arrival_unsided_battle_mode_test`（8 項，舊版紅）。
+- 第三處：群眾隊伍出發時寫的是群眾格式的隊伍列，旅途主人（GD Lab）擷取的是 TerrainArmy 格式，要等第一步才採用。這中間如果有存檔點（這次是同一步的玩家事件），就被拒 STALE_REGION_PARTY_BODY。修正：`prepare_region_party_original_owner` 記下剛從這個隊伍還原出的身體，`capture_region_party_owner_graph` 在輸入沒變時接受它，並回傳原送入的位元組（圖的 party_hash 指的是它）。`region_crowd_npc_dispatch_test` 加「第一步前存檔點」檢查（舊版 STALE_REGION_PARTY_BODY，新版 135 項）。
+- 存檔重跑：從第 45 日（commit 194）跑 3 小時，舊版圍村紀錄還開著，新版已收場；從第 59 日停住處（commit 1355）跑 1 日，277 秒跑完，土匪 104 回巢，世界照常走。
+- 旅行／到站／圍城／土匪系列回歸 FAM1213 52/52 全過（17:23–17:55，兩路並行），紀錄在 `evidence/FAM1213`。
+- 同時段全過、沒人死：隊長 4 到第 948 日（`captain4_piece42`，記憶體 2547 MB 持平），酋長 1 到第 270 日，村長 8 到第 120 日，領袖 2 到第 80 日。BREADTH58C（17:27，隊長 4 `piece42`→`piece43`）跑中。
+- 下次全套再加 `region_arrival_unsided_battle_mode_test`。
 
 ## 2026-12-13 14:40（台北）隊長 2 新世界第 45 天兩次停住，已修（d74191c7、0a888d52，未推送）
 - BREADTH45B 第二列隊長 2 `piece1`→`piece2` 在第 45 日 08:01 停住：步驟錯誤 ID_CONFLICT「目的地已有同一原隊伍編號」。土匪 101 第 37 日打本村，牠的襲擊隊 4 號離開後在村裡留下離隊隊伍（等人回來用的編號和原生陣形），但旅行編號已放掉；土匪 102 自己巢裡的隊也是 4 號，到站時保留 4 號，群眾到站拒絕。
