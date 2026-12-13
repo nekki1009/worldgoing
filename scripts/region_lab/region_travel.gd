@@ -260,6 +260,37 @@ static func _faction_nations_remapped(content: Dictionary, result: Dictionary, m
 		if result.get("equipment_nations", {}).get(local, {}).get("faction_id") != nation.faction_id or result.get("travel_identity", {}).get("refs", {}).get("nation", {}).get(local) != content.travel_identity.refs.nation.get(old): return false
 	return true
 
+## Team numbers a Site keeps outside its travel references (2026-12-13): every crowd team entry and army, and above all a
+## departed team's tombstone, which keeps its number and native formation for the people who may come back (see
+## _crowd_arrival_teams) after the travel reference was released. Each maps to the destination ids of the people that entry
+## holds as away (a tombstone's person_ids and any departed_person_ids); a live team holds none. Found when bandit band 102
+## raided the captain 2 village (day 45), where band 101's raid team 4 had left a tombstone on day 37: its own lair team
+## was also number 4, the arrival kept 4 and the crowd arrival refused it, ID_CONFLICT 目的地已有同一原隊伍編號.
+static func _kept_team_holders(destination: Dictionary) -> Dictionary:
+	var kept := {}
+	var crowd: Variant = destination.get("crowd", {})
+	if crowd is Dictionary and crowd.get("teams") is Array:
+		for team: Variant in crowd.teams:
+			if not team is Dictionary: continue
+			var held := {}
+			if bool(team.get("departed", false)):
+				for identity: Variant in team.get("person_ids", []): held[int(identity)] = true
+				for identity: Variant in team.get("departed_person_ids", []): held[int(identity)] = true
+			kept[str(int(team.get("team_id", -1)))] = held
+	for army: Variant in destination.get("armies", []):
+		if army is Dictionary and not kept.has(str(int(army.get("team_id", -1)))): kept[str(int(army.team_id))] = {}
+	return kept
+
+## True when the arriving team `local` brings back someone a kept tombstone holds (destination person ids, after the person
+## map): that team may take the tombstone's number over, as _crowd_arrival_teams revives it.
+static func _brings_back(held: Dictionary, incoming: Dictionary, local: String, operation_maps: Dictionary) -> bool:
+	if held.is_empty(): return false
+	for army: Variant in incoming.get("armies", []):
+		if not army is Dictionary or str(int(army.get("team_id", -1))) != local: continue
+		for row: Variant in army.get("units", []):
+			if row is Dictionary and held.has(int(_mapped(int(row.get("person_id", 0)), "person", operation_maps))): return true
+	return false
+
 ## Reservation is deterministic and returned to the Slot for the same commit.
 static func validate_arrival_mapping(value: Variant) -> bool:
 	if not value is Dictionary or value.size() != 5 or int(value.get("version", 0)) != 1 \
@@ -343,6 +374,7 @@ static func prepare_arrival(destination_state: Dictionary, party: Dictionary, ge
 		operation_maps[kind] = {}
 		if kind == "family": continue
 		var used: Dictionary = destination.travel_identity.refs[kind].duplicate(true)
+		var kept_teams := _kept_team_holders(destination) if kind == "team" else {}
 		var originals: Dictionary = incoming.travel_identity.refs.get(kind, {})
 		var locals := originals.keys()
 		locals.sort()
@@ -373,10 +405,11 @@ static func prepare_arrival(destination_state: Dictionary, party: Dictionary, ge
 			if preserve_person_ids and kind == "person":
 				if wanted != original_local: return fail("PERSON_ID_REMAP_REQUIRED", original_local)
 				if used.has(wanted) and returning_local.is_empty(): return fail("PERSON_ID_COLLISION", original_local)
-			if used.has(wanted) and returning_local.is_empty():
+			var kept := kept_teams.has(wanted) and not _brings_back(kept_teams[wanted], incoming, local, operation_maps)
+			if (used.has(wanted) or kept) and returning_local.is_empty():
 				if not prior.is_empty(): return fail("STALE_MAPPING", "預留到站編號已被其他原資產占用")
 				var next := maxi(1, int(destination.get(ID_COUNTERS.get(kind, ""), 1)))
-				while used.has(str(next)) or originals.has(str(next)): next += 1
+				while used.has(str(next)) or originals.has(str(next)) or kept_teams.has(str(next)): next += 1
 				wanted = str(next)
 			if not wanted.is_valid_int() and kind in ID_COUNTERS: return fail("INVALID_IDENTITY", "原編號必須為整數")
 			if wanted.is_valid_int() and int(wanted) >= (999999 if kind == "team" else 2147483647): return fail("ID_LIMIT", "目的地原編號已達上限")
