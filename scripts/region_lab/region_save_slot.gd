@@ -2220,7 +2220,7 @@ func _region_stamp_siege_contact(identity: String, at: float, owner: String, pay
 		or witness.get("source_generation") != int(_marker.generation) or witness.get("runtime_revision") != int(region_registry().revision) \
 		or witness.get("game_seconds") != float(control.logical_game_seconds) or witness.get("action_seconds") != float(control.fire_clock.action_seconds): return fail("INVALID_ORIGINAL_PARTY_PROOF")
 	var battle: Dictionary = region_registry().battles.get(str(payload.get("battle_id", "")), {})
-	var original: TerrainLab = _region_original_labs.get(owner)
+	var original: TerrainLab = _region_siege_original_lab(owner)
 	if battle.get("kind") != "siege" or battle.get("phase") == "finished" or battle.get("site_id") != owner or not is_instance_valid(original) or _region_bound_original_lab(original.terrain) != original: return fail("COMMITTED_UNBOUND")
 	var person: Dictionary = original.site_controller.person_actions._person(int(witness.get("person_id", -1)), false)
 	var traveller: Dictionary = actual.lab.site_controller.person_actions._person(int(selected.party.leader_person_id), false)
@@ -5921,6 +5921,19 @@ var _region_npc_plan_runtime: Dictionary = {}
 
 # Only an actual existing bound original can prepare a new context. Durable
 # unbound readbacks may only retain their already validated exact snapshot.
+## The original Lab of a siege's Site: its cached original, or for the active Site the bound main Lab. Only a player's
+## arrival caches the active Site; a born or reopened world owns it through the main Lab (as the family transition target
+## resolves it). Every siege contact producer and validator looks the Site up here: the NPC contact producer looked only in
+## the cache, so in the captain 2 soak world (day 45) bandit band 102, going home from the player's village while the
+## raid's siege there was still open, met that Site at its first route point and the step was refused
+## COMMITTED_UNBOUND at every frame: the world stood still (found 2026-12-13).
+func _region_siege_original_lab(owner: String) -> TerrainLab:
+	var original: TerrainLab = _region_original_labs.get(owner)
+	if not is_instance_valid(original) and owner == str(control.active_site_id) and region_owner_lab.is_valid():
+		var main_owner: Object = region_owner_lab.get_object()
+		if main_owner is TerrainLab and main_owner.terrain != null and str(main_owner.terrain.site.id) == owner: original = main_owner
+	return original
+
 func _region_bound_original_lab(data: TerrainData) -> TerrainLab:
 	if data == null or data.site.is_empty(): return null
 	var identity := str(data.site.id)
@@ -12601,7 +12614,7 @@ func _region_first_player_siege_contact(to: float, interval: Dictionary = {}) ->
 		for id: String in battle_ids:
 			var battle: Dictionary = region_registry().battles[id]
 			if str(battle.get("kind", "")) != "siege" or str(battle.get("site_id", "")) != owner or str(battle.get("phase", "")) == "finished": continue
-			var original: TerrainLab = _region_original_labs.get(owner)
+			var original: TerrainLab = _region_siege_original_lab(owner)
 			if not is_instance_valid(original) or _region_bound_original_lab(original.terrain) != original: return fail("COMMITTED_UNBOUND")
 			if not original.terrain.contains(entry): continue
 			for identity: Variant in battle.attackers + battle.defenders:
@@ -12644,12 +12657,7 @@ func _region_validate_player_siege_contact(event: Dictionary) -> Dictionary:
 	var battle: Dictionary = region_registry().battles.get(str(witness.battle_id), {})
 	if battle.is_empty() or str(battle.get("kind", "")) != "siege" or str(battle.get("phase", "")) == "finished": return {"ok": true, "valid": false, "reason": "SIEGE_CHANNEL_ENDED"}
 	var owner := str(battle.site_id)
-	var original: TerrainLab = _region_original_labs.get(owner)
-	# A Slot reopened by the visible world-open owns its active Site through the
-	# bound main lab (as the family transition target resolves it), not a cached cold entry.
-	if not is_instance_valid(original) and owner == str(control.active_site_id) and region_owner_lab.is_valid():
-		var main_owner: Object = region_owner_lab.get_object()
-		if main_owner is TerrainLab and main_owner.terrain != null and str(main_owner.terrain.site.id) == owner: original = main_owner
+	var original: TerrainLab = _region_siege_original_lab(owner)
 	if not is_instance_valid(original) or _region_bound_original_lab(original.terrain) != original: return fail("COMMITTED_UNBOUND")
 	var bind: Dictionary = original.region_bind_receipt(original.terrain)
 	if bind.get("complete") != true or bind.get("owners_restored") != true: return fail("COMMITTED_UNBOUND")
@@ -12988,7 +12996,7 @@ func _region_first_npc_siege_contact(token: String, to: float, interval: Diction
 		for id: String in battle_ids:
 			var battle: Dictionary = region_registry().battles[id]
 			if str(battle.get("kind", "")) != "siege" or str(battle.get("site_id", "")) != owner or str(battle.get("phase", "")) == "finished": continue
-			var original: TerrainLab = _region_original_labs.get(owner)
+			var original: TerrainLab = _region_siege_original_lab(owner)
 			if not is_instance_valid(original) or _region_bound_original_lab(original.terrain) != original: return fail("COMMITTED_UNBOUND")
 			if not original.terrain.contains(entry): continue
 			for identity: Variant in battle.attackers + battle.defenders:
@@ -13043,7 +13051,7 @@ func _region_validate_npc_siege_contact(event: Dictionary) -> Dictionary:
 	if battle.is_empty() or str(battle.get("kind", "")) != "siege" or str(battle.get("phase", "")) == "finished": return {"ok": true, "valid": false, "reason": "SIEGE_CHANNEL_ENDED"}
 	var owner := str(battle.site_id)
 	if owner != str(event.get("owner", "")): return fail("INVALID_NPC_CONTACT")
-	var original: TerrainLab = _region_original_labs.get(owner)
+	var original: TerrainLab = _region_siege_original_lab(owner)
 	if not is_instance_valid(original) or _region_bound_original_lab(original.terrain) != original: return fail("COMMITTED_UNBOUND")
 	var bind: Dictionary = original.region_bind_receipt(original.terrain)
 	if bind.get("complete") != true or bind.get("owners_restored") != true: return fail("COMMITTED_UNBOUND")
