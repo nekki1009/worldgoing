@@ -1,7 +1,17 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-13 12:17（台北）
+更新：2026-12-13 14:40（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-13 14:40（台北）隊長 2 新世界第 45 天兩次停住，已修（d74191c7、0a888d52，未推送）
+- BREADTH45B 第二列隊長 2 `piece1`→`piece2` 在第 45 日 08:01 停住：步驟錯誤 ID_CONFLICT「目的地已有同一原隊伍編號」。土匪 101 第 37 日打本村，牠的襲擊隊 4 號離開後在村裡留下離隊隊伍（等人回來用的編號和原生陣形），但旅行編號已放掉；土匪 102 自己巢裡的隊也是 4 號，到站時保留 4 號，群眾到站拒絕。
+- 修正 d74191c7（`RegionTravel.prepare_arrival`）：到站編號避開目的地所有群眾隊伍和軍隊（含離隊隊伍），下一個空號也跳過；帶回離隊隊伍裡的人的隊仍接回原號。新測試 `region_arrival_tombstone_team_id_test`（11 項，父版 723918fd 在「別的土匪隊拿到 5 號」失敗）。
+- 帶修正從第 44 日存檔接著跑：土匪 102 以 5 號到站、打完，09:27 收戰後世界又停住，每幀都被拒 COMMITTED_UNBOUND（沒有步驟錯誤，只是不動）。用印呼叫堆疊的診斷副本找到：土匪 102 回家時村子的圍城還沒結束，回家路線第一點就在本村；`_region_first_npc_siege_contact` 只在冷 Site 快取裡找 Lab，而讀檔或出生的世界不把現役 Site 放進快取（只有玩家旅行到站才會）。bc9abbd1 當時只修了玩家接觸驗證那一處。
+- 修正 0a888d52：新增 `_region_siege_original_lab(owner)`（快取，或現役 Site 的主 Lab），圍城接觸的五處查找都用它。新測試 `region_siege_original_lab_test`（9 項，父版紅）。
+- 兩個修正一起從第 44 日存檔跑 3 日全過（每天 128／75／72 秒），存到 `evidence/CAPT2_IDCONFLICT/green_keep2`。旅行／到站／圍城系列回歸 TEAMFAM1 41/41 全過（14:10–14:38，兩路並行）。
+- 同時段全過、沒人死：酋長 1 新世界 90 日（`chief1_piece1`，1456 秒，每天約 16 秒）再 90 日（`chief1_piece2`，到第 180 日），領袖 2 新世界 30 日（`leader2_piece1`），酋長 8 `piece40`，隊長 4 到第 773 日（`captain4_piece37`）。
+- 接著跑：BREADTH51A（13:56，酋長 1 之後村長 8 `piece2`→`piece3`、領袖 2 `piece1`→`piece2`；後兩列已帶兩個修正），BREADTH52C（14:39，隊長 4 `piece37`→`piece38`），BREADTH52B（14:39，隊長 2 從 `green_keep2` 接 30 日到 `captain2_piece2`）。
+- 下次全套再加 `region_arrival_tombstone_team_id_test`、`region_siege_original_lab_test`。
 
 ## 2026-12-13 06:40（台北）隊長 4 的存檔讀檔被拒（INVALID_FIRE_WEATHER），已修（b0444b46）；FIREWX2 06:35 起
 - BREADTH36、37 其他五個世界全過、沒人死：酋長 8 到第 2213 日（`chief8_piece34`），村長 10 到第 1039 日（`head10_piece34`），領袖 7 到第 1031 日（`leader7_piece35`），村長 6 到第 1035 日（`head6_piece35`），村長 1 到第 1005 日（`head1_piece34`）。BREADTH36 隊長 4 到第 423 日（`captain4_piece23`）。
@@ -20,7 +30,7 @@ CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/
 - 村長 10、村長 1 這條停在 `piece40`，換成兩個沒跑過的新世界（BREADTH44B，11:33 起）：村長 8（陳興發，(1165,13247)）`head8_piece1`、隊長 2 `captain2_piece1`，各 30 日。其他接著跑：BREADTH42A（11:07，酋長 8、領袖 7、村長 6）、BREADTH46C（11:26，隊長 4 `piece32`→`piece33`）。
 - 12:16 前全過、沒人死：新世界村長 8 30 日（`head8_piece1`；第 10 日 143 秒是山賊 106 打鄰村 (1165,13249)，01:09 到 11:26，第 17 日 99 秒是打本村，打昏 11、救 1、包紮 5，都醒），酋長 8 到第 2663 日（`chief8_piece39`），領袖 7 到第 1181 日（`leader7_piece40`），村長 6 到第 1185 日（`head6_piece40`），隊長 4 到第 673 日（`captain4_piece33`）。證據 `evidence/BREADTH42`、`BREADTH43`。
 - 領袖 7、村長 6 也停在 `piece40`。BREADTH43A（12:16）：酋長 8 `piece39`→`piece40`（90 日），再兩個新世界：領袖 2 `leader2_piece1`（30 日）、酋長 1 `chief1_piece1`（90 日）。BREADTH44B 第二列新世界隊長 2（黃來明，(1169,13251)，37 人，每天約 73 秒）11:57 起。BREADTH47C 隊長 4 `piece33`→`piece34` 12:00 起。
-- 本機未推：1acb8aa1、572fc3fb、b0444b46。下次全套再加 `site_fire_weather_cursor_rounding_test`。
+- 12:44 依 Nekki「Push」推 4 個（398861d1→723918fd，PR 3）。下次全套再加 `site_fire_weather_cursor_rounding_test`。
 
 ## 2026-12-13 04:55（台北）工作隊在一格寬坡道面對面讓路（1acb8aa1）；推送到 398861d1；BREADTH36 04:54 起
 - BREADTH33–35 全過、沒人死：酋長 8 到第 2033 日（`chief8_piece32`），村長 10 到第 979 日（`head10_piece32`），領袖 7 到第 971 日（`leader7_piece33`），村長 6 到第 975 日（`head6_piece33`），村長 1 到第 945 日（`head1_piece32`），隊長 4 到第 398 日（`captain4_piece22`）。記憶體穩在 2.3–2.5 GB。
