@@ -1,7 +1,26 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-13 04:55（台北）
+更新：2026-12-13 12:17（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-13 06:40（台北）隊長 4 的存檔讀檔被拒（INVALID_FIRE_WEATHER），已修（b0444b46）；FIREWX2 06:35 起
+- BREADTH36、37 其他五個世界全過、沒人死：酋長 8 到第 2213 日（`chief8_piece34`），村長 10 到第 1039 日（`head10_piece34`），領袖 7 到第 1031 日（`leader7_piece35`），村長 6 到第 1035 日（`head6_piece35`），村長 1 到第 1005 日（`head1_piece34`）。BREADTH36 隊長 4 到第 423 日（`captain4_piece23`）。
+- BREADTH37 隊長 4 讀 `captain4_piece23` 第一步就被拒：`INVALID_FIRE_WEATHER`。最後一筆火攻天氣紀錄的時間 38075.43750000085 秒等於火攻的 observed_action_end，但讀檔用的游標 `fire_settlement.action_seconds` 是 38075.437500000844，小一個最小單位。天氣紀錄（和工作投入、接觸開始）不能晚於游標，而屏障本來就允許兩者差 FIRE_EPS；JSON 讀回也會把時間移一個單位（同 12/10 的火攻水印）。
+- 修正 b0444b46（`SiteRuntime.validate_fire_snapshot`）：蓋在觀察終點上的紀錄用游標和 observed_action_end 較晚的一個當上限；超過觀察終點的紀錄照樣拒。新測試 `site_fire_weather_cursor_rounding_test`（父版 572fc3fb 紅：JSON 讀回後連觀察終點本身都被拒；修正後綠）。
+- FIREWX2（06:35 起）：火攻存讀檔相關 20 項＋隊長 4 用修正版從 `captain4_piece23` 接著跑 25 日到 `captain4_piece24`。
+- FIREWX2 21/21 全過（火攻存讀檔 20 項＋隊長 4）。隊長 4 從第 423 日跑到第 448 日（`captain4_piece24`），每天 50–80 秒，沒人死，記憶體 2519 MB。
+- BREADTH38 分三個單線啟動器（06:52 起 A：酋長 8 `piece34`→`piece35`、村長 10 `piece34`→`piece35`；B：領袖 7 `piece35`→`piece36`、村長 6 `piece35`→`piece36`、村長 1 `piece34`→`piece35`；07:04 起 C：隊長 4 `piece24`→`piece25`）。
+- BREADTH38 六個全過、沒人死（證據 `evidence/BREADTH38`）：酋長 8 到第 2303 日（`chief8_piece35`），村長 10 到第 1069 日（`head10_piece35`），領袖 7 到第 1061 日（`leader7_piece36`），村長 6 到第 1065 日（`head6_piece36`），村長 1 到第 1035 日（`head1_piece35`），隊長 4 到第 473 日（`captain4_piece25`，每天 51–92 秒，三列同跑時）。記憶體 2.49–2.52 GB。
+- BREADTH39 三個單線啟動器：07:39 C 隊長 4 `piece25`→`piece26`；07:41 A 酋長 8 `piece35`→`piece36`、領袖 7 `piece36`→`piece37`、村長 6 `piece36`→`piece37`；07:55 B 村長 10 `piece35`→`piece36`、村長 1 `piece35`→`piece36`。
+- BREADTH39 六個全過、沒人死（證據 `evidence/BREADTH39`）：酋長 8 到第 2393 日（`chief8_piece36`），村長 10 到第 1099 日（`head10_piece36`），領袖 7 到第 1091 日（`leader7_piece37`），村長 6 到第 1095 日（`head6_piece37`），村長 1 到第 1065 日（`head1_piece36`），隊長 4 到第 498 日（`captain4_piece26`）。BREADTH40C 隊長 4 到第 523 日（`captain4_piece27`，每天 62–85 秒，記憶體 2524 MB）。
+- 接著跑：BREADTH40B（08:38，村長 10、村長 1）、BREADTH41C（08:45，隊長 4 `piece27`→`piece28`）、BREADTH40A（08:49，酋長 8、領袖 7、村長 6）。每列跑完就接下一段，維持三個 Godot。
+- BREADTH40 六個全過、沒人死（證據 `evidence/BREADTH40`）：酋長 8 到第 2483 日（`chief8_piece37`），村長 10 到第 1129 日（`head10_piece37`），領袖 7 到第 1121 日（`leader7_piece38`），村長 6 到第 1125 日（`head6_piece38`），村長 1 到第 1095 日（`head1_piece37`）。隊長 4 第 41、42 輪到第 573 日（`captain4_piece29`），每天 55–87 秒，記憶體 2530 MB（每輪新程序的第 25 日，每 25 日約多 3 MB，跟世界資料變多一致）。
+- 接著跑：BREADTH41B（09:22，村長 10、村長 1）、BREADTH43C（09:48，隊長 4 `piece29`→`piece30`）、BREADTH41A（09:58，酋長 8、領袖 7、村長 6）。
+- 到 11:33 全過、沒人死：酋長 8 到第 2573 日（`chief8_piece38`），領袖 7 到第 1151 日（`leader7_piece39`），村長 6 到第 1155 日（`head6_piece39`），村長 10 到第 1219 日（`head10_piece40`），村長 1 到第 1185 日（`head1_piece40`），隊長 4 到第 648 日（`captain4_piece32`，第 45 輪每天 70–82 秒，記憶體 2536 MB）。
+- 村長 10、村長 1 這條停在 `piece40`，換成兩個沒跑過的新世界（BREADTH44B，11:33 起）：村長 8（陳興發，(1165,13247)）`head8_piece1`、隊長 2 `captain2_piece1`，各 30 日。其他接著跑：BREADTH42A（11:07，酋長 8、領袖 7、村長 6）、BREADTH46C（11:26，隊長 4 `piece32`→`piece33`）。
+- 12:16 前全過、沒人死：新世界村長 8 30 日（`head8_piece1`；第 10 日 143 秒是山賊 106 打鄰村 (1165,13249)，01:09 到 11:26，第 17 日 99 秒是打本村，打昏 11、救 1、包紮 5，都醒），酋長 8 到第 2663 日（`chief8_piece39`），領袖 7 到第 1181 日（`leader7_piece40`），村長 6 到第 1185 日（`head6_piece40`），隊長 4 到第 673 日（`captain4_piece33`）。證據 `evidence/BREADTH42`、`BREADTH43`。
+- 領袖 7、村長 6 也停在 `piece40`。BREADTH43A（12:16）：酋長 8 `piece39`→`piece40`（90 日），再兩個新世界：領袖 2 `leader2_piece1`（30 日）、酋長 1 `chief1_piece1`（90 日）。BREADTH44B 第二列新世界隊長 2（黃來明，(1169,13251)，37 人，每天約 73 秒）11:57 起。BREADTH47C 隊長 4 `piece33`→`piece34` 12:00 起。
+- 本機未推：1acb8aa1、572fc3fb、b0444b46。下次全套再加 `site_fire_weather_cursor_rounding_test`。
 
 ## 2026-12-13 04:55（台北）工作隊在一格寬坡道面對面讓路（1acb8aa1）；推送到 398861d1；BREADTH36 04:54 起
 - BREADTH33–35 全過、沒人死：酋長 8 到第 2033 日（`chief8_piece32`），村長 10 到第 979 日（`head10_piece32`），領袖 7 到第 971 日（`leader7_piece33`），村長 6 到第 975 日（`head6_piece33`），村長 1 到第 945 日（`head1_piece32`），隊長 4 到第 398 日（`captain4_piece22`）。記憶體穩在 2.3–2.5 GB。
