@@ -16,6 +16,7 @@ var checks := 0
 var _finished := false
 var lab: TerrainLab
 var slot: RegionSaveSlot
+var _let_go := ""
 
 func _initialize() -> void:
 	create_timer(1500.0).timeout.connect(func() -> void: _fail("1500-second deadline"))
@@ -96,6 +97,7 @@ func _household(field: TerrainLab, cold: SiteController, head: int, round: int) 
 	var gone: Dictionary = {}
 	# A farmer worked his field until now (2026-11-26 A: a batch lasts a working shift): the walk home from it is long.
 	for attempt: int in range(9000):
+		if not _ok(is_instance_valid(cold), "the village is still bound (attempt %d)" % attempt, [_let_go, slot._region_original_labs.keys()]): return false
 		gone = Exodus.depart(cold, leaving, false)
 		if gone.get("ok", false) or str(gone.get("code", "")) not in ["NOT_READY", "BUSY"]: break
 		if not await _frame(): return false
@@ -151,6 +153,16 @@ func _household(field: TerrainLab, cold: SiteController, head: int, round: int) 
 	return true
 
 func _run() -> void:
+	# `-- --patch=<res script>|<file>`: this run uses the source of <file> for that script (to show the test failing on
+	# the code as it was); nothing is written.
+	for argument: String in OS.get_cmdline_user_args():
+		if not argument.begins_with("--patch="): continue
+		var pair := argument.trim_prefix("--patch=").split("|")
+		var patched := load(pair[0]) as GDScript if pair.size() == 2 else null
+		var candidate := FileAccess.get_file_as_string(pair[1]) if pair.size() == 2 else ""
+		if not _ok(patched != null and not candidate.is_empty(), "the patch is read: %s" % argument): return
+		patched.source_code = candidate
+		if not _ok(patched.reload(true) == OK, "the patched script compiles"): return
 	var folder := "user://emigrant_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 	if not _ok(DirAccess.make_dir_recursive_absolute(folder.path_join("demo_a")) == OK, "scratch folder"): return
 	var natural := RegionData.new()
@@ -198,6 +210,12 @@ func _run() -> void:
 	if not _ok(bound.get("ok", false), "it is bound as a cold owner", bound): return
 	var field: TerrainLab = slot._region_original_labs[village]
 	var cold: SiteController = field.site_controller
+	# Found 2026-12-13 (once, in a slow parallel batch): the village's Lab was freed between the two households. Who let it
+	# go is printed with the game time.
+	field.tree_exiting.connect(func() -> void:
+		_let_go = "at %.0f game s, idle release %s" % [float(slot.control.logical_game_seconds), str(slot.idle_release_block(village)) if slot._region_original_labs.has(village) else "(no longer listed)"]
+		print("REGION_EMIGRANT_ARRIVAL the village Lab leaves the tree ", _let_go)
+		print_stack())
 	var owner := int(field.terrain.site.settlement.owner_faction)
 	var head := int(SiteOffices.head_position(field.terrain.site.settlement.offices).get("holder", 0))
 	# The settlement's head does not leave, not even alone.
