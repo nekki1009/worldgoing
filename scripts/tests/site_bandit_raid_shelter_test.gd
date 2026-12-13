@@ -25,6 +25,8 @@ extends SceneTree
 ##   (SiteBanditAftermath.go_home); with nobody of it on his feet it stays where it fell.
 ## - 留下被俘的人 (2026-12-08): a team whose captain is held captive by the village goes home under a field captain
 ##   and leaves him in a team of his own, still held; set free, he goes home by himself.
+## - 死光的隊不再叫回家 (2026-12-13): a band team whose people are all dead, or dead and held, is no team to send home
+##   (go_home finds none); one of them alive and free again (here: knocked out) and it is one again.
 ## `-- --patch=<res script>|<file>` (repeatable) runs those scripts with other sources (the code as it was) in this
 ## process only.
 ## Output: SITE_BANDIT_RAID_SHELTER_PASS on success; quit(1) on any failure or the deadline.
@@ -356,6 +358,16 @@ func _run() -> void:
 	var lying: Dictionary = Aftermath.go_home(controller, band)
 	if not _ok(not lying.get("ok", false) and Aftermath.away_teams(controller, band) == [band_team] and float(lab.crowd_site.soldier_state(soldier_index).ko) == 9000.0 and float(lab.crowd_site.soldier_state(captain_index).ko) == 9000.0,
 		"a team with nobody on his feet stays where it fell", lying): return
+	# 死光的隊 (2026-12-13): both dead, then one dead and one held. (The world stands still: nobody settles the deaths.)
+	var captain_hp := float(lab.crowd_site.soldier_state(captain_index).hp)
+	var soldier_hp := float(lab.crowd_site.soldier_state(soldier_index).hp)
+	if not _ok(lab.crowd_site.set_soldier_fields(captain_index, {"hp": 0.0}) and lab.crowd_site.set_soldier_fields(soldier_index, {"hp": 0.0}), "both are dead"): return
+	var dead_home: Dictionary = Aftermath.go_home(controller, band)
+	if not _ok(Aftermath.away_teams(controller, band).is_empty() and str(dead_home.get("code", "")) == "NO_TEAM", "a team of the dead is no team to send home", [Aftermath.away_teams(controller, band), dead_home]): return
+	if not _ok(lab.crowd_site.set_soldier_fields(soldier_index, {"hp": soldier_hp, "captive": 1.0}), "the soldier lives, held"): return
+	if not _ok(Aftermath.away_teams(controller, band).is_empty(), "a team whose only living man is held is none", Aftermath.away_teams(controller, band)): return
+	if not _ok(lab.crowd_site.set_soldier_fields(soldier_index, {"captive": 0.0}) and Aftermath.away_teams(controller, band) == [band_team], "free, knocked out, his team is one again", Aftermath.away_teams(controller, band)): return
+	if not _ok(lab.crowd_site.set_soldier_fields(captain_index, {"hp": captain_hp}), "the captain lives again"): return
 	if not _ok(lab.crowd_site.set_soldier_fields(captain_index, {"ko": 0.0}) and lab.crowd_site.set_soldier_fields(soldier_index, {"ko": 0.0}), "both come to"): return
 	# 留下被俘的人 (2026-12-08): a third raider joins the team and is knocked out, and the soldier (the team's captain) is
 	# taken captive by a resident. The team goes home under a field captain, takes the knocked out man along and leaves

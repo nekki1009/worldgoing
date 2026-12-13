@@ -174,7 +174,11 @@ static func note_fought(controller: Variant, band: int, raid: Dictionary, saver:
 	raid["noted"] = true
 	return {"ok": true, "noted": true}
 
-## The band's multi-person teams standing on this Site when its lair is elsewhere (team ids, sorted).
+## The band's multi-person teams standing on this Site when its lair is elsewhere (team ids, sorted). A team with
+## nobody of it alive and free is none (2026-12-13): a raid that killed the whole team left it on the Site as a team of
+## the dead, its go_home was refused NO_COMMANDER every quarter of an hour for good, the raid field kept ordering it
+## back to where it came in, and the raided Site never rested (a village head's world went from 40 to 130 s a day).
+## A team whose living are all held is none either until one of them is set free; the knocked out still count.
 static func away_teams(controller: Variant, band: int) -> Array:
 	var lab: Variant = controller.lab
 	var registry: Dictionary = controller.region_slot.control.faction_registry
@@ -184,9 +188,19 @@ static func away_teams(controller: Variant, band: int) -> Array:
 	for team: Dictionary in lab.crowd_site.teams:
 		if bool(team.get("departed", false)) or bool(team.get("solo", false)) or int(team.get("faction", -1)) != band: continue
 		var size: int = team.get("person_ids", []).size()
-		if size >= 2 or size == 1 and _left_behind_free(lab, team): result.append(int(team.team_id))
+		if size >= 2 and _any_free_alive(lab, team) or size == 1 and _left_behind_free(lab, team): result.append(int(team.team_id))
 	result.sort()
 	return result
+
+## Somebody of `team` lives and is not held (he may lie knocked out: he comes to, or is carried).
+static func _any_free_alive(lab: Variant, team: Dictionary) -> bool:
+	var crowd: Variant = lab.crowd_site
+	for person: Variant in team.get("person_ids", []):
+		var index := int(crowd._index_by_id.get(int(person), -1))
+		if index < 0: continue
+		var state: Dictionary = crowd.soldier_state(index)
+		if float(state.get("hp", 0.0)) > 0.0 and float(state.get("captive", 0.0)) <= 0.0: return true
+	return false
 
 ## 留下被俘的人: a raider left behind as a captive stands in a one-person team of his own that remembers the team he
 ## left (CrowdSite roster `left_from_team_id`). Free and on his feet again he is sent home like a team; held, down or
