@@ -5772,12 +5772,19 @@ func idle_release_block(owner: String) -> String:
 	if original.crowd_site != null and original.crowd_site.active:
 		for team: Dictionary in original.crowd_site.teams:
 			if bool(team.get("departed", false)) or team.get("person_ids", []).is_empty(): continue
+			# A team of the dead is no guest (2026-12-13): a band's ten fell to the last man raiding a village, and their
+			# team kept the village bound for good (a village head's world went from 40 to 130 s a day).
+			if not team.person_ids.any(func(person: Variant) -> bool: return _crowd_person_alive(original.crowd_site, int(person))): continue
 			var faction := int(team.get("faction", -1))
 			if faction == settlement_owner or faction == RegionFactionQuery.NEUTRAL_FACTION_ID: continue
 			var lair: Variant = RegionFactionQuery.bandit_of(control.faction_registry, faction).get("lair") if RegionFactionQuery.is_bandit(control.faction_registry, faction) else null
 			if lair is Dictionary and str(lair.get("site_id", "")) == owner: continue # a band at home
 			return "GUESTS"
 	return ""
+
+static func _crowd_person_alive(crowd: Variant, person: int) -> bool:
+	var index := int(crowd._index_by_id.get(person, -1))
+	return index >= 0 and float(crowd.soldier_state(index).get("hp", 0.0)) > 0.0
 
 ## Releases bound cold Sites that nobody has needed for IDLE_RELEASE_SECONDS, one a call: every bound Site is published
 ## together with the active one, then its Lab is freed and forgotten. A later need binds it again from its saved file,

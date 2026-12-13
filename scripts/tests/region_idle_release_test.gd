@@ -2,8 +2,8 @@ extends SceneTree
 ## Idle release of bound cold Sites (2026-11-25, RegionSaveSlot.release_idle_cold_owner). A small generated scenario world
 ## (6 settlements, 3 bands, 1 town) opens on its empty start Site; a settlement and a lair are bound as cold owners with the
 ## world standing still, as an arrival does. Checks:
-## - what keeps a bound Site: the active Site itself, combat, an open raid on it, a guest team standing there; none of them
-##   once it is cleared;
+## - what keeps a bound Site: the active Site itself, combat, an open raid on it, a guest team standing there (not one of
+##   the dead, 2026-12-13); none of them once it is cleared;
 ## - it is not released before IDLE_RELEASE_SECONDS of no use, and released after, one a step; the published file is the
 ##   one of the released body (people, camp and warehouse stock);
 ## - its hourly evaluations are gone with it (nothing binds it again), its frames no longer cost anything;
@@ -158,6 +158,17 @@ func _run() -> void:
 	var first_faction := int(first_team.faction)
 	first_team["faction"] = int(lairs[lair_site])
 	if not _ok(slot.idle_release_block(village) == "GUESTS", "a band's team standing there keeps the village"): return
+	# 死光的隊不算客 (2026-12-13): the band's team dead to the last man keeps nothing; one of them alive keeps it again.
+	var lives := {}
+	for person: Variant in first_team.person_ids:
+		var index := int(field.crowd_site._index_by_id[int(person)])
+		lives[index] = float(field.crowd_site.soldier_state(index).hp)
+		field.crowd_site.set_soldier_fields(index, {"hp": 0.0})
+	if not _ok(slot.idle_release_block(village) == "", "a band's team of the dead keeps nothing", slot.idle_release_block(village)): return
+	var first_index: int = lives.keys()[0]
+	field.crowd_site.set_soldier_fields(first_index, {"hp": lives[first_index]})
+	if not _ok(slot.idle_release_block(village) == "GUESTS", "one of them alive keeps the village again"): return
+	for index: int in lives: field.crowd_site.set_soldier_fields(index, {"hp": lives[index]})
 	first_team["faction"] = first_faction
 	if not _ok(slot.idle_release_block(village) == "", "and nothing again after that"): return
 
