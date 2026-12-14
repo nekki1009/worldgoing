@@ -210,10 +210,11 @@ func _pause_and_clock() -> void:
 	var effective := func(_manual: bool, minutes: float) -> float:
 		calls[0] += minutes
 		return minutes * 0.5
-	# 1 action/combat second + 1 peaceful real second is 61 game seconds.
+	# TCM minute clock (Nekki 11/15 M2/M3 A): a combat second is a game minute like a peaceful one, so 2 real seconds
+	# are 2 game minutes of construction (before TCM: 1 combat second + 1 peaceful second made 61 game seconds).
 	Runtime.advance(data, 2.0, true, false, Callable(), effective, Callable(), Runtime.CARRY_CAPACITY, Runtime.CARRY_CAPACITY, 1.0, 0)
-	assert(is_equal_approx(calls[0], 61.0 / 60.0))
-	assert(is_equal_approx(float(feature.production), 61.0 / 120.0), "The original effective work callback is applied once")
+	assert(is_equal_approx(calls[0], 2.0), "Construction minutes follow the minute clock: %s" % str(calls[0]))
+	assert(is_equal_approx(float(feature.production), 1.0), "The original effective work callback is applied once: %s" % str(feature.production))
 	assert(data.site.vehicles.is_empty())
 
 func _two_yards_same_berth() -> void:

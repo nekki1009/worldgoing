@@ -53,7 +53,7 @@ func _require(condition: bool, description: String) -> bool:
 func _run() -> void:
 	root.size = Vector2i(1600, 900)
 	root.content_scale_size = root.size
-	var main := load(ProjectSettings.get_setting("application/run/main_scene")) as PackedScene
+	var main := load("res://scenes/terrain_lab/TerrainLab.tscn") as PackedScene # The formal entry is the main menu; this fixture loads the Site scene directly.
 	if not _require(main != null, "Formal main scene is available"): return
 	_lab = main.instantiate() as TerrainLab
 	_lab.pause_when_unfocused = false
@@ -167,6 +167,11 @@ func _team_information_contract() -> bool:
 	var terrain := _lab.terrain
 	var actor := _lab.character
 	var teams := _lab.combat_armies.duplicate()
+	# R1b: an acting captain must be a serving officer (a soldier proxy is never eligible). Promote unit 1 of the first
+	# team through the real path, before the unchanged-team snapshots, so the proxy-click contract has an eligible proxy.
+	var proxy_team: TerrainArmy = teams[0]
+	var promoted: Dictionary = proxy_team.set_military_role(proxy_team.combat_identity(1), "officer")
+	if not _require(bool(promoted.get("ok", false)) and proxy_team.command_eligible(1), "Unit 1 of the first team becomes a serving officer for the proxy contract: " + str(promoted)): return false
 	var team_states: Array[String] = []
 	for team: TerrainArmy in teams:
 		team.set_process(false)

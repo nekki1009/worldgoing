@@ -81,6 +81,7 @@ func _earned_point(f: Dictionary) -> Dictionary:
 	var result: Dictionary = f.lab._advance_original_shared_step(TerrainLab.ACTION_STEP)
 	_require(result.ok and result.get("completed", false) and f.lab._region_point_pending.is_empty(), "Original whole Lab point settles actual work/fatigue/clock/contacts", result)
 	_earned_points += 1
+	_placed_unsettled = false
 	return result
 
 func _earned_setup(f: Dictionary) -> Array:
@@ -198,7 +199,10 @@ func _earned_lesson(f: Dictionary) -> void:
 	var actions: SitePersonActions = f.lab.site_controller.person_actions
 	var depot: Vector2i = f.data.cell_from_index(int(f.data.site.depot_cell))
 	var units := _team_units(f.team)
-	for n: int in units.size(): _park(f, f.team.combat_identity(units[n]), depot + Vector2i(0, 8 + n))
+	# The team stands near the camp, as a player brings it there: people at the camp must stay within the command radius
+	# (8 cells) of the team's reference member, or the team.work post pauses while its holder reads absent and the lesson is
+	# refused OFFICE_PAUSED (found 2026-12-03 in F06 with the idle members parked 8+ cells south of the camp).
+	for n: int in units.size(): _park(f, f.team.combat_identity(units[n]), depot + Vector2i(0, 4 + n))
 	var cells: Array[Vector2i] = []
 	for direction: Vector2i in TerrainData.DIRECTIONS:
 		var cell = depot + direction
@@ -221,22 +225,70 @@ func _earned_lesson(f: Dictionary) -> void:
 		_stationed = {}
 		_stand_still(f, "before the lesson")
 		_require(_cell_of(f, int(f.executor)) == cells[0] and _cell_of(f, int(f.commander)) == cells[1], "Teacher and student still stand at the camp")
-	var student: Dictionary = f.team.combat_units[f.team.index_for_identity(int(f.commander))]
+	var student_index: int = f.team.index_for_identity(int(f.commander))
+	var student: Dictionary = f.team.combat_units[student_index]
 	_require(not Technology.learned(student.get("technology", {}), str(f.category)), "Actual original head/student has not acquired target knowledge")
 	var stock: Dictionary = f.data.site.inventory.duplicate(true)
 	var items: Dictionary = f.data.site.item_records.duplicate(true)
-	_require(actions.begin_technology_lesson(int(f.commander), int(f.executor), int(f.commander), str(f.category)).ok, "First-earned executor teaches via actual original Family 300-second lesson")
+	var begun: Dictionary = actions.begin_technology_lesson(int(f.commander), int(f.executor), int(f.commander), str(f.category))
+	_require(begun.ok, "First-earned executor teaches via actual original Family 300-second lesson", {"result": begun, "motion": _motion_detail(f) if _crowd(f) and not begun.ok else []})
 	var job: Dictionary = actions._jobs[actions._job_key_for(int(f.executor))]
 	_require(float(job.duration) == 300.0, "Full real lesson duration; no taught receipt authored")
 	for point: int in 16000:
 		if not actions.is_busy(int(f.executor)): break
 		_earned_point(f)
-	_require(not actions.is_busy(int(f.executor)) and is_equal_approx(float(job.elapsed), 300.0) and Technology.learned(student.get("technology", {}), str(f.category)), "Actual whole Lab work completes all 300 teaching seconds and only then learns")
+	# A lesson that ends early names the refusal and, for a crowd team, each consent condition and who walks.
+	var interrupted: Dictionary = {}
+	if float(job.get("elapsed", 0.0)) < 300.0:
+		interrupted["context"] = actions._technology_lesson_context(job)
+		if _crowd(f):
+			interrupted["motion"] = _motion_detail(f)
+			for identity: int in [int(f.executor), int(f.commander)]: interrupted["consent_%d" % identity] = _consent_why(f, actions, identity, job)
+	_require(not actions.is_busy(int(f.executor)) and is_equal_approx(float(job.elapsed), 300.0) and Technology.learned(student.get("technology", {}), str(f.category)), "Actual whole Lab work completes all 300 teaching seconds and only then learns",
+		{"busy": actions.is_busy(int(f.executor)), "elapsed": float(job.get("elapsed", -1.0)), "learned": Technology.learned(student.get("technology", {}), str(f.category)), "category": str(f.category), "technology": student.get("technology", {}), "notices": f.data.site.get("notices", []).slice(-6), "interrupted": interrupted})
 	for resource: String in stock:
 		if resource != "grain": _require(int(f.data.site.inventory.get(resource, 0)) == int(stock[resource]), "Lesson charges no manufacturing materials: " + resource)
 	_require(int(f.data.site.inventory.get("grain", 0)) <= int(stock.get("grain", 0)) and f.data.site.item_records == items, "No lesson product; actual original food consumption remains permitted")
 	var unchanged = _earned_bytes(f)
 	_require(not actions.begin_technology_lesson(int(f.commander), int(f.executor), int(f.commander), str(f.category)).ok and _earned_bytes(f) == unchanged, "Already learned student cannot replay a course")
+
+func _motion_detail(f: Dictionary) -> Array:
+	var motion: Array = []
+	for index in _team_units(f.team):
+		var unit := int(index)
+		var values: PackedFloat64Array = f.team._soldier_values(unit)
+		motion.append({"id": f.team.combat_identity(unit), "walking": f.team.is_walking(unit), "goal": f.team.has_move_goal(unit), "speed": snappedf(f.team.drift_speed(unit), 0.0001),
+			"ground": Vector2(values[14], values[15]) if values.size() > 15 else Vector2.ZERO, "siege": Array(f.team.native_siege_state(unit)),
+			"step": Array(f.lab.crowd_site.crowd.controlled_step_state(unit)) if f.lab.crowd_site.crowd.has_method("controlled_step_state") else [],
+			"task": f.team._cold_get(unit, "work_task", {}).get("action", "")})
+	return motion
+
+# Diagnostic (2026-12-03): each condition of SitePersonActions._technology_native_consent_readonly, by name.
+func _consent_why(f: Dictionary, actions: SitePersonActions, identity: int, job: Dictionary) -> Dictionary:
+	var person: Dictionary = actions._person(identity, false)
+	if person.is_empty(): return {"person": "empty"}
+	if not person.owner is CrowdPersonOwner: return {"owner": "not crowd", "valid": actions._technology_consent_valid(identity, job.consents, str(job.technology_purpose))}
+	var physical: CrowdPersonOwner = person.owner
+	var unit := int(person.unit)
+	var original: Variant = physical._command_owner(unit)
+	var out := {"valid": actions._technology_consent_valid(identity, job.consents, str(job.technology_purpose)), "original": str(original.get_class()) if original != null else "null",
+		"original_is_army": original is TerrainArmy, "member_gone": physical.member_gone(unit), "can_act": physical.combat_can_act(unit), "combat_order": int(physical.combat_order),
+		"sustain_routed": physical.is_sustain_routed(), "moving_members": physical.moving_member_count(), "walking": physical.is_walking(unit),
+		"stagger": float(physical.combat_hot_get(unit, &"exchange_stagger", 0.0)), "attack": bool(physical.combat_hot_get(unit, &"attack")), "pose": str(physical.combat_hot_get(unit, &"pose")),
+		"combat_left": float(f.data.site.get("combat_left", 0.0)), "training": bool(f.data.site.get("team_supply", {}).get(str(physical.team_id), {}).get("training_order", false)),
+		"siege_crew": f.lab.site_controller.vehicles.is_siege_crew(identity), "operator": f.lab.site_controller.vehicles.is_operator(identity), "ship_journey": f.lab.site_controller.ship_person_in_journey(identity)}
+	if original is TerrainArmy:
+		out.merge({"data_same": original.data == f.lab.terrain, "team_same": int(physical.team_id) == int(original.team_id), "owns": physical.crowd_site.owns_original_team(original),
+			"move_plan": original.get_active_move_plan() != null, "ship": original.has_ship_journey(), "ship_activity": original._team_ship_activity(),
+			"decider": int(original.duty_resolve_readonly("team.work", physical).get("decider", -1))})
+	var actual: Dictionary = f.lab.crowd_site.siege_original_person(identity)
+	out["actual"] = "empty" if actual.is_empty() else {"same_owner": actual.owner == physical, "same_unit": int(actual.unit) == unit, "logistics": actual.row.get("logistics", false), "work_task": actual.row.get("work_task", {})}
+	var moving: Array = []
+	for index: int in physical.combat_units:
+		if physical.is_walking(index): moving.append({"id": physical.combat_identity(index), "cell": physical.person(index, false).get("cell")})
+	out["walking_members"] = moving
+	out["consents"] = job.consents
+	return out
 
 func _run() -> void:
 	# Crowd: construction and research advance by real whole-Lab points (about 6500 points for the three hosts), not by the
@@ -271,7 +323,11 @@ func _run() -> void:
 	_require(not replay.ok and replay.code == "ALREADY_LEARNED" and _earned_bytes(f) == unchanged, "Complete project cannot allocate another first-purpose attempt")
 	_earned_lesson(f)
 	_cold_resume(f, "earned_student_" + category)
-	_require(Technology.learned(f.team.combat_units[f.team.index_for_identity(int(f.commander))].get("technology", {}), category) and f.data.site.technology_artisans == f.birth, "Cold saved true student learns without reissuing initial artisans")
+	_require(Technology.learned(f.team.combat_units[f.team.index_for_identity(int(f.commander))].get("technology", {}), category) and f.data.site.technology_artisans == f.birth, "Cold saved true student learns without reissuing initial artisans",
+		{"learned": Technology.learned(f.team.combat_units[f.team.index_for_identity(int(f.commander))].get("technology", {}), category), "commander": int(f.commander), "control": int(f.lab.controlled_person_id()), "actor": f.lab.crowd_site != null and f.lab.crowd_site._actors.has(int(f.commander)),
+		"actor_technology": f.lab.crowd_site._actors[int(f.commander)].technology if f.lab.crowd_site != null and f.lab.crowd_site._actors.has(int(f.commander)) else null,
+		"record_technology": f.lab.crowd_site._records.get(int(f.commander), {}).get("technology") if f.lab.crowd_site != null else null,
+		"row_keys": f.team.combat_units[f.team.index_for_identity(int(f.commander))].keys().slice(0, 40)})
 	report[category] = {"first_earned": true, "real_paired_source": PAIRED_GEO_SHA, "resource_pair": PAIRED_RESOURCE_SHA, "research_executor": f.executor, "background_master_not_research_executor": f.master,
 		"true_original_phases": stages, "whole_research_lesson_points": _earned_points, "component_construction_setup_only": true, "station_placement_is_fixture_not_travel": true, "partial_final_cold_and_replay": true, "public_release_and_FULL_G06": "OPEN"}
 	_finish()
@@ -320,11 +376,16 @@ func _clear_station(f: Dictionary, identity: int, cell: Vector2i) -> void:
 
 var _stationed := {} # Crowd: the last person the fixture put on an explicit station (not a parking cell).
 var _parking := false
+# A fixture placement writes a position only; the crowd moves the person (to its formation slot, say) at the next native
+# step. Until a step has run, a standing team only looks still (found 2026-12-03: members parked away from the camp stood
+# still until the lesson's first half second, then walked to their slots and voided the lesson's team consent).
+var _placed_unsettled := false
 func _place(f: Dictionary, identity: int, cell: Vector2i) -> void:
 	if not _crowd(f):
 		super._place(f, identity, cell)
 		return
 	if not _parking: _stationed = {"identity": identity, "cell": cell}
+	_placed_unsettled = true
 	var native: int = int(f.lab.crowd_site.crowd.soldier_index(identity))
 	_require(native >= 0 and f.data.is_walkable(cell) and not _occupied_by_other(f, identity, cell), "Actual crowd person can occupy an unoccupied fixture station")
 	_require(f.lab.crowd_site.set_soldier_fields(native, {"px": cell.x + 0.5, "py": cell.y + 0.5}), "Crowd fixture placement of the same native person")
@@ -355,7 +416,7 @@ func _park(f: Dictionary, identity: int, near: Vector2i) -> void:
 func _stand_still(f: Dictionary, label: String) -> void:
 	if not _crowd(f): return
 	for settle: int in 1800:
-		if _team_still(f): break
+		if not _placed_unsettled and _team_still(f): break
 		_earned_point(f)
 	_require(_team_still(f), "Crowd team stands still in formation " + label, _motion_facts(f))
 	# The person stationed just before (an idle member walks to its slot while the team settles) returns to that station,

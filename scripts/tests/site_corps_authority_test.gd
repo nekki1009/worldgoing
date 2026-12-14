@@ -63,6 +63,9 @@ func _run() -> void:
 		team.free()
 	if passed:
 		print("SITE CORPS AUTHORITY PASS: %d checks; explicit role, original live identity, denied-order immutability, legacy/roundtrip and corrupt-reference rejection" % _checks)
+	# Release the shared contact source and let one frame pass before quitting (else "material is null" at exit, 12/05).
+	TerrainArmy.release_contact_source()
+	await process_frame
 	quit(0 if passed else 1)
 
 func _authority(data: TerrainData) -> bool:

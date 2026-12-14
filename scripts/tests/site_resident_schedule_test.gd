@@ -7,6 +7,7 @@ extends "res://scripts/tests/site_building_ui_test.gd"
 ##   once per ten-minute check, and never for a soldier or the controlled person;
 ## - a civilian already at his door counts as home; the started job survives the normal housing job's step (the walk itself
 ##   is the crowd path, covered with C1c).
+## - offline (a long absence settled by hour steps) the timetable's walk ends and a commanded walk stays (2026-12-10).
 ## Output: SITE_RESIDENT_SCHEDULE_PASS on success; quit(1) on failure.
 
 const Schedule = preload("res://scripts/terrain_lab/site_resident_schedule.gd")
@@ -74,6 +75,17 @@ func _run() -> void:
 	actions.advance_housing_jobs(0.6)
 	var job: Dictionary = actions.job_for(civilian)
 	if not _ok(str(job.get("kind", "")) == "housing_return" and not bool(job.get("cancelled", true)), "the scheduled job passes the housing job's own authority check", job): return
+	# A long absence settled by hour steps (2026-12-10): offline, the timetable's walk ends as a save ends it, so the catch-up
+	# keeps its hour steps; a walk someone commanded is not the timetable's and stays.
+	var commanded: Dictionary = job.duplicate()
+	commanded["executor_id"] = settled
+	commanded["requester_id"] = soldier
+	actions._jobs[str(settled)] = commanded
+	var released: bool = lab._coarse_release_residents()
+	if not _ok(released and not actions.is_busy(civilian) and actions.job_for(civilian).is_empty() and str(actions.job_for(settled).get("requester_id", "")) == str(soldier), "offline the timetable walk ends and a commanded walk stays", actions._jobs.keys()): return
+	actions._jobs.erase(str(settled))
+	var again: bool = lab._coarse_release_residents()
+	if not _ok(not again and actions._jobs.is_empty(), "with no walk left nothing more is released"): return
 	print("SITE_RESIDENT_SCHEDULE_PASS checks=", checks)
 	for _frame: int in range(3): await process_frame
 	lab.free()

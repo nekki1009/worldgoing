@@ -1,6 +1,5 @@
 extends "res://scripts/tests/site_building_ui_test.gd"
 
-const MoveHelper = preload("res://scripts/tests/fixtures/combat_movement_test_helper.gd")
 
 func _run() -> void:
 	var data := _building_fixture()
@@ -84,10 +83,11 @@ func _run() -> void:
 	assert(not Store._validate_site_values(data, bad).ok)
 	_check_shared_structure_attack(lab, clock_wall_key)
 	lab.free()
-	_check_batch()
+	# The grid batch-move part (_check_batch: SiteCombatMovementCoordinator) was trimmed on 12/06 under Nekki's 11/14 A
+	# rule: the grid simulation is retired; structure attacks above run on the shared step.
 	TerrainArmy.release_contact_source()
 	await process_frame
-	print("SITE_BUILDING_SURFACE_PASS effective navigation/LOS, real stair steps, source-cell collapse/KO/items, weapon combat clock, strict saved layout, atomic batch order retention")
+	print("SITE_BUILDING_SURFACE_PASS effective navigation/LOS, real stair steps, source-cell collapse/KO/items, weapon combat clock, strict saved layout")
 	quit()
 
 func _check_shared_structure_attack(lab: TerrainLab, feature_key: String) -> void:
@@ -119,13 +119,14 @@ func _check_shared_structure_attack(lab: TerrainLab, feature_key: String) -> voi
 		var step: Dictionary = lab._advance_original_shared_step(TerrainLab.EXCHANGE_ACTION_STEP)
 		assert(step.ok and bool(step.get("completed", false)), str(step))
 		assert(is_equal_approx(float(step.action_seconds), TerrainLab.EXCHANGE_ACTION_STEP))
-		assert(is_equal_approx(float(step.game_seconds), TerrainLab.EXCHANGE_ACTION_STEP))
+		# TCM minute clock (Nekki 11/15 M2/M3 A): the calendar runs at the game rate; the strike keeps its 30 Hz slices.
+		assert(is_equal_approx(float(step.game_seconds), Runtime.game_seconds(TerrainLab.EXCHANGE_ACTION_STEP)), str(step))
 		if tick < 29:
 			assert(actions.is_busy(actor.person_id) and float(feature.parts[part_id].hp) == initial_hp, "The original structural strike cannot commit before its one-second boundary")
 			assert(is_equal_approx(float(actions.job_for(actor.person_id).elapsed), float(tick + 1) * TerrainLab.EXCHANGE_ACTION_STEP))
 	assert(not actions.is_busy(actor.person_id))
 	assert(float(feature.parts[part_id].hp) == initial_hp - expected_damage, "The controller-present common step commits exactly one original structural hit")
-	assert(absf((Runtime.now(data) - clock_before) * 60.0 - 1.0) < 0.00000001, "The original Site clock consumes the same thirty tactical slices")
+	assert(absf((Runtime.now(data) - clock_before) * 60.0 - Runtime.game_seconds(1.0)) < 0.000001, "The original Site clock consumes the same thirty tactical slices")
 	var settled_clock := Runtime.now(data)
 	for _repeat in range(2):
 		assert(actions.settle_after_contacts().is_empty(), "A consumed structural job cannot submit again")
@@ -133,57 +134,3 @@ func _check_shared_structure_attack(lab: TerrainLab, feature_key: String) -> voi
 	assert(is_same(actor.item_state, holder) and is_same(data.site.manual.cargo, cargo))
 	assert(str(holder.equipped.weapon) == weapon_id and str(data.site.item_records[weapon_id].holder) == str(holder.holder))
 	print("SITE_BUILDING_SHARED_STRUCTURE_CLOCK_PASS: original Controller, thirty 30 Hz tactical slices, one structural commit, repeated settle inert; not a fire or GPU result")
-
-func _check_batch() -> void:
-	var data := MoveHelper.build_flat_map(30, 20)
-	var army := MoveHelper.create_test_army(data, 1, 0, 3, Vector2i(5, 5))
-	var coordinator := SiteCombatMovementCoordinator.new()
-	coordinator.register_formation(army)
-	assert(army.issue_combat_order(army.current_commander, TerrainArmy.CombatOrder.MOVE, Vector2i(15, 5)).ok)
-	var serial := army.get_order_serial()
-	var destination := army._combat_deployment_plan
-	var source: Array[Vector2i] = army.cells.duplicate()
-	coordinator._rebuild_occupancy()
-	var grid := coordinator.movement_reservation_grid
-	grid.begin_tick(coordinator._current_occupancy, data)
-	for i: int in range(2, -1, -1):
-		grid.propose_move(army.formation_runtime_id, army.combat_identity(i), serial, source[i], source[i] + Vector2i.RIGHT)
-	grid.resolve_all()
-	grid.commit_all(coordinator._member_lookup, 1)
-	coordinator._register_started_batches()
-	assert(coordinator._inflight_batches.size() == 1)
-	army.prepare_combat(0.072)
-	for y: int in range(data.size.y): data.static_blocked[data.index(Vector2i(8, y))] = 1
-	data.navigation_revision += 1
-	army._preserve_structure_order = true
-	coordinator.complete_committed_moves()
-	assert(coordinator._inflight_batches.is_empty() and army._combat_batch_members.is_empty())
-	assert(army.cells == source and army._reserved_cells.is_empty())
-	assert(army.combat_order == TerrainArmy.CombatOrder.MOVE and army.get_order_serial() == serial)
-	assert(is_same(destination, army._combat_deployment_plan))
-	assert(not coordinator.deployment_registry.get_formation_reserved_slots(1).is_empty())
-	# The blocked route has no proposals until a terrain/roster revision permits retry.
-	army._wait_for_structure_route()
-	grid.begin_tick(coordinator._current_occupancy, data)
-	army.propose_combat_moves(grid)
-	assert(grid.get_proposals().is_empty())
-	var snapshot: Dictionary = JSON.parse_string(JSON.stringify(army.capture_combat_state()))
-	assert(snapshot.structure_waiting and Store._valid_combat_movement_snapshot(data, snapshot, {}))
-	var invalid := snapshot.duplicate(true)
-	invalid.erase("structure_waiting")
-	assert(not Store._valid_combat_movement_snapshot(data, invalid, {}))
-	var restored := TerrainArmy.new()
-	# Production armies live in the scene tree; fixtures step them explicitly.
-	root.add_child(restored)
-	restored.set_process(false)
-	restored.restore_combat_state(snapshot, data, null, null)
-	assert(restored.combat_order == TerrainArmy.CombatOrder.MOVE and restored.get_order_serial() == serial)
-	assert(not restored._refresh_move_terrain_revision() and restored._combat_move_plan.structure_blocked)
-	assert(restored._combat_deployment_plan.resolved_anchor == destination.resolved_anchor)
-	for y: int in range(data.size.y): data.static_blocked[data.index(Vector2i(8, y))] = 0
-	data.navigation_revision += 1
-	assert(restored._refresh_move_terrain_revision() and not restored._combat_move_plan.structure_blocked)
-	assert(restored.combat_order == TerrainArmy.CombatOrder.MOVE and restored.get_order_serial() == serial)
-	restored.free()
-	coordinator.unregister_formation(army)
-	army.free()

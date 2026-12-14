@@ -1017,6 +1017,13 @@ func blocks_cell(cell: Vector2i, ignore_operator: int = 0, ignore_team: int = 0)
 		if _claims(vehicle).has(cell): return true
 	return false
 
+## Every cell a vehicle claims: blocks_cell(cell) with no ignored operator or team is claimed_cells().has(cell), for a
+## caller that tests many cells with nothing moving between them (one route search, SitePersonActions.prison_blocked).
+func claimed_cells() -> Dictionary:
+	var result := {}
+	for vehicle: Dictionary in records().values(): result.merge(_claims(vehicle))
+	return result
+
 func team_blocks_cell(team: TerrainArmy, cell: Vector2i) -> bool:
 	if not team.has_army(): return false
 	for vehicle: Dictionary in records().values():
@@ -1791,6 +1798,11 @@ static func ship_record_check(data: TerrainData, crowd: Variant) -> Dictionary:
 	return Runtime.ok()
 
 func ship_for_person(identity: int) -> Dictionary:
+	# Without a ship record nobody is aboard: skip building his person view (2026-11-27, town frame time).
+	var any_ship := false
+	for vehicle: Variant in records().values():
+		if is_ship(vehicle): any_ship = true; break
+	if not any_ship: return {}
 	var person := ship_person(identity)
 	if person.is_empty(): return {}
 	var vehicle: Dictionary = records().get(str(person.row.get("embarked_vehicle_id", "")), {})

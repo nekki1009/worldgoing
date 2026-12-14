@@ -76,7 +76,10 @@ func _run() -> void:
 				and int(live_slot.control.fire_clock.sequence) == sequence + index + 1
 				and absf(float(live_slot.control.logical_game_seconds) - game) <= EPS
 				and absf(float(live_slot.control.fire_clock.action_seconds) - action) <= EPS,
-			"Two consecutive steps retain SAME original body/holder and publish one shared World sequence each", proof):
+			"Two consecutive steps retain SAME original body/holder and publish one shared World sequence each: " + str({"proof_ok": proof.ok, "same_lab": proof.get("lab") == lab,
+				"same_data": lab.terrain == live_data, "live_body": _holds_live_body(lab), "owner_data": live_owner.data == live_data, "same_holder": is_same(_live_row().item_state, holder),
+				"sequence": [int(live_slot.control.fire_clock.sequence), sequence + index + 1], "game": [float(live_slot.control.logical_game_seconds), game],
+				"action": [float(live_slot.control.fire_clock.action_seconds), action]}), proof):
 			_finish_selected(); return
 	var saved := live_slot.checkpoint_region_travel()
 	if not _selected_check(saved.ok, "Real original graph checkpoint saves the current Party without body rebind", saved): _finish_selected(); return
@@ -153,6 +156,11 @@ func _run() -> void:
 	var resumed := _new_actual_scene()
 	if not _selected_check(resumed != null, "Actual original scene exists for selected Party restore"): _finish_selected(); return
 	var restored := resumed.bind_selected_region_party(live_token, stored.party, reopened, stored.proof)
+	if not restored.get("ok", false): # failure detail only: what the bind itself said
+		print("PARTY_LIFE_DIAG bind receipt %s last refused %s site %s bound_is_terrain %s generation %d live %d crowd %s" % [str(resumed._region_bind_receipt_value).left(600), str(resumed.get_meta(&"last_refused_result", {})).left(400),
+			str(resumed.terrain.site.get("id")) if resumed.terrain != null else "-", str(resumed._region_bound_data == resumed.terrain), int(reopened._marker.generation), int(live_slot._marker.generation),
+			str(resumed.crowd_site != null and resumed.crowd_site.active)])
+		print("PARTY_LIFE_DIAG message %s" % (str(resumed.site_controller.message.text) if resumed.site_controller != null and resumed.site_controller.message != null else "-"))
 	_freeze_scene(resumed)
 	if not _selected_check(restored.ok and restored.complete and restored.owners_restored and _controlled_hp(resumed) == hp - 3.0
 			and resumed.controlled_person_id() == identity and str(resumed.terrain.site.id) == "travel:" + live_token
@@ -172,6 +180,10 @@ func _bind_live_body(scene: TerrainLab) -> void:
 
 func _holds_live_body(scene: TerrainLab) -> bool:
 	var target: Dictionary = scene._original_person_target(live_identity)
+	if target.get("owner") is CrowdPersonOwner:
+		# Crowd (the default since 11/02): the native owner holds the SAME original row the fixture took from its army.
+		var crowd_owner: CrowdPersonOwner = target.owner
+		return crowd_owner.combat_units.has(int(target.unit)) and is_same(crowd_owner.combat_units[int(target.unit)], _live_row())
 	return is_same(target.get("owner"), live_owner) and int(target.get("unit", -2)) == live_unit
 
 func _live_row() -> Dictionary:
@@ -250,6 +262,16 @@ func _actual_live_down_prefix(original: TerrainLab, actual_slot: RegionSaveSlot)
 		"Actual life handler produces HP0/original down duration at zero time on SAME live Party body", applied): return false
 	var effect: Dictionary = _live_event().payload.effect_receipt.duplicate(true)
 	var permitted := actual_slot._region_player_down_settlement()
+	if permitted.is_empty(): # failure detail only: which permit condition is missing
+		var owner_key := "travel:" + live_token
+		var mode_row: Dictionary = actual_slot.region_registry().modes.get(owner_key, {})
+		var current := actual_slot._region_life_current_party(live_token)
+		print("PARTY_LIFE_DIAG permit mode %s/%s complete %s gen %d marker %d consumer %s clock %s/%s vs %s/%s crowd %s bound %s receipt %s paused %s/%s upkeep %s/%s current %s" % [
+			str(mode_row.get("mode")), str(mode_row.get("backend")), str(mode_row.get("activation", {}).get("complete")), int(mode_row.get("generation", -1)), int(actual_slot._marker.get("generation", 0)),
+			str(mode_row.get("consumer")), str(mode_row.get("game_seconds")), str(mode_row.get("action_seconds")), str(actual_slot.control.logical_game_seconds), str(actual_slot.control.fire_clock.action_seconds),
+			str(original.crowd_site != null and original.crowd_site.active), str(original._region_bound_data == original.terrain), str(original._region_bind_receipt_value).left(200),
+			str(original.get_tree().paused), str(original.terrain.site.get("paused", false)),
+			str(current.get("party", {}).get("upkeep", {}).get("at")), str(current.get("party", {}).get("upkeep", {}).get("owner_action_seconds")), str(current.get("ok")) + " " + str(current.get("code", ""))])
 	if not _selected_check(not permitted.is_empty() and permitted.lab == original and not permitted.point_pending
 			and permitted.event_ids.has(life_event_id) and absf(float(permitted.remaining_action_seconds) - original_duration) <= EPS,
 		"Only actual current Party dead body/accepted receipt supplies the restricted positive permit", permitted): return false

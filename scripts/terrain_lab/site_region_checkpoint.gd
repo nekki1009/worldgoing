@@ -203,6 +203,11 @@ static func legacy_state_hash(state: Dictionary) -> String:
 ## saved body can never re-hash equal at full precision. Integral values below
 ## 1e15 hash exactly; other finite numbers hash at 12 significant digits, far
 ## coarser than the round-trip error and far finer than any game rule.
+## True when two numbers hash the same in a state hash (state_hash, _hash_number): a Site value may only be replaced by
+## another it hashes the same as, or the snapshot written with it no longer authenticates.
+static func same_hash_number(a: float, b: float) -> bool:
+	return _hash_number(a) == _hash_number(b)
+
 static func _hash_number(value: float) -> String:
 	if is_nan(value): return "nan"
 	if is_inf(value): return "inf" if value > 0.0 else "-inf"
@@ -229,22 +234,69 @@ static func make(state: Dictionary, context: Dictionary, owners: Dictionary) -> 
 	if not supported(owners): return Runtime.fail("INVALID_REGION_OWNERS")
 	var normalized: Dictionary = _json_write_state(state)
 	if not normalized.ok: return normalized
+	keep_exact_fire_watermark(state, normalized.state)
 	# The owner graph is written detached and settled through the same save codec as the state (CC-102),
 	# so a reload returns exactly these values. Live owners are not changed.
 	var settled_owners: Dictionary = _json_write_state(owners)
 	if not settled_owners.ok: return settled_owners
 	return Runtime.ok("", {"state": normalized.state, "snapshot": {"version": 1, "context": checked.context, "owners": wire(settled_owners.state), "state_hash": state_hash(normalized.state)}})
 
+## The settled state keeps the Site's exact fire watermark seconds (2026-12-11). Godot's JSON reader gives some doubles
+## back one ULP off, and past 8,192 action seconds one ULP (1.8e-12 s) is more than the Lab's ACTION_TIME_EPSILON. An owner
+## bind adopts this settled state as the bound original's Site (TerrainLab target.site = capture.state), so a watermark
+## read back one ULP past the world fire clock refused every later step (REGION_OWNER_FIRE_SOURCE): found on day 106 of a
+## captain world, when a band left its lair to raid (lair watermark 9600.57239583388, bits 40c2c04944444571, world clock
+## 9600.572395833879, 40c2c04944444570). A reload of the written file restores the index's exact seconds the same way
+## (RegionSaveSlot.restore_exact_fire_watermark). Only a difference within the validated tolerance (1e-8 action seconds,
+## RegionSaveSlot.clock_tolerance game seconds) that the state hash does
+## not see (_hash_number, 12 significant digits) is the codec's: a value the reader moves across an integer (0.9999999999999999
+## reads back 1.0, which hashes as an integer) and any other value stay as the settle read them, so the written snapshot
+## still authenticates on every reload.
+static func keep_exact_fire_watermark(source: Dictionary, settled: Dictionary) -> void:
+	var exact: Variant = source.get("fire_settlement")
+	var mark: Variant = settled.get("fire_settlement")
+	if not exact is Dictionary or not mark is Dictionary: return
+	for field: String in ["action_seconds", "game_seconds"]:
+		var value: Variant = exact.get(field)
+		var read: Variant = mark.get(field)
+		if not (value is float or value is int) or not (read is float or read is int): continue
+		# Game seconds as RegionSaveSlot.clock_tolerance: past 2^26 s (day 776.7) one unit of them is 1.49e-8 (2026-12-12).
+		var tolerance := maxf(0.00000001, absf(float(value)) * 0.000000000000001) if field == "game_seconds" else 0.00000001
+		if float(value) == float(read) or absf(float(value) - float(read)) > tolerance: continue
+		if _hash_number(float(value)) == _hash_number(float(read)): mark[field] = float(value)
+
 ## Preserve typed detached state while settling floats with Store.save's codec.
+## A number Godot's JSON parser never reads back as the double it wrote (some values under 1e-7, e.g. a Site phase of
+## 1.59e-9 a minute after a step crossed its minute by 1e-10 action seconds: the text changes on every round, found
+## 2026-11-28) still settles at the hash's 12 significant digits: when the last two reads hash the same (_hash_canonical,
+## as state_hash and every reload check do), the last read is the written state. Any other difference is refused.
 static func _json_write_state(state: Dictionary) -> Dictionary:
 	var encoded: String = JSON.stringify(wire(state), "", true, true)
+	var previous: Variant = null
 	for _round in range(8):
 		var decoded: Variant = JSON.parse_string(encoded)
-		if not decoded is Dictionary: return Runtime.fail("UNSTABLE_REGION_SNAPSHOT_JSON")
+		if not decoded is Dictionary: return Runtime.fail("UNSTABLE_REGION_SNAPSHOT_JSON", "the written state does not parse back: " + _json_suspect(encoded, -1))
 		var next: String = JSON.stringify(decoded, "", true, true)
 		if next == encoded: return Runtime.ok("", {"state": _write_state_shape(state, unwire(decoded))})
+		if _round == 7:
+			if previous is Dictionary and JSON.stringify(_hash_canonical(unwire(previous)), "", true, true) == JSON.stringify(_hash_canonical(unwire(decoded)), "", true, true):
+				return Runtime.ok("", {"state": _write_state_shape(state, unwire(decoded))})
+			var at := 0
+			while at < mini(next.length(), encoded.length()) and next[at] == encoded[at]: at += 1
+			return Runtime.fail("UNSTABLE_REGION_SNAPSHOT_JSON", "the written state changes on every read: " + _json_suspect(encoded, at))
+		previous = decoded
 		encoded = next
 	return Runtime.fail("UNSTABLE_REGION_SNAPSHOT_JSON")
+
+## Where a snapshot's JSON goes wrong, for the refusal message: the text before the first difference, or before the first
+## number JSON cannot hold (nan, inf).
+static func _json_suspect(text: String, at: int) -> String:
+	if at < 0:
+		for token: String in [":nan", ":inf", ":-inf", ",nan", ",inf", ",-inf", "[nan", "[inf", "[-inf"]:
+			var found := text.find(token)
+			if found >= 0: at = found + 1; break
+	if at < 0: return "no nan/inf found (%d characters)" % text.length()
+	return "…%s⟨here⟩%s…" % [text.substr(maxi(0, at - 240), mini(at, 240)), text.substr(at, 40)]
 
 
 ## wire/unwire preserves values; retain typed Array containers made by SiteStore too.

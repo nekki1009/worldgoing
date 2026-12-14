@@ -69,11 +69,13 @@ func _run() -> void:
 	var patient := int(ids[1])
 	var patient_index := int(crowd._index_by_id[patient])
 	var near: Dictionary = crowd.soldier_state(int(crowd._index_by_id[int(ids[0])]))
-	if not _check(crowd.set_soldier_fields(patient_index, {"ko": 7200.0, "px": float(near.px) + 1.0, "py": float(near.py)}), "a team-mate is knocked out next to the others"): return
+	# 2026-12-08: a fresh knockout on the Site's own clock (60 game seconds an action second). The rescue's count follows
+	# game time now, and a patient who has lain 10 game minutes is tended by aftercare, which credits no rescuer.
+	if not _check(crowd.set_soldier_fields(patient_index, {"ko": 14400.0, "px": float(near.px) + 1.0, "py": float(near.py)}), "a team-mate is knocked out next to the others"): return
 	var before_events := int(crowd.event_counts.get(3, 0))
 	var rescued := false
 	for _frame in range(900):
-		crowd.step(DT, DT, 0.0)
+		crowd.step(DT, DT * 60.0, 0.0)
 		if int(crowd.event_counts.get(3, 0)) > before_events:
 			rescued = true
 			break

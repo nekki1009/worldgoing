@@ -252,6 +252,19 @@ func _upkeep_contract() -> void:
 	_check(_close(consumed, float(large.consumed_rations)), "Big step and partition consume equal original rations")
 	_check(fine.content.team_supply["1"].inventory == large.party.content.team_supply["1"].inventory, "Original food inventory is partition invariant")
 	_check(_close(float(fine.content.armies[0].team_fatigue.fatigue), float(large.party.content.armies[0].team_fatigue.fatigue)), "30/80/50 rest endpoints are partition invariant")
+	# A remainder under Travel.EPS moves the party's clock alone (2026-11-29: a 4.3e-8 s joint interval left a band's clock
+	# behind the world's and the Region step failed CLOCK_CONTRACT).
+	var hour_party: Dictionary = Travel.advance_upkeep(seed, Sustain.HOUR).party
+	var residue := Travel.advance_upkeep(hour_party, Sustain.HOUR + 0.0000000428)
+	_check(residue.ok and float(residue.at) == Sustain.HOUR + 0.0000000428 and float(residue.party.upkeep.at) == float(residue.at), "A remainder under EPS moves the party clock to the asked end")
+	if residue.ok:
+		_check(float(residue.metres) == 0.0 and float(residue.consumed_rations) == 0.0 and residue.events.is_empty(), "Nothing is walked, eaten or queued over it")
+		_check(residue.party.content.team_supply["1"].inventory == hour_party.content.team_supply["1"].inventory
+			and float(residue.party.content.armies[0].team_fatigue.fatigue) == float(hour_party.content.armies[0].team_fatigue.fatigue), "Food and fatigue are unchanged over it")
+		var onward := Travel.advance_upkeep(residue.party, 2.0 * Sustain.HOUR)
+		var straight := Travel.advance_upkeep(hour_party, 2.0 * Sustain.HOUR)
+		_check(onward.ok and straight.ok and float(onward.at) == float(straight.at) and _close(float(onward.metres), float(straight.metres), 0.0001)
+			and onward.party.content.team_supply["1"].inventory == straight.party.content.team_supply["1"].inventory, "The next advance goes on as from the clock before it")
 	var weighted := _upkeep_party(2, 1)
 	weighted.content.armies[0].team_fatigue.fatigue = 0.0
 	var advance := Travel.advance_upkeep(weighted, Sustain.HOUR, {"patient_schema": false})

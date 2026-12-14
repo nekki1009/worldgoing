@@ -492,6 +492,13 @@ func _earned_cold(f: Dictionary, node: String, expected_known: bool = true) -> v
 	_check(captured.ok, "Original Controller captures the actual original people/items/tasks before strict cold validation")
 	var path = "user://technology_first_%s_%d_%d.json" % [node, OS.get_process_id(), Time.get_ticks_usec()]
 	var saved = Store.save(f.data, path)
+	if not saved.ok: # failure detail only: which teams the saved supply and rosters name
+		var crowd_teams: Array = []
+		if f.lab.crowd_site != null:
+			for team: Dictionary in f.lab.crowd_site.teams: crowd_teams.append([int(team.team_id), team.get("person_ids", []), bool(team.get("departed", false)), bool(team.get("solo", false))])
+		var army_ids: Array = []
+		for army: Variant in f.data.site.get("armies", []): army_ids.append(int(army.get("team_id", -1)) if army is Dictionary else -1)
+		print("EARNED_SAVE_DIAG supply %s armies %s crowd %s control %d" % [str(f.data.site.get("team_supply", {}).keys()), str(army_ids), str(crowd_teams), int(f.lab.controlled_person_id())])
 	_check(saved.ok, "Original Store saves genuinely earned owner history: " + str(saved))
 	# A pinned fixed-world Site saves only its fixed_base identity; rebuild that base from the
 	# same original manifest, as the region tests do. Generated Sites never call the loader.

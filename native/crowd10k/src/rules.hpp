@@ -21,6 +21,8 @@ constexpr double KNOCKOUT_GAME_SECONDS = 4.0 * 3600.0;
 constexpr double RESCUED_KNOCKOUT_GAME_SECONDS = 3600.0;
 constexpr double GETUP_SECONDS = 2.2;   // CharacterCombatTimings.POSE_SECONDS.get_up
 constexpr double RESCUE_SECONDS = 4.0;  // POSE_SECONDS.rescue
+// 2026-12-08 (Nekki A, 戰後收治): with the fighting over, the able of a faction tend its unconscious after this long.
+constexpr double AFTERCARE_GAME_SECONDS = 600.0;
 constexpr double WAKE_STUN = 30.0;      // D72: natural wake sets stun to 30
 // 2026-09-29 user decision: an unconscious person keeps losing HP until rescued or captured.
 // 25 HP per game hour: a full-HP body bleeds out in 4 game hours, i.e. about when it would wake.
@@ -95,7 +97,8 @@ inline Kind attack_kind(uint8_t family) {
 	}
 }
 inline double impact_of(Kind k) { return k == K_SLASH ? 12.0 : (k == K_STAB ? 8.0 : 35.0); }
-inline double exchange_stun(const Equip &e) { return impact_of(attack_kind(e.family)); }
+constexpr double UNARMED_IMPACT = 14.0; // SiteCombatRules.UNARMED_IMPACT: bare hands stun less than a hammer (2026-11-25)
+inline double exchange_stun(const Equip &e) { return e.family == F_NONE ? UNARMED_IMPACT : impact_of(attack_kind(e.family)); }
 inline int weapon_level(const Equip &e) { return e.family == F_NONE ? 0 : (int)e.material; }
 inline int armor_level(const Equip &e) {
 	switch (e.armor) {

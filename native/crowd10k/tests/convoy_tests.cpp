@@ -998,10 +998,17 @@ static void aboard_formal_commander_resumes_command() {
 }
 
 static void held_siege_step_saves_and_loads() {
-	test_case = "G10: an arrived (held) siege step saves and loads; a pending housing step is still unsaveable (KW21: a pending siege step saves)";
+	test_case = "G10: an arrived (held) siege step saves and loads; a pending housing step saves as a body without the step (2026-11-26; KW21: a pending siege step saves)";
 	World w(1); setup(w);
 	w.escort_mode[2] = 3; w.escort_goal[2] = w.cell[2]; // pending housing step: a goal is set
-	REQUIRE(w.save().empty());
+	{
+		const std::vector<uint8_t> walking = w.save();
+		REQUIRE(!walking.empty());
+		World stands(1); setup(stands);
+		REQUIRE(stands.load(walking));
+		REQUIRE(stands.escort_mode[2] == 0 && stands.escort_goal[2] == -1 && stands.px[2] == w.px[2] && stands.py[2] == w.py[2]);
+		REQUIRE(w.escort_mode[2] == 3 && w.escort_goal[2] == w.cell[2]); // the live one walks on
+	}
 	w.escort_mode[2] = 5; w.escort_goal[2] = -1; // arrived and held
 	const std::vector<uint8_t> blob = w.save();
 	REQUIRE(!blob.empty());
@@ -1233,12 +1240,102 @@ static void absent_refusals() {
 	REQUIRE(v.validate());
 }
 
+static void walking_does_not_block_fatigue_rest() {
+	test_case = "fatigue rest: a member walking back to his place does not keep his formation from resting (2B)";
+	World w(1); setup(w);
+	for (int k = 0; k < 60; ++k) step(w); // everyone on his place
+	auto &f = w.formations[0];
+	f.fatigue = 20; f.fatigue_rest = 0; w.combat_left = 0;
+	place(w, 2, 30.5f, 18.5f); // far from his place: he walks back all through the forty game seconds below
+	bool walked = true;
+	for (int k = 0; k < 4; ++k) {
+		REQUIRE(w.step_clock(DT, 10, 0));
+		walked = walked && w.vx[2] * w.vx[2] + w.vy[2] * w.vy[2] > 0.09f;
+	}
+	REQUIRE(walked);
+	REQUIRE(f.fatigue_rest == 30 && f.fatigue < 20);
+}
+
+// A village starved on day 22 (2026-12-10): a villager's one-cell work step was cancelled (mode 6, still to be walked
+// out) next to a soldier of another team standing on his slot 0.68 from the goal centre (two radii are 0.7). Every
+// step the separation pushed the walker back as far as he walked; he stood 0.006 from the goal for twelve days, read
+// as stepping, and his team's shared fatigue never rested, so nobody worked the fields. The bystander here is a work
+// crew member (siege crew, held where he stands: never pushed). A Site person on a one-cell step (housing 3/4, siege
+// or work 5/6) is not pushed by friendly or neutral standing bodies: he walks it out; movable ones make way. Enemies still
+// push him (melee spacing is unchanged).
+static void controlled_step_reaches_goal_beside_a_bystander() {
+	for (int kind : {5, 6, 3}) {
+		test_case = kind == 5 ? "a siege/work step reaches its goal beside a standing body within two radii of the goal centre"
+			: kind == 6 ? "a cancelled siege/work step is walked out beside a standing body and ends, so the team can rest"
+			: "a housing step reaches its goal beside a standing body within two radii of the goal centre";
+		World w(1);
+		w.terrain.allocate(40, 40);
+		w.terrain.base_height = w.terrain.height;
+		w.cfg.ai = false; w.cfg.auto_capture = false; w.cfg.rescue_seek_cells = 0; w.cfg.bleed_per_game_hour = 0;
+		rules::Equip e; e.family = rules::F_LONGSWORD; e.material = rules::M_IRON;
+		const int walkers = w.add_formation(0, 30.5f, 30.5f, 0, 3, 1, T_MELEE, 0);
+		w.add_soldier(walkers, e, R_CAPTAIN, 1001);
+		w.add_soldier(walkers, e, R_REGULAR, 1002);
+		const int holders = w.add_formation(1, 10.5f, 9.82f, 0, 1, 1, T_MELEE, 0); // another (not hostile) team
+		w.add_soldier(holders, e, R_CAPTAIN, 2001);
+		w.finalize();
+		for (auto &formation : w.formations) formation.ai_enabled = false;
+		w.set_hostile(0, 1, false);
+		for (int k = 0; k < 60; ++k) step(w); // everyone on his slot
+		const int walker = 1, bystander = 2;
+		REQUIRE(std::fabs(w.px[bystander] - 10.5f) < 0.02f && std::fabs(w.py[bystander] - 9.82f) < 0.02f);
+		REQUIRE(w.set_siege_crew(bystander, true));
+		place(w, bystander, 10.5f, 9.8206f); // where the villager's neighbour stood: 0.6794 from the goal centre
+		const float held_x = w.px[bystander], held_y = w.py[bystander];
+		place(w, walker, 9.5f, 10.5f); // from the west, as the villager came: he enters the bystander's reach before the goal
+		const int goal = cell(10, 10);
+		REQUIRE(kind == 3 ? w.order_housing_step(walker, goal) : w.order_siege_step(walker, goal));
+		if (kind == 6) { w.cancel_siege_step(walker); REQUIRE(w.escort_mode[walker] == 6 && w.escort_goal[walker] == goal); }
+		int took = -1;
+		for (int k = 0; k < 150 && took < 0; ++k) { step(w); if (w.escort_goal[walker] < 0) took = k + 1; }
+		if (took < 0) std::fprintf(stderr, "  kind %d: walker stands at (%.5f, %.5f), bystander at (%.5f, %.5f)\n", kind, w.px[walker], w.py[walker], w.px[bystander], w.py[bystander]);
+		REQUIRE(took > 0 && took <= 45); // a cell's walk is under 1.5 s
+		REQUIRE(w.escort_mode[walker] == (kind == 6 ? 0 : kind));
+		if (kind != 3) REQUIRE(std::fabs(w.px[walker] - 10.5f) <= 1e-5f && std::fabs(w.py[walker] - 10.5f) <= 1e-5f);
+		REQUIRE(!w.fatigue_busy(walker));
+		for (int k = 0; k < 60; ++k) step(w);
+		REQUIRE(w.alive(bystander) && w.px[bystander] == held_x && w.py[bystander] == held_y);
+		if (kind != 6) REQUIRE(w.escort_goal[walker] < 0 && std::fabs(w.px[walker] - 10.5f) <= 0.02f && std::fabs(w.py[walker] - 10.5f) <= 0.02f);
+	}
+}
+
 static void absent_soldier_is_inert() {
 	test_case = "an absent soldier does not move, is not targeted or blocked; roster and fatigue keep its place";
 	World w(1); setup(w);
 	place(w, 2, 30.5f, 27.5f); // straight ahead of the formation's march north
 	REQUIRE(w.site_person_absent(2, 1));
 	REQUIRE(w.is_absent(2) && !w.alive(2) && w.hp[2] == 100.0 && w.slot[2] == -1);
+	{ // An absent soldier holds no cell of the host's route mask: residents inside their houses walled off their
+	  // neighbours' doors, each with the 3x3 cells around his own door (2026-12-01).
+		World m(1); setup(m);
+		const int at = m.terrain.idx(10, 10);
+		REQUIRE(m.occupancy_mask({})[at] == 0);
+		place(m, 2, 10.5f, 10.5f);
+		REQUIRE(m.occupancy_mask({})[at] == 1 && m.occupancy_mask({1003})[at] == 0);
+		REQUIRE(m.site_person_absent(2, 5));
+		REQUIRE(m.occupancy_mask({})[at] == 0);
+		REQUIRE(m.site_person_return(2, m.form[2], m.px[2], m.py[2]) && m.occupancy_mask({})[at] == 1);
+	}
+	{ // The standing mask: his own cell and no neighbour's while he stands at the centre; off the centre, the
+	  // neighbour whose centre is within two radii; an absent person none. The careful mask boxes all nine cells.
+		World s(1); setup(s);
+		place(s, 2, 10.5f, 10.5f);
+		auto tight = s.standing_mask({}), careful = s.occupancy_mask({});
+		REQUIRE(tight[s.terrain.idx(10, 10)] == 1 && tight[s.terrain.idx(11, 10)] == 0 && tight[s.terrain.idx(10, 9)] == 0 && tight[s.terrain.idx(11, 11)] == 0);
+		REQUIRE(careful[s.terrain.idx(11, 10)] == 1 && careful[s.terrain.idx(10, 9)] == 1 && careful[s.terrain.idx(11, 11)] == 1);
+		REQUIRE(s.standing_mask({1003})[s.terrain.idx(10, 10)] == 0);
+		place(s, 2, 10.9f, 10.5f); // 0.6 from the east neighbour's centre: a body there would touch him
+		tight = s.standing_mask({});
+		REQUIRE(tight[s.terrain.idx(10, 10)] == 1 && tight[s.terrain.idx(11, 10)] == 1 && tight[s.terrain.idx(9, 10)] == 0 && tight[s.terrain.idx(10, 9)] == 0);
+		REQUIRE(s.site_person_absent(2, 5));
+		tight = s.standing_mask({});
+		REQUIRE(tight[s.terrain.idx(10, 10)] == 0 && tight[s.terrain.idx(11, 10)] == 0);
+	}
 	REQUIRE(w.formations[0].roster == 3 && w.formations[0].fatigue_count == 3 && w.formations[0].slot_count == 2);
 	REQUIRE((int)w.formations[0].members.size() == 2);
 	const float bx = w.px[2], by = w.py[2];
@@ -1675,6 +1772,8 @@ int main(int argc, char **argv) {
 	aboard_hash_matches_across_thread_counts();
 	absent_refusals();
 	absent_soldier_is_inert();
+	walking_does_not_block_fatigue_rest();
+	controlled_step_reaches_goal_beside_a_bystander();
 	return_refusals_and_return();
 	absent_cell_does_not_block_landing();
 	move_commander_out_reselects();

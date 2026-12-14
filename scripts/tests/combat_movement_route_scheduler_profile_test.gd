@@ -54,6 +54,8 @@ func _run() -> void:
 		"Reset must clear scheduler profiling without changing routes"): return
 	print("COMBAT MOVEMENT ROUTE SCHEDULER PROFILE PASS")
 	army.free()
+	TerrainArmy.release_contact_source() # Headless teardown: free the shared contact source before exit.
+	await process_frame
 	quit(0)
 
 func _require(ok: bool, message: String) -> bool:

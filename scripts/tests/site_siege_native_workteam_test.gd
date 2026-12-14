@@ -10,6 +10,10 @@ class NativeFixture extends Node2D:
 	var site_controller: Variant
 	var crew := SiteWorkTeam.new()
 	var threatened := false
+	# The work team's and crowd's optional stage counters read these from their lab (TerrainLab members); off here.
+	var combat_profile_enabled := false
+	var combat_profile_usec := {}
+	func _combat_profile_stage(_stage: String, _started: int) -> int: return 0
 	func controlled_person_id() -> int: return -1
 	func _combat_target(identity: int) -> Dictionary: return crowd_site.siege_original_person(identity)
 	func _fatigue_threat(_cell: Vector2i, _faction: int, _owner: Variant, _unit: int, _candidates: Dictionary) -> bool: return threatened
@@ -245,7 +249,11 @@ func _bulk_crew_hold_contract(source: Variant, data: TerrainData) -> bool:
 	if not _require(native.set_siege_crew_members(PackedInt32Array([0])) and native.order_siege_step(0, next),
 		"Existing public native step starts a genuine adjacent crew approach"): return false
 	var approaching := _bulk_crew_snapshot(native)
-	if not _require(int(approaching.marks[0][2]) == next and approaching.blob.is_empty()
+	# KW21 (Nekki 2026-11-09 A): a crew step in progress is saved and resumes after load, so the approach now has a save
+	# (it used to refuse one); the bulk refusals below are unchanged.
+	if not (int(approaching.marks[0][2]) == next and not approaching.blob.is_empty()): # failure detail only
+		print("SIEGE_APPROACH_DIAG next %d marks %s blob %d" % [next, str(approaching.marks), approaching.blob.size()])
+	if not _require(int(approaching.marks[0][2]) == next and not approaching.blob.is_empty()
 		and not native.set_siege_crew_members(PackedInt32Array([2])) and _bulk_crew_snapshot(native) == approaching
 		and not native.set_siege_crew_members(PackedInt32Array()) and _bulk_crew_snapshot(native) == approaching,
 		"Pending actual crew approach prevents partial replacement or departure"): return false
@@ -256,7 +264,8 @@ func _bulk_crew_hold_contract(source: Variant, data: TerrainData) -> bool:
 	var token: int = native.begin_siege_compound(PackedInt64Array([0, int(baseline.ids[0]), crew_cell, crew_cell]), body, body, body, 1.0)
 	if not _require(token > 0, "Public ABI starts an actual stationary original compound outside the member cell"): return false
 	var grouped := _bulk_crew_snapshot(native)
-	if not _require(int(grouped.marks[0][3]) == token and grouped.blob.is_empty()
+	# KW21: a siege compound in progress is saved too (it used to refuse a save).
+	if not _require(int(grouped.marks[0][3]) == token and not grouped.blob.is_empty()
 		and native.set_siege_crew_members(PackedInt32Array([0])) and _bulk_crew_snapshot(native) == grouped
 		and not native.set_siege_crew_members(PackedInt32Array()) and _bulk_crew_snapshot(native) == grouped,
 		"Existing group membership allows an exact no-op and rejects premature crew departure atomically"): return false

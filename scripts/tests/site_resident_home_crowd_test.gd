@@ -5,6 +5,7 @@ extends SceneTree
 ##   not present; the roster row the save writes for him passes the save rules (Store._crowd_presence_matches);
 ## - a second enter, the controlled person and an unknown person are refused, changing nothing;
 ## - he leaves at his own cell and is on the field again;
+## - on the field he holds his own cell in route searches, inside his house none (2026-12-01);
 ## - inside again, a militia draft brings him out at his door as a soldier.
 ## Output: SITE_RESIDENT_HOME_CROWD_PASS on success; quit(1) on any failure or the deadline.
 
@@ -81,8 +82,28 @@ func _run() -> void:
 	var crowd: RefCounted = lab.crowd_site.crowd
 	var index := int(lab.crowd_site._index_by_id[second])
 	var before: Dictionary = lab.crowd_site.soldier_state(index)
+	# Route searches read the cells people hold: on the field he holds his own cell; inside his house he holds none (a
+	# town's residents walled off their neighbours' doors from inside, each with the 3x3 cells around his own; 2026-12-01).
+	var everyone_else: Array = []
+	for other: Variant in lab.crowd_site._index_by_id:
+		if int(other) != second: everyone_else.append(int(other))
+	var own_cell := Vector2i(floori(float(before.px)), floori(float(before.py)))
+	if not _check(lab.crowd_site.reserves_cell(own_cell, everyone_else), "on the field he holds his own cell", own_cell): return
+	# The standing mask (a walker's second try, SitePersonActions.walk_route): his own cell, and a neighbour only where a
+	# body at its centre would touch him (two radii, 0.7); the careful mask boxes the neighbours in as well.
+	var standing_right: bool = lab.crowd_site.stands_in_cell(own_cell, everyone_else)
+	var freed := 0
+	for step: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+		var beside: Vector2i = own_cell + step
+		if not lab.terrain.contains(beside): continue
+		var touches := Vector2(float(beside.x) + 0.5, float(beside.y) + 0.5).distance_to(Vector2(float(before.px), float(before.py))) < 0.7
+		standing_right = standing_right and lab.crowd_site.stands_in_cell(beside, everyone_else) == touches
+		if lab.crowd_site.reserves_cell(beside, everyone_else) and not touches: freed += 1
+	if not _check(standing_right and freed >= 2, "the standing mask holds his cell and only the neighbours a body would touch him in", [before.px, before.py, freed]): return
 	if not _check(lab.crowd_site.home_enter(second) and lab.crowd_site.is_at_home(second), "the resident goes inside his house"): return
 	if not _check(Array(crowd.site_person_absent_state(index)) == [1.0, 5.0], "natively absent at home (kind 5), not on the field", Array(crowd.site_person_absent_state(index))): return
+	if not _check(not lab.crowd_site.reserves_cell(own_cell, everyone_else), "inside his house he holds no cell of a route search", own_cell): return
+	if not _check(not lab.crowd_site.stands_in_cell(own_cell, everyone_else), "nor of the standing mask"): return
 	var owner: Variant = lab.crowd_site._owner_by_id[second]
 	var presence: Dictionary = owner.presence_state(index)
 	if not _check(bool(presence.member) and not bool(presence.present) and not bool(presence.site_exited), "the roster keeps him as a member who is not present", presence): return
@@ -98,6 +119,7 @@ func _run() -> void:
 	if not _check(lab.crowd_site.home_leave(second) and not lab.crowd_site.is_at_home(second) and Array(crowd.site_person_absent_state(index)) == [0.0, 0.0], "he comes out and is on the field again"): return
 	var after: Dictionary = lab.crowd_site.soldier_state(index)
 	if not _check(Vector2(float(after.px), float(after.py)).distance_to(Vector2(float(before.px), float(before.py))) < 1.5, "he comes out at his own door cell", [before, after]): return
+	if not _check(lab.crowd_site.reserves_cell(Vector2i(floori(float(after.px)), floori(float(after.py))), everyone_else), "out again he holds his cell again"): return
 	if not _check(not lab.crowd_site.home_leave(second), "leaving twice is refused"): return
 	if not _check(lab.crowd_site.home_enter(second), "inside again"): return
 	var drafted: Dictionary = Militia.draft(lab, player)

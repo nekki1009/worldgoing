@@ -67,9 +67,20 @@ func _run() -> void:
 	node._thunder_wait = 0.0
 	node.step(0.1)
 	if not _ok(node._thunder.stream != null and node._thunder.playing, "thunder sounds in a storm"): return
-	for player: AudioStreamPlayer in node._players.values(): player.stop()
+	# Teardown (2026-12-04: 'resources still in use at exit' in two of three runs): stop and drop every stream, free the
+	# node, and let go of the fixture's data before the frames that end the run.
+	for player: AudioStreamPlayer in node._players.values():
+		player.stop()
+		player.stream = null
 	node._thunder.stop()
+	node._thunder.stream = null
 	node.free()
-	for _frame: int in range(3): await process_frame
+	lab.terrain = null
+	lab = null
+	data = null
+	for _frame: int in range(6): await process_frame
+	# The audio server releases a stopped stream's playback on its own mix thread; headless frames take no time, so wait
+	# a little real time for it (without it the run ended 'resources still in use' about every second time).
+	await create_timer(0.25, true, false, true).timeout
 	print("SITE_WEATHER_AUDIO_TC5_PASS checks=", checks)
 	quit(0)

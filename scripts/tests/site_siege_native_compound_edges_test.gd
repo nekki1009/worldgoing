@@ -35,7 +35,8 @@ func _step(combat: bool = true) -> bool:
 	var before_action := action_seconds
 	if not super._step(combat): return false
 	var delta_game := SiteRuntime.now(lab.terrain) * 60.0 - before_game
-	if int(lab.crowd_site._steps) != before_steps + 1 or absf(delta_game - DT) > EPS or absf(action_seconds - before_action - DT) > EPS:
+	# TCM (Nekki 11/15 M1 A): one action second is one game minute, so one DT slice moves the game clock DT × GAME_RATE.
+	if int(lab.crowd_site._steps) != before_steps + 1 or absf(delta_game - SiteRuntime.game_seconds(DT)) > EPS or absf(action_seconds - before_action - DT) > EPS:
 		return _check(false, "one original shared slice advances exactly one World/action/game clock", {"before_steps": before_steps, "after_steps": lab.crowd_site._steps, "game_delta": delta_game, "action_delta": action_seconds - before_action})
 	observed_clock_steps += 1
 	return true
@@ -117,19 +118,27 @@ func _run() -> void:
 	if compound_case == "ko":
 		original = lab.crowd_site.siege_original_person(victim)
 		var bleed_game_seconds := SiteRuntime.now(lab.terrain) * 60.0 - float(clocks_before.game_seconds)
-		var expected_hp := hp_before - 10.0 - NATIVE_KO_BLEED_PER_GAME_HOUR / 3600.0 * bleed_game_seconds
-		compound_evidence["completion_bleeding"] = {"game_seconds": bleed_game_seconds, "expected_hp": expected_hp, "actual_hp": original.hp, "rule_hp_per_game_hour": NATIVE_KO_BLEED_PER_GAME_HOUR}
+		# TCM (Nekki 11/15 M2/M3 A): bleeding keeps the pre-TCM tactical clock, 1:1 with action time while in combat
+		# (every step here marks combat), so the rule's game hour is counted in tactical seconds, not world game seconds.
+		var bleed_tactical_seconds := SiteRuntime.tactical_of_world(bleed_game_seconds, 1.0)
+		var expected_hp := hp_before - 10.0 - NATIVE_KO_BLEED_PER_GAME_HOUR / 3600.0 * bleed_tactical_seconds
+		compound_evidence["completion_bleeding"] = {"game_seconds": bleed_game_seconds, "tactical_seconds": bleed_tactical_seconds, "expected_hp": expected_hp, "actual_hp": original.hp, "rule_hp_per_game_hour": NATIVE_KO_BLEED_PER_GAME_HOUR}
 		if not _check(not vehicle.crew_slots.values().has(victim) and not lab.site_controller.vehicles.is_siege_crew(victim)
 			and vehicle.crew_slots.size() == 1 and not lab.site_controller.vehicles.crew_ready(vehicle)
 			and absf(float(original.hp) - expected_hp) <= EPS and not bool(original.owner.combat_hot_get(int(original.unit), &"bandaged", false))
 			and float(original.ko) > 0.0 and int(original.hit) == hit_before + 1,
 			"actual KO and original clock-based bleeding persist; only unavailable member safely releases below minimum", {"person": original, "vehicle": vehicle, "bleeding": compound_evidence.completion_bleeding}): return
 		var rejected: Dictionary = lab.site_controller.vehicles.order_siege(context.key, "move", {"type": "ground", "cell": [context.goal.x, context.goal.y]}, int(context.commander), true)
-		# The completion slice still publishes its true last-step velocity. The
-		# original movement guard precedes the minimum-crew gate until next slice.
-		if not _check(rejected == SiteRuntime.fail("BUSY") and lab.site_controller.vehicles._crew_moving(vehicle)
+		# The original movement guard precedes the minimum-crew gate while a crew member still has a step in hand. Up
+		# to 12/01 the completion slice still published its last-step velocity here, so the guard was BUSY; with the
+		# 12/01 native walking (a walker ends its step inside the slice; saves keep walkers as standing) the crew can
+		# already stand at the acknowledgment and the minimum-crew gate refuses. Either way the order is refused and
+		# nothing changes; the refusal must match the crew's actual state.
+		var crew_moving: bool = lab.site_controller.vehicles._crew_moving(vehicle)
+		var expected_refusal: Dictionary = SiteRuntime.fail("BUSY") if crew_moving else SiteRuntime.fail("UNREACHABLE", "未達最低可用原操作班，或目的格不合法")
+		if not _check(rejected == expected_refusal
 			and vehicle.move.is_empty() and vehicle.action.is_empty() and str(vehicle.command.type) == "stop",
-			"actual last-step velocity retains the original earlier busy guard at common acknowledgment", {"result": rejected, "vehicle": vehicle.duplicate(true), "admission": _ram_admission_probe(context)}): return
+			"the move order at common acknowledgment is refused by the guard that matches the crew's actual movement", {"result": rejected, "crew_moving": crew_moving, "vehicle": vehicle.duplicate(true), "admission": _ram_admission_probe(context)}): return
 	else:
 		if not _check(vehicle.crew_slots == references.slots and str(vehicle.command.get("type", "")) == "stop" and not bool(vehicle.stop_pending), "original stop retains original healthy slots and starts no next transaction", vehicle): return
 	for slice in range(6):

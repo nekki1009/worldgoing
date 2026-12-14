@@ -171,9 +171,11 @@ func _run() -> void:
 	data.site.worker.mode = "work"
 	Runtime.advance(data, 6, true)
 	assert(int(data.site.inventory.clay) == clay_before - 3 and int(data.site.inventory.brick) == brick_before)
+	# TCM minute clock (Nekki 11/15 M2/M3 A): combat no longer slows Site work to 1:1; one real second in a fight is
+	# still one game minute of production (before TCM 60 combat seconds made the same minute).
 	Runtime.mark_combat(data, 60)
-	Runtime.advance(data, 60, true)
-	assert(is_equal_approx(float(kiln_feature.production), 7.0), "Production ignored combat rate")
+	Runtime.advance(data, 1, true)
+	assert(is_equal_approx(float(kiln_feature.production), 7.0), "Production follows the minute clock in combat: %s" % str(kiln_feature.production))
 	Runtime.advance(data, 5, true)
 	assert(int(data.site.worker.cargo.brick) == 3 and int(data.site.inventory.brick) == brick_before)
 	assert(Runtime.deposit(data, data.site.worker.cargo, data.cell_from_index(int(data.site.depot_cell))).ok)

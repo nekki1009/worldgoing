@@ -26,6 +26,15 @@ static func capacity(feature: Dictionary) -> int:
 static func identity(key: String) -> String:
 	return "feature:" + key
 
+## The room (units) a facility's stock still has, found by its own holder ("feature:<key>"); -1 for any other holder
+## (a vehicle keeps its own limit). A store is never filled past its capacity: a save refuses such a Site
+## (validate: 設施資源與實物合計超過容量), and every later save of it with it.
+static func room_of(data: TerrainData, holder: Dictionary, cargo: Dictionary) -> int:
+	var name := str(holder.get("holder", ""))
+	if not name.begins_with("feature:"): return -1
+	var feature: Variant = data.site.get("features", {}).get(name.trim_prefix("feature:"))
+	return maxi(0, capacity(feature) - Runtime.carried_size(cargo, holder)) if feature is Dictionary else 0
+
 static func storage(data: TerrainData, key: String) -> Dictionary:
 	return data.site.get("stockpiles", {}).get(key, {})
 

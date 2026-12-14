@@ -5,8 +5,9 @@ extends "res://scripts/tests/region_remote_nation_original_test.gd"
 ## leaves on its captain's word for the cold Site, with its mission in the Region ledger. Checks:
 ## - the caravan really travels and enters the cold Site; that Site's own Region evaluation turns it home (phase back);
 ## - the world saves and reopens with the mission in flight (the ledger and the party survive, TR-53);
-## - it travels home and the source's evaluation unloads it: the warehouse has its grain again, the members carry none
-##   of it, the mission ends; nothing was sold (no market there), so the grain is conserved exactly.
+## - it travels home and the source's evaluation unloads it, though the warehouse filled meanwhile: only what fits goes
+##   in (the warehouse ends exactly full; nothing was sold, no market there), the members keep the rest (home, they
+##   may eat it), the mission ends.
 ## Output: the fixture's REGION_REMOTE_NATION_ORIGINAL_PASS marker and exit 0 on success; quit(1) on any failure or the deadline.
 const Caravans = preload("res://scripts/region_lab/region_caravans.gd")
 const TripCaravan = preload("res://scripts/terrain_lab/site_caravan.gd")
@@ -14,6 +15,7 @@ const TripStocks = preload("res://scripts/terrain_lab/site_stockpiles.gd")
 const TripPayroll = preload("res://scripts/terrain_lab/site_payroll.gd")
 const TripJoin = preload("res://scripts/terrain_lab/site_join_faction.gd")
 const GRAIN := 6
+const ROOM_LEFT := 2
 var trip_warehouse := ""
 var trip_token := ""
 var trip_mission := -1
@@ -148,7 +150,17 @@ func _run() -> void:
 		_finish(); return
 	if not await _nation_reopen(): _finish(); return
 	if not _check(_trip_phase() == "back" and str(Caravans.find(slot.region_registry(), trip_mission).get("to_site", "")) == Grid.site_id(str(slot.pin.atlas_id), nation_goal_coordinate), "TR-53: the mission survives the save and reopen", Caravans.missions(slot.region_registry())): _finish(); return
+	# The warehouse fills while the caravan is away: only ROOM_LEFT units are free when it comes home (2026-12-02: an unload
+	# past the capacity made every later save of the Site refused).
+	var filled: Dictionary = _trip_stock()
+	var store_feature: Dictionary = lab.terrain.site.features[trip_warehouse]
+	var room_now := TripStocks.capacity(store_feature) - SiteRuntime.carried_size(filled.cargo, filled.holder)
+	if not _check(room_now > ROOM_LEFT, "the warehouse has room (%d) before it fills" % room_now): _finish(); return
+	filled.cargo["wood"] = int(filled.cargo.get("wood", 0)) + room_now - ROOM_LEFT
+	filled.holder.version = int(filled.holder.version) + 1
 	if not await _nation_until(func() -> bool: return _trip_phase() == "gone", "the caravan comes home and the source's evaluation unloads it"): _finish(); return
-	if not _check(int(_trip_stock().cargo.grain) == grain_after_loading + GRAIN and _trip_carried(nation_courier_team) == 0, "the warehouse has its grain again; the members carry none (conserved, nothing sold)", [_trip_stock().cargo.grain, grain_after_loading, _trip_carried(nation_courier_team)]): _finish(); return
+	var unloaded: Dictionary = _trip_stock()
+	if not _check(int(unloaded.cargo.grain) == grain_after_loading + ROOM_LEFT and _trip_carried(nation_courier_team) <= GRAIN - ROOM_LEFT and SiteRuntime.carried_size(unloaded.cargo, unloaded.holder) == TripStocks.capacity(store_feature),
+		"only what fits goes in: the warehouse is exactly full; the rest stayed on the members (at home they may eat it)", [unloaded.cargo, grain_after_loading, _trip_carried(nation_courier_team)]): _finish(); return
 	report["caravan_trip"] = {"token": trip_token, "world": float(slot.control.logical_game_seconds)}
 	_finish()

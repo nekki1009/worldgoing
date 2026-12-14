@@ -109,7 +109,8 @@ func _projection_fixture() -> Dictionary:
 	var data := TerrainData.new()
 	var original := HumanCharacter3DEditor.default_appearance()
 	var helmet: String = original.parts.helmet
-	for slot: String in Runtime.EQUIPMENT_SLOTS: original.parts[slot] = "none"
+	# Only appearance part slots: since CAV-3a the mount is an equipment slot but not an appearance part (mounted is derived).
+	for slot: String in Runtime.APPEARANCE_EQUIPMENT_SLOTS: original.parts[slot] = "none"
 	original.parts.helmet = helmet
 	var holder := Runtime.new_item_state("person:1")
 	holder.item_ids.append("1")
@@ -120,6 +121,7 @@ func _projection_fixture() -> Dictionary:
 	return {"data": data, "holder": holder, "original": original}
 
 func _projection_guard_check() -> void:
+	# New keys are written with brackets: a dot write of a missing key makes a StringName key, which the validators refuse.
 	# A callback cannot change the catalogs that validated the saved fields.
 	assert(HumanCharacter3DEditor.PART_SLOTS.is_read_only() and HumanCharacter3DEditor.HAIR_OPTIONS.is_read_only() and Dye.SLOTS.is_read_only())
 	for slot: Dictionary in HumanCharacter3DEditor.PART_SLOTS:
@@ -133,9 +135,9 @@ func _projection_guard_check() -> void:
 	parts.assign(typed.original.parts)
 	var dyes: Dictionary[String, String] = {"helmet": "123456ff"}
 	typed.original.parts = parts
-	typed.original.equipment_dyes = dyes
+	typed.original["equipment_dyes"] = dyes
 	typed.original.body = 0.0
-	typed.data.site.item_records["1"].dye_color = "123456ff"
+	typed.data.site.item_records["1"]["dye_color"] = "123456ff"
 	parts.make_read_only()
 	dyes.make_read_only()
 	typed.original.make_read_only()
@@ -149,14 +151,14 @@ func _projection_guard_check() -> void:
 	var named_parts: Dictionary[StringName, StringName] = {}
 	for key: String in named.original.parts: named_parts[StringName(key)] = StringName(named.original.parts[key])
 	named.original.parts = named_parts
-	named.original.equipment_dyes = {}
+	named.original["equipment_dyes"] = {}
 	named.original.equipment_dyes.make_read_only()
 	named_parts.make_read_only()
 	projected = Runtime.equipment_appearance(named.data, named.holder, named.original)
 	assert(not projected.is_empty() and HumanCharacter3DEditor.valid_appearance(projected) and projected.parts.helmet == named_parts.helmet and not projected.has("equipment_dyes"))
 	var extra := _projection_fixture()
 	var unread := ProjectionMutation.new()
-	extra.original.extra = {"object": unread, "aliases": [unread]}
+	extra.original["extra"] = {"object": unread, "aliases": [unread]}
 	projected = Runtime.equipment_appearance(extra.data, extra.holder, extra.original)
 	assert(not projected.is_empty() and unread.calls == 0 and is_same(projected.extra.object, unread))
 	for mutate_dye: bool in [false, true]:
@@ -164,7 +166,7 @@ func _projection_guard_check() -> void:
 		var mutation := ProjectionMutation.new()
 		mutation.original = fixture.original
 		mutation.dye = mutate_dye
-		if mutate_dye: fixture.data.site.item_records["1"].dye_color = mutation
+		if mutate_dye: fixture.data.site.item_records["1"]["dye_color"] = mutation
 		else: fixture.data.site.item_definitions.helmet.asset = mutation
 		assert(Runtime.equipment_appearance(fixture.data, fixture.holder, fixture.original).is_empty())
 		assert(mutation.calls == 1)

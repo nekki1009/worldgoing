@@ -250,9 +250,14 @@ func _check_first_attack_common_clock() -> void:
 		var step := TerrainLab.EXCHANGE_ACTION_STEP
 		lab._advance_action_time(step)
 		var calendar_seconds := (float(data.site.minute) + float(data.site.phase)) * 60.0 - before
-		assert(absf(calendar_seconds - step) < 0.000001, "First siege step advanced calendar at peaceful 60x speed")
-		assert(absf(controller.work_seconds - step) < 0.000001, "Site work must receive the same first wartime slice")
-		assert(absf(lab.received_game_seconds - step) < 0.000001, "Combat handoff must receive the same clock as Site work")
+		# TCM minute clock (Nekki 11/15 M2/M3 A): the calendar runs at GAME_RATE in a fight too; the first siege step must
+		# instead mark the Site as wartime, so its tactical mechanics take that slice 1:1 (SiteRuntime.tactical_seconds).
+		var game_step := SiteRuntime.game_seconds(step) * lab.simulation_speed
+		assert(absf(calendar_seconds - game_step) < 0.000001, "First siege step advances the calendar by the minute-clock slice: %.9f" % calendar_seconds)
+		assert(float(data.site.combat_left) > 0.0 and absf(SiteRuntime.tactical_seconds(step, float(data.site.combat_left)) - step) < 0.000001,
+			"First siege step marks the Site as wartime so tactical mechanics take it 1:1 (combat_left %.6f)" % float(data.site.combat_left))
+		assert(absf(controller.work_seconds - lab.received_game_seconds) < 0.000001, "Site work must receive the same first wartime slice as combat: %.9f vs %.9f" % [controller.work_seconds, lab.received_game_seconds])
+		assert(absf(lab.received_game_seconds - game_step) < 0.000001, "Combat handoff must receive the same clock as Site work")
 		assert(absf(lab.received_action_seconds - step) < 0.000001)
 		assert(controller.tick_count == (1 if exchange_mode else 4) and lab.combat_calls == controller.tick_count)
 		assert(str(context.vehicle.action.get("stage", "")) == "loading" and absf(float(context.vehicle.action.elapsed) - step) < 0.000001)

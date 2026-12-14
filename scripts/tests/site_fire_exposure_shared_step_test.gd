@@ -26,9 +26,10 @@ func _run() -> void:
 				if not _check_fire(lab.site_controller.original_step_fault_guard().ok and absf(lab._action_time_remainder) < 0.0000001,
 					"Original slow frame drains its real retained action clock"): _finish_fire(false, "slow"); return
 			elif not _shared(lab, 18): _finish_fire(false, "shared"); return
+			# TCM minute clock (Nekki 11/15 M2/M3 A): the calendar runs at GAME_RATE; the fire's action exposure stays 0.6.
 			if not _check_fire(absf(lab.fire_action_cursor - action_begin - 0.6) < 0.0000001
-				and absf(Runtime.now(data) * 60.0 - game_begin - 0.6 * speed) < 0.0000001,
-				"Action exposure remains 0.6 while original game seconds retain selected multiplier"): _finish_fire(false, "clock"); return
+				and absf(Runtime.now(data) * 60.0 - game_begin - Runtime.game_seconds(0.6) * speed) < 0.000001,
+				"Action exposure remains 0.6 while original game seconds retain the minute clock and selected multiplier: %.9f" % (Runtime.now(data) * 60.0 - game_begin)): _finish_fire(false, "clock"); return
 			var before := var_to_bytes([lab.character.hp, lab.character.fire_body, data.site.fire, lab.fire_action_cursor])
 			data.site.paused = true
 			var paused := lab._advance_original_shared_step(FIRE_STEP)

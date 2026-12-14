@@ -38,10 +38,20 @@ func _run() -> void:
 	target.apply_contact({"result": {"hp": 0.0, "stun": 100.0, "guard_break": false}, "shield": false})
 	assert(target.knockout_left > 0.0 and data.site.ground_loot.is_empty())
 	assert(actions.begin_loot(player.person_id, "person", str(target.person_id), {}, [armor]).ok)
-	lab._process(4.9)
-	assert(target.item_state.item_ids.has(armor) and not player.item_state.item_ids.has(armor))
-	lab._process(0.11)
-	assert(not actions.is_busy(player.person_id))
+	# Person actions run on world game time in whole game-second ticks (TCM: 1 action second = 60 game seconds);
+	# the 5 s removal is 5 game seconds: still on the body after 4 ticks.
+	var game_rate := Runtime.game_seconds(1.0)
+	for _tick: int in range(4): lab._process(1.0001 / game_rate)
+	assert(target.item_state.item_ids.has(armor) and not player.item_state.item_ids.has(armor),
+		"Worn armor left before the 5 game-second removal: " + str({"target_has": target.item_state.item_ids.has(armor), "player_has": player.item_state.item_ids.has(armor),
+			"busy": actions.is_busy(player.person_id), "jobs": actions._jobs, "speed": lab.simulation_speed, "minute": data.site.get("minute")}))
+	# Measured 12/06: the job records 4.0 work seconds after 5 game-second ticks and finishes on the 6th
+	# (one tick after begin_loot carries no work time).
+	var extra_ticks := 0
+	while actions.is_busy(player.person_id) and extra_ticks < 10:
+		lab._process(1.0001 / game_rate)
+		extra_ticks += 1
+	assert(extra_ticks == 2, "Worn armor removal did not finish on the 6th game-second tick: " + str({"extra_ticks": extra_ticks, "jobs": actions._jobs}))
 	assert(not target.item_state.equipped.has("armor") and player.item_state.item_ids.has(armor))
 	assert(controller.person_appearance(target.person_id).parts.armor == "none")
 	assert(data.site.item_records.size() == count and is_same(original_holder, target.item_state))

@@ -67,19 +67,28 @@ func _run() -> void:
 	assert(is_equal_approx(SiteRuntime.now(lab.terrain) - time_before, 0.5), "Half speed advances the peaceful Site clock by half a game minute")
 	assert(lab.change_simulation_speed(1) == 1.0)
 	assert(lab.change_simulation_speed(2) == 2.0 and lab.change_simulation_speed(2) == 4.0)
+	# 2026-12-07 (TerrainLab._close_cut_quantum): outside combat time a step a minute edge cuts closes its quantum and the
+	# unpaid tail waits in the backlog (under one quantum), so a call pays its input minus what it leaves there.
+	var quantum: float = TerrainLab.EXCHANGE_ACTION_STEP if lab.exchange_enabled else TerrainLab.ACTION_STEP
 	lab.character.exchange_stagger = 1.0
 	time_before = SiteRuntime.now(lab.terrain)
+	var backlog_before: float = lab._action_time_remainder
 	lab._process(0.3)
-	assert(is_equal_approx(lab.character.exchange_stagger, 0.7) and is_equal_approx(lab.character.action_time, 0.7), "Time speed must not accelerate a person's action seconds")
-	assert(is_equal_approx(SiteRuntime.now(lab.terrain) - time_before, 1.2), "Four-times speed advances the peaceful Site clock and work by four")
+	var paid: float = 0.3 + backlog_before - lab._action_time_remainder
+	assert(lab._action_time_remainder < quantum and paid > 0.3 - quantum, "A call leaves less than one quantum unpaid")
+	assert(is_equal_approx(lab.character.exchange_stagger, 1.0 - paid) and is_equal_approx(lab.character.action_time, 1.0 - paid), "Time speed must not accelerate a person's action seconds")
+	assert(is_equal_approx(SiteRuntime.now(lab.terrain) - time_before, 4.0 * paid), "Four-times speed advances the peaceful Site clock and work by four")
 	lab.terrain.site.combat_left = 0.1
 	lab.character.exchange_stagger = 1.0
 	time_before = SiteRuntime.now(lab.terrain)
+	backlog_before = lab._action_time_remainder
 	lab._process(0.3)
-	assert(is_equal_approx(lab.character.exchange_stagger, 0.7) and is_equal_approx(lab.character.action_time, 0.7)
+	paid = 0.3 + backlog_before - lab._action_time_remainder
+	assert(lab._action_time_remainder < quantum and paid > 0.3 - quantum, "A call leaves less than one quantum unpaid")
+	assert(is_equal_approx(lab.character.exchange_stagger, 1.0 - paid) and is_equal_approx(lab.character.action_time, 1.0 - paid)
 		and is_zero_approx(float(lab.terrain.site.combat_left)), "Combat boundary and action seconds remain on the unaccelerated real-time clock")
 	# TCM (Nekki 11/15 M1 A): combat runs at the one Site rate too (was (0.1 + 0.2 × 60) × 4 / 60).
-	assert(is_equal_approx(SiteRuntime.now(lab.terrain) - time_before, 0.3 * 60.0 * 4.0 / 60.0), "Four-times Site time integrates the combat-to-peace boundary without accelerating actions")
+	assert(is_equal_approx(SiteRuntime.now(lab.terrain) - time_before, paid * 60.0 * 4.0 / 60.0), "Four-times Site time integrates the combat-to-peace boundary without accelerating actions")
 	assert(lab.change_simulation_speed(-3) == 2.0 and lab.change_simulation_speed(-2) == 1.0)
 	assert(controller.status_panel.is_ancestor_of(controller.details))
 	assert(controller.status_panel.is_ancestor_of(controller.message))

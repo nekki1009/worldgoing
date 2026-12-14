@@ -168,6 +168,13 @@ func _bind_duty_team(team_id: int, captain: int) -> bool:
 	var native: Dictionary = site.formation_state(int(owner.formation_index))
 	return check(int(native.get("formal_person", -1)) == captain and captain != int(lab.controlled_person_id()), "the deployed captain is the native formal commander, not the controlled person", native.get("formal_person", -1))
 
+# The vacancy's candidate. P1f (11/01) seats the deployed cadre (units 1 and 2, officers in service) at once, so the trial team's
+# officers all hold seats and the head can only merge the vacant duties onto them ("assign"). An appointment needs an unseated
+# able officer outside the service list: the fourth member (a soldier) is promoted to officer for that (2026-12-05).
+func _promote_candidate(friend_team: Dictionary) -> bool:
+	var candidate := int(friend_team.person_ids[3])
+	return check(bool(site.native_set_military_role(candidate, "officer").get("ok", false)), "the fourth member is promoted to an unseated officer, the vacancy's candidate", candidate)
+
 # The bound team stops (a marching team is not at peace for personnel).
 func _stop_duty_team(team_id: int, captain: int) -> bool:
 	var owner: Variant = site.person_owner(captain)
@@ -199,7 +206,7 @@ func _post_flag(identity: int) -> int:
 
 func _duty_review_case(friend_team: Dictionary, in_combat: bool) -> void:
 	var team_id := int(friend_team.team_id)
-	if not (_bind_duty_team(team_id, int(friend_team.person_ids[0])) and _stop_duty_team(team_id, int(friend_team.person_ids[0]))): return
+	if not (_bind_duty_team(team_id, int(friend_team.person_ids[0])) and _stop_duty_team(team_id, int(friend_team.person_ids[0])) and _promote_candidate(friend_team)): return
 	var holder: Variant = site.team_holder(team_id)
 	var traces_before: int = holder.duty_traces.size()
 	if in_combat:
@@ -264,7 +271,7 @@ func _cadre_seated_case(friend_team: Dictionary) -> void:
 
 func _saveload_duty_case(friend_team: Dictionary) -> void:
 	var team_id := int(friend_team.team_id)
-	if not (_bind_duty_team(team_id, int(friend_team.person_ids[0])) and _stop_duty_team(team_id, int(friend_team.person_ids[0]))): return
+	if not (_bind_duty_team(team_id, int(friend_team.person_ids[0])) and _stop_duty_team(team_id, int(friend_team.person_ids[0])) and _promote_candidate(friend_team)): return
 	var holder: Variant = site.team_holder(team_id)
 	var traces_before: int = holder.duty_traces.size()
 	_review_rounds(10)

@@ -484,11 +484,19 @@ func _run() -> void:
 	# 11/20 (平民 C1c, ff8aadf): World::validate accepts absent kind 5 "at home" (validation only; the KW21 layout is unchanged).
 	# 11/20 (技能 K3/K2b): World gained the host-set person skill inputs (melee/riding/ranged ability, rescue rate): not
 	# serialized, assigned defaults on load, size-checked by validate; the KW21 layout is unchanged.
-	if not _require(FileAccess.get_sha256("res://native/crowd10k/src/state.cpp") == "3a49e311c62d9c9fd8660f2de739b721b4dcbd2668259776559fa68592e61319", "fixed KW21 serializer state.cpp for typed byte comparison"): return
+	# 11/26 (居民吃飯): World::save writes a housing step under way as no step (escort mode 0, goal -1), the same bytes; the
+	# KW21 layout is unchanged.
+	if not _require(FileAccess.get_sha256("res://native/crowd10k/src/state.cpp") == "7417117044da5225831f1971768e867013ea566b95575a93d8ada30dc5c074f3", "fixed KW21 serializer state.cpp for typed byte comparison"): return
 	# TCM 11/16: crowd_core.hpp gained the runtime-only step_combat_start (not serialized); the KW21 layout is unchanged.
 	# CIV-A0 11/19 (2f454b0): Presentation gained the RenderActivity override (presentation only, cleared on load, not
 	# serialized); the KW21 layout is unchanged.
-	if not _require(FileAccess.get_sha256("res://native/crowd10k/src/crowd_core.hpp") == "3a34c4a0e93394d82d0543e33026f5e24cfbaf19edc5f5cb4edf985ce08a8308", "fixed KW21 serializer crowd_core.hpp for typed byte comparison"): return
+	# 11/27 (快轉走路): World gained motion_passes / MAX_MOTION_PASSES and accumulate_slot_lag (step code only, nothing
+	# serialized); the KW21 layout is unchanged.
+	# 12/01 (疲勞 2B、走路路線): World gained fatigue_busy (what keeps a formation from resting) and standing_mask (a host query);
+	# step and query code only, nothing serialized; the KW21 layout is unchanged.
+	# 12/05 (群眾音效投射): World gained the audio projection (configure_audio, audio_emit/steps and its readers; presentation
+	# only, never serialized or hashed); the KW21 layout is unchanged.
+	if not _require(FileAccess.get_sha256("res://native/crowd10k/src/crowd_core.hpp") == "91cc2767c011bf38a57c0e1b4d4a511a7e8a9a333d5532979bef63a1b17ee88a", "fixed KW21 serializer crowd_core.hpp for typed byte comparison"): return
 	root.gui_embed_subwindows = true
 	var initial := _initial()
 	if failed: return

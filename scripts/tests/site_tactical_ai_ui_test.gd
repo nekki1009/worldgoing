@@ -15,8 +15,8 @@ func _process(_delta: float) -> bool:
 
 func _run() -> void:
 	assert(OS.get_cmdline_user_args().has("--site-test-ui"), "Tactical AI controls require --site-test-ui")
-	assert(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/terrain_lab/TerrainLab.tscn")
-	var scene: PackedScene = load(ProjectSettings.get_setting("application/run/main_scene"))
+	assert(ProjectSettings.get_setting("application/run/main_scene") == "res://scenes/main_menu/MainMenu.tscn")
+	var scene: PackedScene = load("res://scenes/terrain_lab/TerrainLab.tscn")
 	lab = scene.instantiate()
 	lab.pause_when_unfocused = false
 	root.add_child(lab)

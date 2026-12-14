@@ -74,6 +74,14 @@ const EXPECTED_ACTIVE_PATHS: Array[String] = [
 	"res://assets/audio/step_wood_run_slow_01.wav",
 	"res://assets/audio/step_wood_walk_fast_01.wav",
 	"res://assets/audio/step_wood_walk_slow_01.wav",
+	# Climate TC5 (5b882801, 2026-11-16): the seven weather files the catalog lists as additional_weather_files.
+	"res://assets/audio/weather_rain_heavy_loop.wav",
+	"res://assets/audio/weather_rain_light_loop.wav",
+	"res://assets/audio/weather_storm_loop.wav",
+	"res://assets/audio/weather_thunder_01.wav",
+	"res://assets/audio/weather_thunder_02.wav",
+	"res://assets/audio/weather_thunder_03.wav",
+	"res://assets/audio/weather_wind_loop.wav",
 ]
 
 
@@ -262,14 +270,14 @@ func _test_catalog() -> void:
 				step_paths[path] = true
 				banks[str(entry.surface) + ":" + str(entry.locomotion) + ":" + str(entry.tempo)] = true
 				_check(int(entry.footsteps) == 2, "each completed-cell segment has two beats", path)
-	_check(unique.size() == 68 and step_paths.size() == 24 and banks.size() == 16, "36 baseline plus 7 P1 and 25 P3 / 24 footsteps / 16 banks", [unique.size(), step_paths.size(), banks.size()])
+	_check(unique.size() == 75 and step_paths.size() == 24 and banks.size() == 16, "36 baseline plus 7 P1, 25 P3 and 7 TC5 weather / 24 footsteps / 16 banks", [unique.size(), step_paths.size(), banks.size()])
 	_check(int(catalog.baseline_files) == 36 and int(catalog.additional_p1_files) == 7, "catalog preserves baseline counts")
 	var actual_paths: Array[String] = []
 	for actual_path: Variant in unique:
 		actual_paths.append(str(actual_path))
 	actual_paths.sort()
-	_check(actual_paths == EXPECTED_ACTIVE_PATHS, "exact active paths preserve P1 and admit only reviewed P3 candidates", actual_paths)
-	_check(int(catalog.additional_p3_files) == 25 and int(catalog.active_unique_files) == 68, "catalog separates 36 baseline / 7 P1 / 25 P3 files")
+	_check(actual_paths == EXPECTED_ACTIVE_PATHS, "exact active paths preserve P1 and admit only reviewed P3 candidates and the TC5 weather files", actual_paths)
+	_check(int(catalog.additional_p3_files) == 25 and int(catalog.get("additional_weather_files", -1)) == 7 and int(catalog.active_unique_files) == 75, "catalog separates 36 baseline / 7 P1 / 25 P3 / 7 TC5 weather files")
 	var source_ids: Dictionary = {}
 	for source: Dictionary in catalog.get("sources", []):
 		source_ids[str(source.get("id", ""))] = true

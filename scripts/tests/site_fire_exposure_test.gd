@@ -1,4 +1,5 @@
 extends "res://scripts/tests/site_fire_projectile_pipeline_test.gd"
+## 12/06 base only (Nekki approved the old-test retirement): not run on its own; other tests extend or load this file.
 ## OUTPUT-ONLY CANDIDATE / NOT_RUN. Original P1 fixture, Lab, Army, Grid and
 ## damage/death entries. Direct fire writes below are isolated arithmetic genesis.
 const Types = preload("res://scripts/terrain_lab/combat_movement_types.gd")

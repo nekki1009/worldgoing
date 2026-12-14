@@ -112,6 +112,9 @@ func _run() -> void:
 	_press(controller, "ChooseRecoveryWorker")
 	assert(controller.person_executor_id == recipient.person_id)
 	assert(controller._control_family_person(null, recipient.person_id).ok)
+	# invalidate_ui_context detaches and queue_frees every open dialog: it is gone after this frame.
+	assert(not controller._ui_dialogs.has("equipment") and (not is_instance_valid(dialog) or not dialog.is_inside_tree()))
+	await process_frame
 	assert(not is_instance_valid(dialog) and not controller._ui_dialogs.has("equipment"), "Control change must dispose every action in the original inventory dispatch scope")
 	assert(_stock(lab) == before and not controller.person_actions.is_busy(player.person_id) and not controller.person_actions.is_busy(recipient.person_id))
 	assert(controller._control_family_person(null, player.person_id).ok)

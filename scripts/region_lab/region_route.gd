@@ -53,7 +53,10 @@ static var _table_memo: Dictionary = {} # key|cover|effective -> table Dictionar
 ## (manifest + resource hashes, rule revisions, author identity) plus the Site.
 ## Entries are never handed out; every caller receives a fresh deep copy because
 ## SiteStore.load_site mutates the TerrainData it is given.
-const FIXED_BASE_MEMO_LIMIT := 16
+## 開局速度 (2026-11-27): a scenario birth touches its 46 Sites and their neighbours, about 120, three or four times each
+## (people count, companion population, companion check, every load). At 16 the order evicted each before its next use
+## and every use rebuilt it from the tiles (about half a second a Site).
+const FIXED_BASE_MEMO_LIMIT := 160
 static var _fixed_base_memo: Dictionary = {} # key -> make_terrain_data result (private copy)
 static var _fixed_base_memo_order: Array[String] = []
 const _PACKED_TYPES := [TYPE_PACKED_BYTE_ARRAY, TYPE_PACKED_INT32_ARRAY, TYPE_PACKED_INT64_ARRAY,
@@ -1501,7 +1504,7 @@ static func route_contact_candidates(first: Array, second: Array, begin: float, 
 					or point.position.site.size() != 2 or not point.position.get("component") is int:
 				return {"ok": false, "code": "INVALID_CONTACT_TIMELINE"}
 			previous = float(point.at)
-		if float(timeline[0].at) > begin + 0.00000001:
+		if float(timeline[0].at) > begin + maxf(0.00000001, absf(begin) * 0.000000000000001):
 			return {"ok": false, "code": "INVALID_CONTACT_TIMELINE"}
 	var times: Array[float] = [begin, end]
 	for timeline: Array in [first, second]:
@@ -1525,7 +1528,7 @@ static func route_contact_candidates(first: Array, second: Array, begin: float, 
 				and int(a.position.component) == int(b.position.component):
 			candidates.append({"kind": "same_component", "at": at,
 				"first": a.duplicate(true), "second": b.duplicate(true)})
-		elif absf(float(a.at) - at) <= 0.00000001 and absf(float(b.at) - at) <= 0.00000001 \
+		elif absf(float(a.at) - at) <= maxf(0.00000001, absf(at) * 0.000000000000001) and absf(float(b.at) - at) <= maxf(0.00000001, absf(at) * 0.000000000000001) \
 				and contact_same_site(old[0].position.site, b.position.site) and contact_same_site(old[1].position.site, a.position.site) \
 				and not contact_same_site(old[0].position.site, old[1].position.site):
 			var sa: Dictionary = a.get("seam", {})

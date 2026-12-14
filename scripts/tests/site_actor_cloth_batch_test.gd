@@ -1,4 +1,5 @@
 extends SceneTree
+## 12/06 base only (Nekki approved the old-test retirement): not run on its own; other tests extend or load this file.
 ## New cloth/scabbard-only candidate; not yet GPU verified. Never re-enables
 ## the rejected all-three-call candidate. Props retain their original cadence.
 ## GPU exact A/B, --body=0 or --body=1; canonical visual helper 25 s.

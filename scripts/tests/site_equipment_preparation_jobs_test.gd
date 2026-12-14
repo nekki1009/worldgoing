@@ -11,6 +11,7 @@ class Fixture extends Node:
 	var army: TerrainArmy = source.army
 	var combat_armies: Array[TerrainArmy] = [army]
 	var actions: SitePersonActions = source.actions
+	var site_controller: Variant = null # SitePersonActions._person reads ship positions here; this fixture has none.
 	var orders := Orders.new()
 	var available := false
 	var query_code := "ATLAS_REQUIRED"
@@ -32,6 +33,8 @@ class Fixture extends Node:
 		appearance.parts.weapon = "spear_01"
 	func _combat_target(identity: int) -> Dictionary:
 		return source._combat_target(identity)
+	func _original_person_target(identity: int, with_bodies: bool = false) -> Dictionary:
+		return source._original_person_target(identity, with_bodies) # The person query reads this owner since the crowd port.
 	func controlled_person_id() -> int:
 		return source.controlled_id
 	func _fatigue_threat(_cell: Vector2i, _faction: int, _owner: Variant, _unit: int, _candidates: Dictionary) -> bool:

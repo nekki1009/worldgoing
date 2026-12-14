@@ -31,6 +31,7 @@ func _run() -> void:
 	if female_ranged: out = "res://output/ranged_behavior_fix_20260918/female/batch_pixels"
 	DirAccess.make_dir_recursive_absolute(out)
 	var army := TerrainArmy.new()
+	army.data = TerrainData.new() # The batch view lifts sprites by data.surface_visual_offset_at: flat empty ground here.
 	root.add_child(army)
 	army.set_process(false)
 	assert(TerrainArmy.load_combat_bake() and army._load_baked_soldier())

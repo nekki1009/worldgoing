@@ -1,9 +1,13 @@
 extends SceneTree
 # Original Slot clock-journal and active-step checks. This is not cold physical
 # replay, atomic-save recovery or full P5 acceptance.
+const Runtime = preload("res://scripts/terrain_lab/site_runtime.gd")
 var checks := 0
 var failed := false
 const H := 1.0 / 30.0
+# TCM minute clock (Nekki 11/15 M2/M3 A): one action second is R game seconds times the scale, in combat or
+# peace alike (before TCM a fire step mapped 1:1). Endpoints below are written in R.
+var R := Runtime.game_seconds(1.0)
 
 func _check(value: bool, label: String) -> void:
 	checks += 1
@@ -26,12 +30,12 @@ func _initialize() -> void:
 			if not interval.ok: quit(1); return
 			game = float(interval.game_end) # Pure publisher result fixture, not simulation.
 			RegionSaveSlot.append_completed_fire_interval(clock, interval)
-	_check(absf(float(clock.action_seconds) - 4.0) < 0.000000001 and absf(game - 127.5) < 0.000000001,
-		"Four action seconds retain historical scales and total7.5 game seconds")
+	_check(absf(float(clock.action_seconds) - 4.0) < 0.000000001 and absf(game - (120.0 + 7.5 * R)) < 0.000001,
+		"Four action seconds retain historical scales and total 7.5 R game seconds: action %s game %s" % [str(clock.action_seconds), str(game)])
 	_check(clock.journal.size() == 4 and RegionSaveSlot.validate_fire_clock(clock, game).ok,
 		"Uniform mapping compresses without losing original step boundaries")
 	var state := {"fire_settlement": {"version": 1, "epoch": clock.epoch, "sequence": 60,
-		"action_seconds": 2.0, "game_seconds": 123.0}}
+		"action_seconds": 2.0, "game_seconds": 120.0 + 3.0 * R}}
 	_check(RegionSaveSlot.validate_fire_settlement(state, clock).ok, "A saved watermark lies on the historic multiplier boundary")
 	var replay := RegionSaveSlot.fire_replay_segments(state, clock, game)
 	_check(replay.ok and replay.segments.size() == 2 and int(replay.from_sequence) == 60 and int(replay.to_sequence) == 120,
@@ -41,28 +45,28 @@ func _initialize() -> void:
 		var replay_last: Dictionary = replay.segments[1]
 		_check(int(replay_first.first_sequence) == 61 and int(replay_first.last_sequence) == 90 and int(replay_first.steps) == 30
 			and float(replay_first.scale) == 0.5 and absf(float(replay_first.action_begin) - 2.0) < 0.000000001
-			and absf(float(replay_first.game_begin) - 123.0) < 0.000000001,
+			and absf(float(replay_first.game_begin) - (120.0 + 3.0 * R)) < 0.000001,
 			"First cold segment begins exactly at the saved action/game watermark")
 		_check(int(replay_last.first_sequence) == 91 and int(replay_last.last_sequence) == 120 and int(replay_last.steps) == 30
 			and float(replay_last.scale) == 4.0 and absf(float(replay_last.action_end) - 4.0) < 0.000000001
-			and absf(float(replay_last.game_end) - 127.5) < 0.000000001,
+			and absf(float(replay_last.game_end) - (120.0 + 7.5 * R)) < 0.000001,
 			"Last cold segment preserves its original multiplier and endpoint")
 	var partial := {"fire_settlement": {"version": 1, "epoch": clock.epoch, "sequence": 45,
-		"action_seconds": 1.5, "game_seconds": 122.0}}
+		"action_seconds": 1.5, "game_seconds": 120.0 + 2.0 * R}}
 	var partial_replay := RegionSaveSlot.fire_replay_segments(partial, clock, game)
 	_check(partial_replay.ok and partial_replay.segments.size() == 3
 		and int(partial_replay.segments[0].first_sequence) == 46 and int(partial_replay.segments[0].steps) == 15
 		and absf(float(partial_replay.segments[0].action_begin) - 1.5) < 0.000000001
-		and absf(float(partial_replay.segments[0].game_begin) - 122.0) < 0.000000001,
+		and absf(float(partial_replay.segments[0].game_begin) - (120.0 + 2.0 * R)) < 0.000001,
 		"Partial historical segment clips at the exact saved Site boundary")
 	_check(partial_replay.ok and int(partial_replay.segments.back().last_sequence) == 120
 		and absf(float(partial_replay.segments.back().game_end) - game) < 0.000000001,
 		"Partial replay remains continuous through every later scale change")
 	var bad_watermark := {"fire_settlement": {"version": 1, "epoch": clock.epoch, "sequence": 60,
-		"action_seconds": 1.5, "game_seconds": 123.0}}
+		"action_seconds": 1.5, "game_seconds": 120.0 + 3.0 * R}}
 	_check(not RegionSaveSlot.fire_replay_segments(bad_watermark, clock, game).ok,
 		"A settlement that does not lie on the original interval is rejected before replay")
-	state.fire_settlement.game_seconds = 122.0
+	state.fire_settlement.game_seconds = 120.0 + 2.0 * R # Both seconds at scale 1, not the recorded 1 then 2.
 	_check(not RegionSaveSlot.validate_fire_settlement(state, clock).ok, "Reconstructing debt with today's multiplier is rejected")
 	var legacy_clock := _clock()
 	legacy_clock.erase("base_sequence")
@@ -92,8 +96,8 @@ func _initialize() -> void:
 		game = float(interval.game_end)
 		RegionSaveSlot.append_completed_fire_interval(clock, interval)
 		grace = maxf(0.0, grace - H)
-	_check(absf(game - 165.25) < 0.000000001 and RegionSaveSlot.validate_fire_clock(clock, game).ok,
-		"One original action second spanning .25 tactical+.75peace is45.25game")
+	_check(absf(game - (120.0 + R)) < 0.000001 and RegionSaveSlot.validate_fire_clock(clock, game).ok,
+		"One action second spanning .25 tactical + .75 peace is one R under TCM: game %s" % str(game))
 	var original := var_to_bytes(clock)
 	var last: Dictionary = clock.journal.back()
 	RegionSaveSlot.record_completed_fire_replay(state, {"epoch": clock.epoch, "sequence": clock.sequence,
@@ -107,10 +111,10 @@ func _initialize() -> void:
 	var active_state := {"id": "fire-clock-test", "paused": false,
 		RegionSaveSlot.SETTLEMENT_FIELD: {"version": 1, "last_settled_game_seconds": 50.0}}
 	var active_permit := active_slot.begin_active_step(active_state)
-	var active_result := active_slot.record_active_step(active_state, H, active_permit,
+	var active_result := active_slot.record_active_step(active_state, Runtime.game_seconds(H), active_permit,
 		{"action_seconds": H, "tactical_seconds": H, "scale": 1.0, "coordinate": [2, 3], "fire_active": true})
-	_check(active_result.ok and absf(float(active_slot.control.logical_game_seconds) - (50.0 + H)) < 0.000000001,
-		"Original completed-step publisher advances world time once")
+	_check(active_result.ok and absf(float(active_slot.control.logical_game_seconds) - (50.0 + Runtime.game_seconds(H))) < 0.000001,
+		"Original completed-step publisher advances world time once: " + str(active_result))
 	_check(int(active_slot.control.fire_clock.sequence) == 1 and RegionSaveSlot.validate_fire_clock(active_slot.control.fire_clock,
 		active_slot.control.logical_game_seconds).ok and RegionSaveSlot.validate_fire_settlement(active_state, active_slot.control.fire_clock).ok,
 		"Same completion records the dual-clock journal, Site watermark, and active index")
@@ -120,12 +124,12 @@ func _initialize() -> void:
 		"Original active index records fire activity for the next cross-Site permit")
 	var unchanged_game := float(active_slot.control.logical_game_seconds)
 	var bad_permit := active_slot.begin_active_step(active_state)
-	var rejected := active_slot.record_active_step(active_state, H, bad_permit,
+	var rejected := active_slot.record_active_step(active_state, Runtime.game_seconds(H), bad_permit,
 		{"action_seconds": H, "tactical_seconds": H, "scale": 2.0, "coordinate": [2, 3], "fire_active": true})
 	_check(not rejected.ok and float(active_slot.control.logical_game_seconds) == unchanged_game
 		and int(active_slot.control.fire_clock.sequence) == 1, "Clock mismatch is rejected before publishing either clock")
 	var missing_permit := active_slot.begin_active_step(active_state)
-	var missing_interval := active_slot.record_active_step(active_state, H, missing_permit)
+	var missing_interval := active_slot.record_active_step(active_state, Runtime.game_seconds(H), missing_permit)
 	_check(not missing_interval.ok and float(active_slot.control.logical_game_seconds) == unchanged_game
 		and int(active_slot.control.fire_clock.sequence) == 1, "A prior fire journal cannot advance without original dual-clock evidence")
 	var prune_clock := _clock()

@@ -550,6 +550,7 @@ func _p4_siege(f: Dictionary) -> Dictionary:
 	_check(started.ok and _p4_body(f).work_task.version == 3 and _p4_body(f).work_task.named,
 		"Original true paid vehicle construction and SAME WT row start atomically: " + str(started))
 	var task: Dictionary = _p4_body(f).work_task
+	var siege_line := PersonSkills.line_for_task(f.data.site, task) # read while the task still names its target
 	_p4_station(f, f.data.cell_from_index(int(task.work_cell)))
 	task.mode = "work"
 	var facts := Runtime.work_preflight(f.data, task, _p4_body(f).cargo, Runtime.CARRY_CAPACITY, 1, int(f.worker), f.controller.reserves_cell)
@@ -604,12 +605,17 @@ func _p4_siege(f: Dictionary) -> Dictionary:
 		if Time.get_ticks_msec() >= deadline: break # Fail fast: one refusal, not one per remaining piece.
 		_p4_advance(f, 60.0)
 		ballista_loops += 1
+	# 技能 K1b, as for the feature phases above: at half output a builder of factor k works 2/k of the nominal 5400; his
+	# line only grows during the build (the daily settlement). The plain >= 10800 held only while no settlement fell inside
+	# the build; 2026-12-01 the fatigue rule 2B moved the build across one and the recorded work was 10799.92.
+	var siege_factor := PersonSkills.work_factor(_p4_body(f), siege_line)
+	print("P4_BALLISTA done: named work %.6f, proficiency factor %.9f on %s, %d pieces" % [float(vehicle.get("technology_construction", {}).get("work_seconds", -1.0)), siege_factor, siege_line, ballista_loops])
 	_check(vehicle.phase == "idle" and vehicle.build.is_empty() and vehicle.technology_construction.binding == "ballista_build"
-		and float(vehicle.technology_construction.work_seconds) >= 10800.0 - 0.000001
+		and float(vehicle.technology_construction.work_seconds) * siege_factor >= 10800.0 - 0.000001
 		and _p4_project(f).receipts.size() == 1 and _p4_nonzero(_p4_project(f).budget.spent) == {"wood": 24, "iron": 12, "fiber": 10} # Granted cloth stays 0.
 		and not Technology.learned(_p4_body(f).get("technology", {}), "F11")
 		and Technology.scope_next_phase(_p4_project(f), _p4_project(f).executor).binding == "tower_build",
-		"One genuine cold ballista completion advances only this same person's next tower phase; never a whole F11 acceptance: phase=%s build=%s construction=%s receipts=%s spent=%s learned=%s next=%s" % [vehicle.get("phase"), str(vehicle.get("build")).left(120),
+		"One genuine cold ballista completion advances only this same person's next tower phase; never a whole F11 acceptance: work=%.9f factor=%.9f line=%s loops=%d phase=%s build=%s construction=%s receipts=%s spent=%s learned=%s next=%s" % [float(vehicle.get("technology_construction", {}).get("work_seconds", -1.0)), siege_factor, siege_line, ballista_loops, vehicle.get("phase"), str(vehicle.get("build")).left(120),
 			str(vehicle.get("technology_construction", {})).left(200), _p4_project(f).get("receipts", []).size(), str(_p4_project(f).get("budget", {}).get("spent")),
 			Technology.learned(_p4_body(f).get("technology", {}), "F11"), str(Technology.scope_next_phase(_p4_project(f), _p4_project(f).executor)).left(160)])
 	return _p4_open(f, _p4_checkpoint(f))

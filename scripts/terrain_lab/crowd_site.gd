@@ -98,6 +98,7 @@ var _prepared_live_contact_actor_ids: Dictionary = {} # Candidate preparation on
 var _live_contact_actor_ids: Dictionary = {} # Adopted original live resources; retain after original dismount.
 var _draw_actors: Array[Node] = []
 var _kit_ids := PackedInt32Array() # Atlas truth per soldier; bodied people keep their atlas kit here as the fallback.
+var _kits_skipped := false # Nobody looks at this Lab: no kit is registered (see _undrawn).
 var _kit_ids_dirty := false
 # Bodied roster members (S1, design bodied_roster_members_design_20261103): presenter-only live bodies for cadre,
 # officers, commanders and the controlled roster member. Display only: never truth, never saved, never in _actors.
@@ -154,12 +155,36 @@ func sync_terrain() -> bool:
 	return true
 
 
-func reserves_cell(cell: Vector2i, ignored_ids: Array = []) -> bool:
+## `memo` (optional, a Dictionary): one route search's cells share the mask read for the same ignored people (the native
+## mask is a const read and nothing moves during a search; SitePersonActions.prison_route_blocker).
+func reserves_cell(cell: Vector2i, ignored_ids: Array = [], memo: Variant = null) -> bool:
 	if not active or crowd == null or not lab.terrain.contains(cell): return false
 	var mask := _occupancy_cache
 	if not ignored_ids.is_empty() or mask.is_empty():
-		mask = crowd.get_occupancy_mask(PackedInt64Array(ignored_ids))
+		if memo is Dictionary and memo.has("occupancy") and memo.occupancy_ignored == ignored_ids: mask = memo.occupancy
+		else:
+			mask = crowd.get_occupancy_mask(PackedInt64Array(ignored_ids))
+			if memo is Dictionary:
+				memo["occupancy"] = mask
+				memo["occupancy_ignored"] = ignored_ids.duplicate()
 		if ignored_ids.is_empty(): _occupancy_cache = mask
+	var index: int = lab.terrain.index(cell)
+	return index < mask.size() and mask[index] != 0
+
+
+## The cells nobody can step into, without reserves_cell's margin: a living person's own cell, the cells whose centre a
+## body would touch him at, a controlled step's goal and siege claims (ArmyCrowd.get_standing_mask), which is what the
+## native controlled step itself allows. `memo` as reserves_cell. An older DLL falls back to the careful mask.
+func stands_in_cell(cell: Vector2i, ignored_ids: Array = [], memo: Variant = null) -> bool:
+	if not active or crowd == null or not lab.terrain.contains(cell): return false
+	if not crowd.has_method("get_standing_mask"): return reserves_cell(cell, ignored_ids, memo)
+	var mask: PackedByteArray
+	if memo is Dictionary and memo.has("standing") and memo.standing_ignored == ignored_ids: mask = memo.standing
+	else:
+		mask = crowd.get_standing_mask(PackedInt64Array(ignored_ids))
+		if memo is Dictionary:
+			memo["standing"] = mask
+			memo["standing_ignored"] = ignored_ids.duplicate()
 	var index: int = lab.terrain.index(cell)
 	return index < mask.size() and mask[index] != 0
 
@@ -233,6 +258,25 @@ func team_record(formation: int) -> Dictionary:
 			return row
 	return {}
 
+
+## Whether a soldier's hot state stops WorkTeam work (SiteController._native_siege_work_person_unavailable): a prison or
+## captive row, or any stagger / knock / action / exchange / ranged / skill timer. On the plain CrowdSite over the
+## native ArmyCrowd it reads the packed values and refs directly, the same fields soldier_state would name (2026-12-07:
+## the dictionary, with its three extra native reads, was built for every active worker every Region step); any other
+## soldier_state keeps its own path.
+func soldier_hot_blocks_work(index: int) -> bool:
+	if get_script().get_base_script() == null and crowd != null and crowd.get_class() == "ArmyCrowd" and crowd.get_script() == null:
+		if index < 0 or index >= int(crowd.soldier_count()): return true
+		var values: PackedFloat64Array = crowd.get_soldier_state(index)
+		var refs: PackedInt64Array = crowd.soldier_refs(index)
+		var count := mini(values.size(), SOLDIER_FIELDS.size())
+		if refs.size() >= 3 and int(refs[2]) != 0: return true
+		if count > 6 and bool(values[6]): return true
+		for field: int in [5, 20, 21, 17, 18, 19]: # stagger, knock_t, act_t, exch_cd, ranged_cd, skill_cd
+			if count > field and float(values[field]) > 0.0: return true
+		return false
+	var hot: Dictionary = soldier_state(index)
+	return hot.is_empty() or int(hot.get("prison_id", 0)) != 0 or bool(hot.get("captive", false)) or float(hot.get("stagger", 0.0)) > 0.0 or float(hot.get("knock_t", 0.0)) > 0.0 or float(hot.get("act_t", 0.0)) > 0.0 or float(hot.get("exch_cd", 0.0)) > 0.0 or float(hot.get("ranged_cd", 0.0)) > 0.0 or float(hot.get("skill_cd", 0.0)) > 0.0
 
 func soldier_state(index: int) -> Dictionary:
 	if crowd == null or index < 0 or index >= int(crowd.soldier_count()):
@@ -1280,7 +1324,34 @@ func _sample_prepared_actor_contact(actor: TerrainTestCharacter, appearance: Dic
 	return {"actor": actor, "shift": origin - actor.player_sprite.global_position, "slot": slot, "clip": clip, "time": time, "direction": direction}
 
 
+## A Lab nobody looks at (TerrainLab.restore_only: a bound cold owner, a replay, the child a bind is prepared in) draws
+## nothing. Registering its people's looks and building their bodies was 99% of the seconds of binding a Site nobody had
+## opened (2026-11-25: 12 villagers, 7 of 7.1 s; the bodies, items, orders and the native state took 0.1 s). Their kits stay
+## -1 and `view` null, which every per-person update already respects; a Lab that becomes visible registers them at its
+## first frame (render).
+func _undrawn() -> bool:
+	return is_instance_valid(lab) and lab.get("restore_only") == true
+
+func _register_undrawn() -> bool:
+	_kits_skipped = true
+	_no_atlas.clear()
+	var count := int(crowd.soldier_count())
+	_kit_appearances = []
+	_kit_appearances.resize(count)
+	_kit_ids = PackedInt32Array()
+	_kit_ids.resize(count)
+	_kit_ids.fill(-1)
+	var mounts := PackedByteArray()
+	mounts.resize(count)
+	_audio_mount_install(mounts)
+	var installed := bool(crowd.render_set_kits(_kit_ids))
+	_kit_ids_dirty = not installed
+	_body_kits_dirty = false
+	return installed
+
 func _refresh_kits() -> bool:
+	if _undrawn(): return _register_undrawn()
+	_kits_skipped = false
 	var appearances: Array = []
 	var audio_mounts := PackedByteArray()
 	_no_atlas.clear()
@@ -1308,7 +1379,7 @@ func clear(reserved_empty: TerrainArmy = null, validate_candidate: Callable = Ca
 	if not guard.ok: return guard
 	if not crowd.peek_events().is_empty():
 		return SiteRuntime.fail("BUSY", "收兵須等原生人物事件交接完成")
-	var actions: Dictionary = lab.site_controller.person_actions.save_guard()
+	var actions: Dictionary = lab.site_controller.person_actions.save_guard(false)
 	if not actions.ok: return actions
 	var prepared := ClearHandoff.prepare(self)
 	if not prepared.ok: return prepared
@@ -1420,12 +1491,15 @@ func step(elapsed: float, game_seconds: float, combat_left: float) -> bool:
 		return false
 	var housing_input_supported := crowd.has_method("set_housing_recovery_input") and crowd.has_method("set_housing_attendance_input")
 	if housing_input_supported:
-		for attendance: Dictionary in Site.Housing.attendance_input(lab):
-			if not bool(crowd.set_housing_attendance_input(int(attendance.unit), int(attendance.cell))):
-				last_event_error = SiteRuntime.fail("INVALID_HOUSING", "原住戶本步資格已變更；未套用住宅出席")
-				return false
+		var housing_memo := {"layouts": {}, "people": {}, "attends": {}} # One publish reads one Site (Housing.attendance_input).
+		for attendance: Dictionary in Site.Housing.attendance_input(lab, housing_memo):
+			# Whom the native does not hold at his door this step (a step of his own still held, a body still creeping at
+			# 0.004 cells/s: it asks for less than 0.001) simply does not attend it; it clears the row itself. Refusing the
+			# whole step stopped the Site's clock, and an unopened settlement could not be opened any more: its catch-up met
+			# the same refusal every time, frame after frame (INVALID_HOUSING; found 2026-11-26).
+			crowd.set_housing_attendance_input(int(attendance.unit), int(attendance.cell))
 		for roster: Dictionary in rosters:
-			var housing_multiplier: float = Site.Housing.recovery_multiplier(lab, roster.units)
+			var housing_multiplier: float = Site.Housing.recovery_multiplier(lab, roster.units, housing_memo)
 			if not bool(crowd.set_housing_recovery_input(int(roster.crowd_formation), housing_multiplier)):
 				last_event_error = SiteRuntime.fail("INVALID_HOUSING")
 				return false
@@ -1540,6 +1614,9 @@ func render(frame_dt: float) -> void:
 	if not active:
 		return
 	if not sync_terrain(): return
+	if _kits_skipped and not _undrawn(): # it was bound while nobody looked at it
+		if not _refresh_kits(): return
+		_refresh_bodies()
 	var p0 := Time.get_ticks_usec()
 	# Native acting/current commander changes, new teams and rider changes have no hook; the cheap signature finds them.
 	if _body_pending or _body_signature() != _body_sig: _refresh_bodies()
@@ -2942,6 +3019,29 @@ func native_roster(team_id: int) -> Dictionary:
 	return {}
 
 
+# 2026-12-08: the holder's rows are the roster's rows in the roster's order: every index the holder reads or writes
+# (commanders, officer order, officer service) is a roster row index. The holder keeps an array of its own from the bind
+# (TerrainArmy.combat_units.assign), and a leave, a join, a new person or a split changes the roster's array alone, so
+# until the next load the holder named other people by index. After two cadres left a band its officer list went to the
+# native crowd as the people two rows earlier: refused where one of them had left (INVALID_ROLE at every duty review,
+# with the roster's officer_service already overwritten by indices past its rows) and accepted where all still stood.
+# The rows are taken again whenever the people or their order differ; the same people in the same order change nothing.
+func _align_holder_rows(holder: Variant, roster: Dictionary) -> void:
+	if not is_instance_valid(holder) or not roster.get("units") is Array: return
+	var rows: Array = roster.units
+	var held: Array = holder.combat_units
+	var same: bool = held.size() == rows.size()
+	if same:
+		for at: int in range(rows.size()):
+			if int(held[at].get("person_id", -1)) != int(rows[at].get("person_id", -2)):
+				same = false
+				break
+	if same: return
+	holder.combat_units.assign(rows)
+	holder._invalidate_combat_identity_cache()
+	holder._mark_serving_dirty()
+
+
 # P1c (crowd_team_data_survey.md, Option A): refresh a dormant grid holder's team-level commander, officer, office and
 # cohort fields from crowd truth (native formation refs for commanders and officers, roster for offices and cohort) before a
 # crowd-side team call. Read-only for crowd: the holder's hot fields are never read here.
@@ -2952,6 +3052,7 @@ func project_team_holder(holder: Variant) -> void:
 	var owner: Variant = native_owner(int(holder.team_id))
 	var roster: Dictionary = native_roster(int(holder.team_id))
 	if owner == null or roster.is_empty(): return
+	_align_holder_rows(holder, roster)
 	var state: Dictionary = formation_state(int(owner.formation_index))
 	holder.formal_commander = _roster_index_for_person(roster, int(state.get("formal_person", -1)))
 	holder.acting_commander = _roster_index_for_person(roster, int(state.get("acting_person", -1)))
@@ -2974,7 +3075,9 @@ func project_team_holder(holder: Variant) -> void:
 func team_holder(team_id: int) -> Variant:
 	for plan: Dictionary in _original_team_plans:
 		var source: Variant = plan.get("source")
-		if is_instance_valid(source) and int(source.team_id) == team_id: return source
+		if is_instance_valid(source) and int(source.team_id) == team_id:
+			_align_holder_rows(source, native_roster(team_id))
+			return source
 	return null
 
 # P1d: the post holders of one roster (offices seats when present, else the officer service), as _roster_post_holders reads them.
@@ -3638,7 +3741,11 @@ static func cadre_index(roster: Dictionary, index: int) -> bool:
 ## the spot and becomes the captain of his own one-person team of `faction` (normally neutral), in this Site. The person
 ## keeps his row (life, items, abilities); his posts in the old team are vacated. Supply follows the person first, so a
 ## refusal before the native move changes nothing. Returns {team_id, formation}.
-func detach_to_new_team(identity: int, faction: int, remember_origin: bool = false) -> Dictionary:
+## 留下被俘的人 (2026-12-08): `held` is a member held captive here whose team goes home without him
+## (SiteBanditAftermath._leave_held). The exit gate admits only people who can act, so it is not his: he must be alive,
+## held, not aboard and at no step of an escort (_held_at_rest). In his new team he stays his captor's captive and is
+## fed as before (SiteCaptivitySupply: a captive who changes rosters keeps his feeding owner).
+func detach_to_new_team(identity: int, faction: int, remember_origin: bool = false, held: bool = false) -> Dictionary:
 	if not active or crowd == null: return SiteRuntime.fail("UNSUPPORTED", "群眾未啟用")
 	if not crowd.has_method("leave_member"): return SiteRuntime.fail("UNSUPPORTED", "原生群眾未提供離隊轉投")
 	if _actors.has(identity) or not _index_by_id.has(identity) or not _owner_by_id.has(identity): return SiteRuntime.fail("UNSUPPORTED", "此人不在原生群眾名冊")
@@ -3654,7 +3761,9 @@ func detach_to_new_team(identity: int, faction: int, remember_origin: bool = fal
 	var owner: Variant = _owner_by_id[identity]
 	var native_index := int(_index_by_id[identity])
 	# The controlled person may leave too (Nekki 2026-11-11 A); the host-held soldier is queried as the split gate does.
-	if not _split_exit_ready(owner, native_index): return SiteRuntime.fail("NOT_READY", "此人作業或動作尚未收束")
+	if held:
+		if not _held_at_rest(owner, native_index): return SiteRuntime.fail("NOT_READY", "被俘者正在押送中或不在場上")
+	elif not _split_exit_ready(owner, native_index): return SiteRuntime.fail("NOT_READY", "此人作業或動作尚未收束")
 	var team_id := native_next_team_id()
 	var ids: Array[int] = [identity]
 	var supplied: Dictionary = lab.site_controller.captivity_supply._change_membership_supply(owner,
@@ -3693,7 +3802,7 @@ func detach_to_new_team(identity: int, faction: int, remember_origin: bool = fal
 		SiteOffices.vacate_unless(roster.offices, func(holder: int) -> bool: return holder != identity)
 	for row: Dictionary in destination.units: row["member"] = true
 	destination["formal_commander"] = 0
-	destination["offices"] = SiteOffices.default_offices("team", identity, false)
+	destination["offices"] = SiteOffices.default_offices("team", -1, false) # A team head's holder is its formal commander, never stored (SiteOffices.validate team, stored_head_holder false): a stored one made team_offices(true) {} and the duty review failed on it (2026-11-28).
 	if remember_origin: destination["left_from_team_id"] = int(roster.team_id) # The team a rejoin returns to (Nekki 11/11 A).
 	if not set_formation_fields(formation, {"formal_person": identity}):
 		return SiteRuntime.fail("NATIVE_REFUSED", "原生群眾拒絕指定隊長；此人已移入新隊")
@@ -3708,6 +3817,15 @@ func detach_to_new_team(identity: int, faction: int, remember_origin: bool = fal
 	var synced: Dictionary = sync_to_site()
 	if not synced.ok: return synced
 	return SiteRuntime.ok("", {"team_id": team_id, "formation": formation})
+
+## A captive who may change rosters where he is: alive, held, not aboard, at no step of an escort.
+func _held_at_rest(owner: Variant, index: int) -> bool:
+	var state := soldier_state(index)
+	if float(state.get("hp", 0.0)) <= 0.0 or float(state.get("captive", 0.0)) <= 0.0: return false
+	var aboard: Array = owner.native_aboard(index)
+	if aboard.size() == 2 and bool(aboard[0]): return false
+	var escort: PackedInt64Array = crowd.escort_state(index)
+	return escort.size() == 2 and int(escort[0]) == 0 and int(escort[1]) < 0
 
 func _seat_lone_member(roster: Dictionary, formation: int) -> Dictionary:
 	if roster.get("units", []).size() != 1 or int(roster.get("formal_commander", -1)) >= 0: return SiteRuntime.ok()
@@ -3856,6 +3974,12 @@ func rejoin_original_team(identity: int) -> Dictionary:
 ## team keeps its formation, slot, faction and members). The native formal/acting/current person, the roster's commander
 ## indices, the head seat and the officer list follow; the new captain's other seat is vacated (one person, one seat).
 ## The old captain stays an ordinary member. Refusals change nothing.
+## 交接即成定局 (2026-12-14): the captain commands as the native's own settle of command leaves a formal captain in
+## command (D39): no acting captain, and his command abilities drawn once (D60) if he had none. Before, the acting seat
+## named him too and abilities came only with the native's next settle (up to 15 steps away); a team that left in the
+## same call (a field captain seated at departure) carried a record TerrainArmy refuses (a formal captain named acting
+## reads as absent, and a commander without abilities), and the next save failed CORRUPT_SAVE (found on captain 3's
+## day 320).
 func hand_over_captain(team_id: int, identity: int) -> Dictionary:
 	if not active or crowd == null: return SiteRuntime.fail("UNSUPPORTED", "群眾未啟用")
 	var roster: Dictionary = native_roster(team_id)
@@ -3871,11 +3995,12 @@ func hand_over_captain(team_id: int, identity: int) -> Dictionary:
 	var officer_persons: Array = []
 	for officer: Variant in officers:
 		if int(officer) >= 0 and int(officer) < roster.units.size(): officer_persons.append(int(roster.units[int(officer)].person_id))
-	if not set_formation_fields(int(owner.formation_index), {"formal_person": identity, "acting_person": identity, "current_person": identity, "officer_persons": officer_persons}):
+	if not set_formation_fields(int(owner.formation_index), {"formal_person": identity, "acting_person": -1, "current_person": identity, "officer_persons": officer_persons}):
 		return SiteRuntime.fail("NATIVE_REFUSED", "原生群眾拒絕指定新隊長")
+	_draw_command_abilities(int(_index_by_id[identity]), identity)
 	var held_before: bool = roster_post_holders(team_id).has(identity)
 	roster["formal_commander"] = index
-	roster["acting_commander"] = index
+	roster["acting_commander"] = -1
 	roster["current_commander"] = index
 	roster["officers"] = officers
 	if roster.get("offices") is Dictionary and not roster.offices.is_empty():
@@ -3890,6 +4015,16 @@ func hand_over_captain(team_id: int, identity: int) -> Dictionary:
 	var synced: Dictionary = sync_to_site()
 	if not synced.ok: return synced
 	return SiteRuntime.ok("", {"changed": true})
+
+
+## A commander's command abilities, 0-100 each, drawn once (native D60 ensure_ability) when the native has none for
+## him yet. Drawn from his id (the same on every replay), not from the formation's native draw sequence.
+func _draw_command_abilities(index: int, identity: int) -> void:
+	if int(soldier_state(index).get("tactics", -1)) >= 0: return
+	var values := {}
+	for kind: String in ["tactics", "leadership", "coach"]:
+		values[kind] = float(posmod(hash([identity, kind, "command_ability"]), 101))
+	set_soldier_fields(index, values)
 
 
 ## G6.5: the native exit gate for a split. It refuses a host-controlled soldier, and the controlled cadre leads the split,
@@ -4050,7 +4185,7 @@ static func split_roster(roster: Dictionary, group: Array, team_id: int) -> Dict
 	departing["vacancies"] = []
 	departing["rescues"] = []
 	departing["player_member"] = {}
-	departing["offices"] = SiteOffices.default_offices("team", leader, false)
+	departing["offices"] = SiteOffices.default_offices("team", -1, false) # Its head is the formal commander (index 0), never stored.
 	departing["combat_order"] = 0
 	departing["goal"] = [-1, -1]
 	departing["reference"] = [float(leader_cell[0]) + 0.5, float(leader_cell[1]) + 0.5]
@@ -4116,8 +4251,9 @@ func capture_save(region_checkpoint: bool = false) -> Dictionary:
 	var synced := sync_to_site()
 	if not synced.ok: return synced
 	var bytes: PackedByteArray = crowd.save_state()
-	# KW21: the native World refuses a save only during an unfinished work point or a pending housing step (G10); it retries.
-	if bytes.is_empty(): return SiteRuntime.fail("BUSY", "原生身體步進尚未收束（住宅返家步或工作點）；下一步重試")
+	# KW21: the native World refuses a save only during an unfinished work point; it retries. A resident on his way home is
+	# saved as standing where he is (2026-11-26).
+	if bytes.is_empty(): return SiteRuntime.fail("BUSY", "原生身體步進尚未收束（工作點）；下一步重試")
 	var digest := HashingContext.new()
 	digest.start(HashingContext.HASH_SHA256)
 	digest.update(bytes)
@@ -4198,6 +4334,7 @@ func prepare_load(data: TerrainData, native_candidate: Variant = null, bind_cont
 		rosters.append(roster)
 		for row: Dictionary in roster.units: _records[int(row.person_id)] = row
 	var departed := _departed_people()
+	var undrawn := _undrawn()
 	for identity in crowd.person_ids():
 		if departed.has(int(identity)):
 			# G6.4b: a released soldier keeps its native slot but no kit, appearance or record.
@@ -4214,15 +4351,21 @@ func prepare_load(data: TerrainData, native_candidate: Variant = null, bind_cont
 		else:
 			var appearance := _appearance(int(identity))
 			if not _prepare_contact_appearance(appearance, int(identity)): return SiteRuntime.fail("MISSING_ASSET", "存檔原士兵同 body 接觸資源未備妥")
-			if atlas_cannot_draw(appearance):
+			if undrawn:
+				appearances.append(null)
+			elif atlas_cannot_draw(appearance):
 				_no_atlas[int(identity)] = true # S2: the loaded created look is drawn by its body (activate_loaded).
 				appearances.append(null)
 			else:
 				appearances.append(appearance)
 			audio_mounts.append(1 if bool(appearance.get("mounted", false)) else 0)
 	PerfTrace.mark("crowd_contacts_ready")
-	_headless_unadmitted_bodied(appearances, crowd.person_ids())
-	if not _register_kits(appearances, audio_mounts): return SiteRuntime.fail("MISSING_ASSET", "存檔士兵外觀不被圖集接受")
+	if undrawn:
+		if not _register_undrawn(): return SiteRuntime.fail("MISSING_ASSET", "存檔士兵外觀索引未完整提交")
+		_audio_mount_install(audio_mounts)
+	else:
+		_headless_unadmitted_bodied(appearances, crowd.person_ids())
+		if not _register_kits(appearances, audio_mounts): return SiteRuntime.fail("MISSING_ASSET", "存檔士兵外觀不被圖集接受")
 	PerfTrace.mark("crowd_kits_ready")
 	_host_fire_active = candidate_host_fire
 	return SiteRuntime.ok()
@@ -4540,7 +4683,7 @@ static func bodies_display() -> bool:
 ## kit (always kept current in _kit_ids) draws the person again. Beyond BODY_BUDGET, or when a presenter cannot be
 ## prepared, the person keeps the atlas. Riders keep the mounted atlas in S1. Never fails, never touches truth.
 func _refresh_bodies(controlled: int = 0) -> void:
-	if not active or crowd == null or not is_instance_valid(lab): return
+	if not active or crowd == null or not is_instance_valid(lab) or _undrawn(): return
 	if controlled <= 0: controlled = _body_controlled_id()
 	_body_sig = _body_signature()
 	_body_pending = false
@@ -4652,7 +4795,7 @@ static func d5_prepare_existing(crowd_site: Variant) -> Dictionary:
 	var plans: Array[Dictionary] = []
 	var seen := {}
 	var team_ids := {}
-	var action_guard: Dictionary = scene_lab.site_controller.person_actions.save_guard()
+	var action_guard: Dictionary = scene_lab.site_controller.person_actions.save_guard(false)
 	if not action_guard.ok:
 		return action_guard
 	var controlled := int(scene_lab.controlled_person_id())
@@ -4666,7 +4809,9 @@ static func d5_prepare_existing(crowd_site: Variant) -> Dictionary:
 			continue
 		if not source.projectiles.is_empty() or not source._unit_rescues.is_empty():
 			return D5Runtime.fail("BUSY", "原隊伍的飛行彈體或救助尚未收束，未切換模擬")
-		if not source.pending_cadre().is_empty(): # v2 plan 3.5: unrepaired legacy cadre stay out of Crowd.
+		# v2 plan 3.5: unrepaired legacy cadre stay out of Crowd. A team that just arrived came out of one, where a cadre
+		# without a post stands as any member does (2026-11-25: such a team stayed a retired grid team where nobody had been).
+		if not bool(scene_lab.terrain.site.get("crowd_convert_pending", false)) and not source.pending_cadre().is_empty():
 			return D5Runtime.fail("MIGRATION_REQUIRED", "隊伍 #%d 仍有待分職幹部（舊存檔遷移）；請先在職位頁任命或解除，再切換群眾模擬" % source.team_id)
 		var snapshot: Dictionary = source.capture_combat_state()
 		var exact_handoff := ClearHandoff.decorate_existing(source, snapshot)
@@ -5297,10 +5442,11 @@ func prepare_work_fatigue_recovery_inputs() -> Dictionary:
 	for roster: Dictionary in rosters:
 		var multiplier: float = Site.Garrison.recovery_multiplier(lab, str(roster.get("garrison_feature_id", "")), int(roster.faction_id), roster.units)
 		if not bool(crowd.set_recovery_input(int(roster.crowd_formation), multiplier)): return SiteRuntime.fail("INVALID_GARRISON")
-	for attendance: Dictionary in Site.Housing.attendance_input(lab):
-		if not bool(crowd.set_housing_attendance_input(int(attendance.unit), int(attendance.cell))): return SiteRuntime.fail("INVALID_HOUSING")
+	var housing_memo := {"layouts": {}, "people": {}, "attends": {}} # One publish reads one Site (Housing.attendance_input).
+	for attendance: Dictionary in Site.Housing.attendance_input(lab, housing_memo):
+		crowd.set_housing_attendance_input(int(attendance.unit), int(attendance.cell)) # A refused row is no attendance (step).
 	for roster: Dictionary in rosters:
-		if not bool(crowd.set_housing_recovery_input(int(roster.crowd_formation), Site.Housing.recovery_multiplier(lab, roster.units))): return SiteRuntime.fail("INVALID_HOUSING")
+		if not bool(crowd.set_housing_recovery_input(int(roster.crowd_formation), Site.Housing.recovery_multiplier(lab, roster.units, housing_memo))): return SiteRuntime.fail("INVALID_HOUSING")
 	# The original fatigue housing guard reads the actual host wish. Publish
 	# the same original input before its read-only endpoint query, as step does.
 	var housing_busy: bool = lab.site_controller.person_actions.job_for(int(lab.controlled_person_id())).get("kind", "") == "housing_return"

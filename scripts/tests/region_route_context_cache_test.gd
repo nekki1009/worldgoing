@@ -3,7 +3,9 @@ extends "res://scripts/tests/region_travel_test.gd"
 ## detached navigation snapshot only while its source is unchanged. The cached
 ## context must equal the uncached twin (same revision string, same Sites,
 ## identical snapshot bodies), reuse instances on a hit, and rebuild after a
-## Site content change, a navigation_revision change or a new commit.
+## change of a Site field route readers use, a navigation_revision change or a
+## new commit. Q2 (Nekki 2026-12-07): any other live Site field keeps the
+## snapshot (its navigation still equals the fresh twin's).
 
 const Checkpoint = preload("res://scripts/terrain_lab/site_region_checkpoint.gd")
 var cache_failures: Array[String] = []
@@ -28,6 +30,20 @@ func _same(a: Dictionary, b: Dictionary) -> bool:
 			or var_to_bytes(left.site) != var_to_bytes(right.site) or var_to_bytes(left.parameters) != var_to_bytes(right.parameters) \
 			or var_to_bytes(left.resource_base) != var_to_bytes(right.resource_base) or left.navigation_revision != right.navigation_revision:
 			return false
+	return true
+
+## What route readers see: every navigation layer, the resource index, whether
+## the Site is empty and the Site fields RegionSaveSlot.ROUTE_CONTEXT_SITE_FIELDS
+## names. A kept snapshot's other Site fields are those it was built with.
+func _same_navigation(a: Dictionary, b: Dictionary) -> bool:
+	if not a.ok or not b.ok or a.revision != b.revision or a.sites.keys() != b.sites.keys(): return false
+	for site: Variant in a.sites:
+		var left: TerrainData = a.sites[site]
+		var right: TerrainData = b.sites[site]
+		if left.fingerprint() != right.fingerprint() or var_to_bytes(RegionRoute._navigation_content_values(left)) != var_to_bytes(RegionRoute._navigation_content_values(right)) 			or var_to_bytes(left.resources_at) != var_to_bytes(right.resources_at) or left.site.is_empty() != right.site.is_empty() 			or var_to_bytes(left.parameters) != var_to_bytes(right.parameters) or var_to_bytes(left.resource_base) != var_to_bytes(right.resource_base) 			or left.navigation_revision != right.navigation_revision:
+			return false
+		for field: String in RegionSaveSlot.ROUTE_CONTEXT_SITE_FIELDS:
+			if var_to_bytes(left.site.get(field)) != var_to_bytes(right.site.get(field)): return false
 	return true
 
 func _shares(a: Dictionary, b: Dictionary) -> bool:
@@ -82,12 +98,23 @@ func _run() -> void:
 	var f_fresh := _snapshot(slot, null, false)
 	_cache_check(_same(f1, f_fresh) and _same(f2, f_fresh), "Cached file context equals the uncached twin")
 	_cache_check(_shares(f1, f2), "Unchanged file generation reuses its detached snapshot")
-	# Site content change without a navigation bump: rebuilt, still equal to fresh.
+	# A Site field no route reader uses (Q2): the snapshot is kept and still navigates like the fresh twin.
 	lab.terrain.site["route_cache_probe"] = 1
+	var u1 := _snapshot(slot, lab.terrain, true)
+	var u_fresh := _snapshot(slot, lab.terrain, false)
+	_cache_check(_shares(a1, u1) and _same_navigation(u1, u_fresh) and not u1.sites[Vector2i(0, 0)].site.has("route_cache_probe"),
+		"A Site field no route reader uses keeps the snapshot")
+	lab.terrain.site.erase("route_cache_probe")
+	# A read Site field changes without a navigation bump (a vehicle record no index draws): rebuilt, equal to fresh.
+	var had_vehicles := lab.terrain.site.has("vehicles")
+	if not had_vehicles: lab.terrain.site["vehicles"] = {}
+	lab.terrain.site["vehicles"]["route_cache_probe"] = {"id": "route_cache_probe", "kind": "route_cache_probe"}
 	var c1 := _snapshot(slot, lab.terrain, true)
 	var c_fresh := _snapshot(slot, lab.terrain, false)
-	_cache_check(not _shares(a1, c1) and _same(c1, c_fresh) and c1.sites[Vector2i(0, 0)].site.has("route_cache_probe"), "Changed Site content misses and rebuilds")
-	lab.terrain.site.erase("route_cache_probe")
+	_cache_check(not _shares(a1, c1) and _same(c1, c_fresh) and c1.sites[Vector2i(0, 0)].site.get("vehicles", {}).has("route_cache_probe"),
+		"A changed Site field route readers use misses and rebuilds")
+	lab.terrain.site["vehicles"].erase("route_cache_probe")
+	if not had_vehicles: lab.terrain.site.erase("vehicles")
 	# navigation_revision change: rebuilt, revision string follows.
 	lab.terrain.navigation_revision += 1
 	var n1 := _snapshot(slot, lab.terrain, true)
@@ -108,5 +135,5 @@ func _cache_finish() -> void:
 	if is_instance_valid(lab): lab.free()
 	TerrainArmy.release_contact_source()
 	print("REGION_ROUTE_CONTEXT_CACHE_REPORT: " + JSON.stringify({"checks": cache_checks, "failures": cache_failures}))
-	if cache_failures.is_empty(): print("REGION_ROUTE_CONTEXT_CACHE_PASS: cached route contexts equal the uncached twin; reuse on unchanged sources; rebuild on content, navigation_revision and commit changes")
+	if cache_failures.is_empty(): print("REGION_ROUTE_CONTEXT_CACHE_PASS: cached route contexts equal the uncached twin; reuse on unchanged sources and unread Site fields; rebuild on read Site fields, navigation_revision and commit changes")
 	quit(0 if cache_failures.is_empty() else 1)

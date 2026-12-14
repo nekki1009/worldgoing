@@ -106,7 +106,8 @@ func _new_case(label: String) -> Dictionary:
 	var candidate: Dictionary = slot.control.duplicate(true)
 	# Pure original clock fixture, not a claimed completed Actor interval.
 	var interval: Dictionary = Slot.preview_fire_interval(candidate.fire_clock, 0.0, ACTION, 1.0, ACTION)
-	if not _check(interval.ok and interval.game_end == ACTION and interval.action_end == ACTION, "Original interval supplies exact 1/60 clock fixture " + id, interval): return {}
+	# Minute clock (TCM): an action second outside combat is a game minute, so the 1/60 action fixture ends at game 1.0.
+	if not _check(interval.ok and interval.game_end == ACTION * SiteRuntime.GAME_RATE and interval.action_end == ACTION, "Original interval supplies exact 1/60 clock fixture " + id, interval): return {}
 	Slot.append_completed_fire_interval(candidate.fire_clock, interval)
 	candidate.logical_game_seconds = float(interval.game_end)
 	if not _check(Slot.validate_fire_clock(candidate.fire_clock, candidate.logical_game_seconds).ok, "Original fire validator admits pure fixture " + id): return {}
@@ -147,7 +148,7 @@ func _roundtrip() -> bool:
 	var reopened := Slot.new()
 	var result: Dictionary = reopened.open_map(source, world, fixture.id)
 	if not _check(result.ok and int(reopened._marker.generation) == 2, "Public fresh Slot selects genuine G2", result): return false
-	if not _check(var_to_bytes(reopened.control) == var_to_bytes(fixture.clock) and reopened.control.fire_clock.action_seconds == ACTION and reopened.control.logical_game_seconds == ACTION, "Fresh Slot restores exact non-integer game/action doubles without epsilon"): return false
+	if not _check(var_to_bytes(reopened.control) == var_to_bytes(fixture.clock) and reopened.control.fire_clock.action_seconds == ACTION and reopened.control.logical_game_seconds == ACTION * SiteRuntime.GAME_RATE, "Fresh Slot restores exact non-integer game/action doubles without epsilon"): return false
 	if not _check(FileAccess.get_sha256(fixture.path) == hash_before, "Fresh reopen does not rewrite the accepted marker"): return false
 	# Deliberately incomplete negative frame: this reaches only the original exact guard.
 	# Successful original body/geometry/graph restoration belongs to the unchanged Life test.

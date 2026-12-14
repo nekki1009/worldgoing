@@ -1,4 +1,5 @@
 extends "res://scripts/tests/site_garrison_test.gd"
+## 12/06 base only (grid simulation retired; Nekki 11/14 A rule): not run on its own; other tests extend or load this file.
 ## Base of site_garrison_captivity_crowd_test (run that one: visual, --crowd-test/--crowd-atlas-root/--grid). Its grid mode
 ## needs the retired grid simulation and is not run on its own (Nekki 2026-11-12, prison group B).
 

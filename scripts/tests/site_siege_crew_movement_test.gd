@@ -1,4 +1,5 @@
 extends "res://scripts/tests/site_siege_ballista_contract_test.gd"
+## 12/06 base only (grid simulation retired; Nekki 11/14 A rule): not run on its own; other tests extend or load this file.
 
 const CrewStore = preload("res://scripts/terrain_lab/site_store.gd")
 const CrewCoordinator = preload("res://scripts/terrain_lab/site_combat_movement_coordinator.gd")

@@ -203,7 +203,7 @@ static func _original_rank(owner: Variant, identity: int) -> int:
 	if not owner is TerrainArmy: return 0
 	var commander: int = int(owner.combat_identity(int(owner.current_commander)))
 	var officers: Array = []
-	for seat: Dictionary in owner.team_offices(true).positions:
+	for seat: Dictionary in owner.team_offices(true).get("positions", []): # {} for an invalid stored record
 		if not bool(seat.head) and int(seat.holder) > 0: officers.append(int(seat.holder))
 	return Policy.rank_for(identity, commander, officers)
 
@@ -414,7 +414,32 @@ const SiegeCheckpoint = preload("res://scripts/terrain_lab/site_region_checkpoin
 
 
 static func _siege_hash(value: Variant) -> String:
-	return Marshalls.raw_to_base64(var_to_bytes(SiegeCheckpoint.wire(_siege_order(value)))).sha256_text()
+	return Marshalls.raw_to_base64(var_to_bytes(_siege_ordered_wire(value))).sha256_text()
+
+## SiegeCheckpoint.wire(_siege_order(value)) in one pass, the same bytes (2026-12-10): a Dictionary's keys are wired and
+## encoded once each, for the sort and for the entry, where _siege_order encoded both keys again in every comparison of
+## its sort and wire() walked the ordered copy a second time. The keys sort by the same encoded wire (their positions are
+## sorted, so even equal encodings would keep the same order) and every value takes the same path. In a village head's
+## raid day the siege hashes took about a third of every frame (3.6 million _siege_order calls).
+static func _siege_ordered_wire(value: Variant) -> Variant:
+	if value is Dictionary:
+		var keys: Array = value.keys()
+		var wired: Array = []
+		var encoded: Array[String] = []
+		for key: Variant in keys:
+			var key_wire: Variant = SiegeCheckpoint.wire(key)
+			wired.append(key_wire)
+			encoded.append(var_to_bytes(key_wire).hex_encode())
+		var order: Array = range(keys.size())
+		order.sort_custom(func(left: int, right: int) -> bool: return encoded[left] < encoded[right])
+		var entries: Array = []
+		for index: int in order: entries.append([wired[index], _siege_ordered_wire(value[keys[index]])])
+		return {"@region_type": "dict", "entries": entries}
+	if value is Array:
+		var listed: Array = []
+		for entry: Variant in value: listed.append(_siege_ordered_wire(entry))
+		return listed
+	return SiegeCheckpoint.wire(value)
 
 ## The original siege snapshot is compared across a selected reopen. Saved
 ## Sites come back through the Store's JSON reader, which can move a fractional
@@ -441,8 +466,22 @@ static func _siege_persisted(value: Variant) -> Variant:
 		return listed
 	return value
 
+## 雜湊記住 (2026-12-10): every original siege refresh hashes every feature, every geometry part and every holder of
+## its Site again, and nearly all of them are the same values as at the last step (a captain's raid day: 61,450
+## feature hashes, 15 s). The memo key is the value's own var_to_bytes encoding: its types, its key order and every
+## number exactly as held (Objects by instance id), so a hit is the hash of the very same value. Equal-comparing
+## values would not do: 1 == 1.0 and -0.0 == 0.0 hash apart. The memo is dropped whole at its limit.
+static var _persisted_hash_memo: Dictionary = {}
+const PERSISTED_HASH_MEMO_LIMIT := 4096
+
 static func _siege_persisted_hash(value: Variant) -> String:
-	return _siege_hash(_siege_persisted(value))
+	var key := var_to_bytes(value)
+	var known: Variant = _persisted_hash_memo.get(key)
+	if known != null: return known
+	var hashed := _siege_hash(_siege_persisted(value))
+	if _persisted_hash_memo.size() >= PERSISTED_HASH_MEMO_LIMIT: _persisted_hash_memo.clear()
+	_persisted_hash_memo[key] = hashed
+	return hashed
 
 static func _siege_order(value: Variant) -> Variant:
 	if value is Dictionary:
@@ -488,10 +527,19 @@ static func _siege_cell(value: Variant) -> bool:
 	return value is Array and value.size() == 2 and SiegeCheckpoint.integer(value[0], -1) and SiegeCheckpoint.integer(value[1], -1)
 
 
+## Digests already found valid (2026-12-10): every siege validation checks every body, structure, part, work and route
+## digest character by character, and the registry validates each open siege at every commit; the strings repeat
+## from step to step. The check reads nothing but the string, so a string once valid stays valid.
+static var _valid_digests: Dictionary = {}
+const VALID_DIGESTS_LIMIT := 65536
+
 static func _siege_digest(value: Variant) -> bool:
 	if not value is String or value.length() != 64: return false
+	if _valid_digests.has(value): return true
 	for offset: int in value.length():
 		if not "0123456789abcdef".contains(value.substr(offset, 1)): return false
+	if _valid_digests.size() >= VALID_DIGESTS_LIMIT: _valid_digests.clear()
+	_valid_digests[value] = true
 	return true
 
 
@@ -541,11 +589,26 @@ static func _validate_siege_references(value: Dictionary) -> Dictionary:
 	return {"ok": true}
 
 
+## The whole snapshot's hash, remembered under the fields' own var_to_bytes encoding (2026-12-10): one snapshot is
+## hashed whole when it is made, when it is validated, when the registry holding it is validated at the commit and
+## when the next refresh validates it as the existing one (a captain's raid day: 18,000 whole hashes, 54 s). Equal
+## bytes are the same value (types, key order, exact numbers, Objects by instance id), as for _siege_persisted_hash.
+## Version 1 snapshots keep the legacy hash, unremembered. The memo is dropped whole at its limit.
+static var _source_hash_memo: Dictionary = {}
+const SOURCE_HASH_MEMO_LIMIT := 16
+
 static func _siege_source_hash(value: Dictionary) -> String:
 	var fields := {}
 	for field: String in SIEGE_FIELDS:
 		if field != "source_sha256": fields[field] = value[field]
-	return _siege_legacy_hash(fields) if int(value["version"]) == 1 else _siege_hash(fields)
+	if int(value["version"]) == 1: return _siege_legacy_hash(fields)
+	var key := var_to_bytes(fields)
+	var known: Variant = _source_hash_memo.get(key)
+	if known != null: return known
+	var hashed := _siege_hash(fields)
+	if _source_hash_memo.size() >= SOURCE_HASH_MEMO_LIMIT: _source_hash_memo.clear()
+	_source_hash_memo[key] = hashed
+	return hashed
 
 
 static func _siege_person_ref(lab: TerrainLab, identity: int) -> Dictionary:
@@ -603,6 +666,24 @@ static func original_siege_path(lab: TerrainLab, identity: int, goal: Vector2i) 
 	return lab.terrain.path_between(source, goal, Callable(), blocked)
 
 
+## A soldier or siege crew of the attacker on the Site, alive and not held (on his feet or down).
+static func _siege_besieger(lab: TerrainLab, identity: int) -> bool:
+	var person: Dictionary = lab.site_controller.person_actions._person(identity, false)
+	return not person.is_empty() and float(person.hp) > 0.0 and not bool(person.captive) and person.body.get("site_exited") != true \
+		and person.body.get("departed") != true and SiteSettlement._role(person) != "civilian"
+
+
+## The besieger of a siege on record is gone: none of its attackers is on the Site alive and free, and no shot of his
+## side is in the air (the 解圍 rule of prepare_original_siege, read from the record's own attackers).
+static func siege_besieger_gone(lab: TerrainLab, battle: Dictionary) -> bool:
+	var attacker := int(battle.get("siege", {}).get("attacker_faction", -1))
+	if attacker < 0: return false
+	if lab.siege_projectiles.any(func(flight: Dictionary) -> bool: return int(flight.get("faction", -1)) == attacker): return false
+	for identity: Variant in battle.get("attackers", []):
+		if _siege_besieger(lab, int(identity)): return false
+	return true
+
+
 static func prepare_original_siege(lab: TerrainLab, battle: Dictionary = {}) -> Dictionary:
 	if not is_instance_valid(lab) or lab.terrain == null or lab.site_controller == null or lab.site_controller.region_slot == null:
 		return _fail("MISSING_ORIGINAL_SIEGE_OWNER")
@@ -657,8 +738,19 @@ static func prepare_original_siege(lab: TerrainLab, battle: Dictionary = {}) -> 
 		hostile.erase(defender)
 		if hostile.size() != 1 or int(hostile[0]) < 0: return {"ok": true, "present": false, "reason": "EXACT_FACTION_TOPOLOGY"}
 		attacker = int(hostile[0])
-	for faction: int in factions:
-		if faction not in [attacker, defender]: return {"ok": true, "present": false, "reason": "EXACT_FACTION_TOPOLOGY"}
+	# 解圍 beside a newcomer (2026-12-13): a siege on record whose besieger has nobody left on the Site alive and free and
+	# no shot in the air is over even when a third side now stands there; its last record names only the two sides it
+	# was between. Before, any third side kept the old record as it was: in the captain 2 soak world band 104 raided the
+	# player's village on day 58, where band 102's siege of day 45 was still on record, and from then on every region
+	# step queued a player encounter for that stale record and rebuilt the village.
+	var lifted := not existing.is_empty() and not lab.siege_projectiles.any(func(flight: Dictionary) -> bool: return int(flight.get("faction", -1)) == attacker)
+	for identity: int in factions.get(attacker, []):
+		if _siege_besieger(lab, identity): lifted = false
+	for faction: int in factions.keys():
+		if faction in [attacker, defender]: continue
+		if not lifted: return {"ok": true, "present": false, "reason": "EXACT_FACTION_TOPOLOGY"}
+		for identity: int in factions[faction]: bodies.erase(str(identity))
+		factions.erase(faction)
 	var structures := {}
 	var work := {}
 	var feature_keys: Array = data.site.features.keys()
@@ -724,8 +816,10 @@ static func prepare_original_siege(lab: TerrainLab, battle: Dictionary = {}) -> 
 	var assault := false
 	var goals: Array = SiteSettlement.capture_zone(data).keys()
 	goals.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return data.index(a) < data.index(b))
+	var besieging := false # a soldier or siege crew of the attacker is on the Site, alive and not held (on his feet or down)
 	for identity: int in factions.get(attacker, []):
 		var person: Dictionary = lab.site_controller.person_actions._person(identity, false)
+		if _siege_besieger(lab, identity): besieging = true
 		if not SiteSettlement._fit(person) or SiteSettlement._role(person) == "civilian" or lab.site_controller.vehicles.is_siege_crew(identity): continue
 		# G6: a native crowd attacker takes the same ATTACK / MOVE-into-the-capture-zone rule. Its formation
 		# order and goal are the native formation's; its route proof is the same original path from its cell.
@@ -751,11 +845,27 @@ static func prepare_original_siege(lab: TerrainLab, battle: Dictionary = {}) -> 
 			assault = true
 			break
 	if not activity and existing.is_empty(): return {"ok": true, "present": false}
+	var shooting: bool = flights.values().any(func(flight: Dictionary) -> bool: return int(flight.faction) == attacker)
+	# No besieger, no new siege (2026-12-09): it takes one of the attacker's people on the Site alive and free (on his
+	# feet or down) or a shot of his in the air, the same test that lifts a siege below. Before, a band that fell in the
+	# village (dead or held) still had its party's arrival on record: every region point opened a new siege there and the
+	# next one finished it, a new record each game minute, and every frame checked them all (found 2026-12-09 in a 37-day
+	# run as a captain: the band bled to death in the village it raided; two game hours later 109 sieges were on record
+	# and a frame took 4 s).
+	if existing.is_empty() and not besieging and not shooting: return {"ok": true, "present": false, "reason": "NO_BESIEGER"}
 	var phase := "capture" if int(capture.get("attacker", -1)) == attacker else ("assault" if assault else ("breach" if breach else "siege"))
 	if int(settlement.owner_faction) != defender:
 		if int(settlement.owner_faction) != attacker or int(fall.last_fall.get("from", -1)) != defender or int(fall.last_fall.get("to", -1)) != attacker:
 			return _fail("SIEGE_CENTER_CHANGED")
 		phase = "finished"
+	# 解圍 (2026-12-09): a siege whose besieger has nobody left on the Site alive and free (all gone, dead or held) and no
+	# shot of his in the air is over, whatever arrival of his is still on record. A knocked out besieger still lies
+	# there: the siege stands until he is carried off, held or dead (a party entering beside him still meets the siege).
+	# Before, only the settlement's fall ended one: a band that raided a village and went home left it besieged for
+	# good. Its Site was never released when idle and was bound again after every load, and every region point took a
+	# whole new siege snapshot of it (found 2026-12-09 in a 19-day run as a village head: from the first raid nearby a
+	# game day took four times as long). A besieger who comes back and attacks opens a new siege.
+	elif not existing.is_empty() and not besieging and not shooting: phase = "finished"
 	var source := {"owner": str(data.site.id), "generation": int(slot._marker.generation), "runtime_revision": int(slot.region_registry().revision),
 		"game_seconds": float(slot.control.logical_game_seconds), "action_seconds": float(slot.control.fire_clock.action_seconds),
 		"fire_epoch": str(slot.control.fire_clock.epoch), "fire_sequence": int(slot.control.fire_clock.sequence),

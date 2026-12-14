@@ -1,3 +1,4 @@
+## 工具，不是驗收測試（2026-12-06 報告 §4.2，Nekki 決定）：舊測試清掃跳過這支；base_body_series 的 GLB 回來後再放回清掃。
 """
 Q35 Base Body Test Lab (Godot 4)
 Interactive testing and inspection suite for 3.5-heads-tall Stylized Anime Base Body.

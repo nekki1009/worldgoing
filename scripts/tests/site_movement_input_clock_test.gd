@@ -1,4 +1,5 @@
 extends SceneTree
+## 12/06 base only (Nekki approved the old-test retirement): not run on its own; other tests extend or load this file.
 ## Original keyboard handler + original shared clock. Formal scene uses explicit
 ## flat legal ground; this is input scheduling, not a generated-map route claim.
 const OUT := "res://output/movement_clock_20260918/input"

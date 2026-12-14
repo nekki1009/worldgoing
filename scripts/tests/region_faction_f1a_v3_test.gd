@@ -237,7 +237,9 @@ func _run() -> void:
 	var scans: int = slot.faction_scans
 	var latest: int = slot.latest_reads
 	var commits: int = slot.commit_reads
-	if not check(slot._recover_control().ok and slot.latest_reads == latest + 1 and slot.commit_reads == commits + 1 and slot.faction_scans == scans + 1, "first new commit recovery validates faction once and records successful memo"): return
+	# 2026-12-03: a slot keeps the commit it has just written and read back byte for byte as its known latest commit, so
+	# the recovery after its own publication reads nothing (it re-read and re-validated the whole commit, 0.36 s a save).
+	if not check(slot._recover_control().ok and slot.latest_reads == latest and slot.commit_reads == commits and slot.faction_scans == scans, "recovery after this slot's own publication keeps it without a read or a faction rescan"): return
 	var live: Dictionary = slot.control
 	var marker_bytes: PackedByteArray = var_to_bytes(slot._marker)
 	latest = slot.latest_reads; commits = slot.commit_reads; scans = slot.faction_scans
@@ -251,10 +253,10 @@ func _run() -> void:
 	var second: Variant = slot._publish(sites, slot.control)
 	if not check(second.ok and int(second.generation) == 2, "first consecutive original publication creates successor G2"): return
 	var third: Variant = slot._publish(sites, slot.control)
-	if not check(third.ok and int(third.generation) == 3 and slot.latest_reads == latest + 1 and slot.commit_reads == commits + 1, "second consecutive publication recovers actual new G2 before writing G3"): return
+	if not check(third.ok and int(third.generation) == 3 and slot.latest_reads == latest and slot.commit_reads == commits, "second consecutive publication keeps its own G2 without reading it before writing G3"): return
 	if not check(slot.site_reads == reads and slot.site_hashes == hashes, "two consecutive publish calls including new-commit recovery do not read/hash unchanged Site"): return
-	if not check(int(slot._recover_known_commit[slot.folder].generation) == 2, "publisher does not seed an un-read latest-commit memo"): return
-	if not check(slot._recover_control().ok and int(slot._recover_known_commit[slot.folder].generation) == 3 and slot.site_reads == reads and slot.site_hashes == hashes, "new G3 advances memo through full commit validation with Site cache hit"): return
+	if not check(int(slot._recover_known_commit[slot.folder].generation) == 3 and bool(slot._recover_known_commit[slot.folder].get("written", false)), "the publisher records its own written G3 as the latest commit"): return
+	if not check(slot._recover_control().ok and int(slot._recover_known_commit[slot.folder].generation) == 3 and slot.latest_reads == latest and slot.site_reads == reads and slot.site_hashes == hashes, "recovery keeps the written G3 without reading the commit or its Site"): return
 	# This is a new immutable file produced by the original writer, with actual
 	# typed bodies/holder/items from the existing original join fixture.
 	var party: Variant = _fixture_party(_fixture_state("party-source", "v3:party"), "player_live")

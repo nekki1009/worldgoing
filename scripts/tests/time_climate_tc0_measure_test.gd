@@ -1,4 +1,5 @@
 extends SceneTree
+## 工具，不是驗收測試（2026-12-06 報告 §4.2，Nekki 決定）：舊測試清掃跳過這支；base_body_series 的 GLB 回來後再放回清掃。
 ## 時間與氣候 TC0 (reports/time-and-climate-plan.md §4): measurements only, no game behaviour changes.
 ## 1. Cold Site catch-up: a saved small Site (one NPC, a farm; res://output/time_climate_tc0/source_small.json, a copy of
 ##    the real-NPC cold replay fixture) is advanced cold by 1, 10 and 30 game days through TerrainLab.advance_cold_site,

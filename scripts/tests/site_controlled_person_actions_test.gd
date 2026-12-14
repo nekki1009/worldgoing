@@ -109,6 +109,15 @@ func _independent_supply_roundtrip(lab: TerrainLab, identity: int, teammate_id: 
 	assert(controller._supply_entry(team).inventory == team_stock, "Rejoining moves meal credit, not physical private or team stock")
 	assert(controller.order_team_training(team, team.current_commander, false).ok)
 
+## 2026-12-07 (TerrainLab._close_cut_quantum): outside combat time a step an endpoint cuts (a game-minute edge, a move's
+## end) closes its quantum, and the unpaid tail (under one quantum) waits in the backlog for the next input. Pay it
+## with whole quanta so the clock is back on an input quantum edge; each top-up is one fresh quantum.
+func _settle_clock(lab: TerrainLab) -> void:
+	for _attempt in 4:
+		if absf(lab._action_time_remainder) <= TerrainLab.ACTION_TIME_EPSILON: return
+		assert(lab._action_time_remainder > 0.0 and lab._action_time_remainder < CLOCK_STEP and lab._action_step_remaining == 0.0, "A peaceful cut leaves only a closed tail under one quantum")
+		lab._process(CLOCK_STEP - lab._action_time_remainder)
+
 func _walk_original(lab: TerrainLab, destination: Vector2i) -> void:
 	var person := lab.controlled_target()
 	var route := lab.terrain.path_between(person.cell, destination, lab.site_controller.reserves_cell)
@@ -118,6 +127,7 @@ func _walk_original(lab: TerrainLab, destination: Vector2i) -> void:
 		person = lab.controlled_target()
 		lab._try_move(next - Vector2i(person.cell))
 		lab._process(ceili(TerrainArmy.MOVE_DURATION / CLOCK_STEP) * CLOCK_STEP)
+		_settle_clock(lab)
 		assert(absf(lab._action_time_remainder) <= TerrainLab.ACTION_TIME_EPSILON)
 		assert(lab.controlled_target().cell == next, "Original movement must commit, not teleport")
 
@@ -133,6 +143,12 @@ func _adjacent_destination(lab: TerrainLab, target: Vector2i) -> Vector2i:
 			return candidate
 	assert(false, "The natural fixture needs a reachable adjacent cell")
 	return TerrainArmy.INVALID_CELL
+
+func _initialize() -> void:
+	super._initialize()
+	# This leaf runs training/rejoin/exchange checks beyond work_team_clock's own 30 s body (about 35-40 s here,
+	# measured 12/06), so it keeps the canonical site_workflow watchdog of 60 s (Nekki 10/22) instead of 30 s.
+	deadline = Time.get_ticks_msec() + 60000
 
 func _run() -> void:
 	var lab := TerrainLab.new()
@@ -229,12 +245,14 @@ func _run() -> void:
 	lab._process(halfway_steps * CLOCK_STEP)
 	assert(team.cells[index] == origin and team.moving_to[index] == next)
 	lab._process((walk_steps - halfway_steps) * CLOCK_STEP)
+	_settle_clock(lab)
 	assert(absf(lab._action_time_remainder) <= TerrainLab.ACTION_TIME_EPSILON)
 	assert(team.cells[index] == next and team.moving_to[index] == TerrainArmy.INVALID_CELL)
 	lab._run_held = true
 	lab._try_move(origin - next)
 	assert(is_equal_approx(team.move_duration[index], TerrainArmy.RUN_DURATION) and team.locomotion_mode[index] == TerrainArmy.Locomotion.RUN)
 	lab._process(ceili(TerrainArmy.RUN_DURATION / CLOCK_STEP) * CLOCK_STEP)
+	_settle_clock(lab)
 	assert(absf(lab._action_time_remainder) <= TerrainLab.ACTION_TIME_EPSILON)
 	assert(team.cells[index] == origin and lab.character.terrain_cell == original_main_cell)
 	lab._run_held = false
@@ -302,6 +320,7 @@ func _run() -> void:
 	assert(lab.controlled_attack(other_id))
 	assert(not row.attack and int(row.target) == other_id and lab.character.action_time == main_action, "Exchange mode requests the original target without launching legacy geometry")
 	lab._process(CLOCK_STEP)
+	_settle_clock(lab)
 	assert(absf(lab._action_time_remainder) <= TerrainLab.ACTION_TIME_EPSILON)
 	assert(not row.attack and int(row.target) == other_id and lab.character.action_time == main_action)
 	assert([float(row.hp), float(other.hp)] == life_before and lab.exchange_count == exchanges_before, "An original same-team target request cannot bypass faction eligibility")

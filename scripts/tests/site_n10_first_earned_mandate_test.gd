@@ -3,6 +3,20 @@ extends "res://scripts/tests/site_nation_first_earned_base.gd"
 ## World/Slot main steps expire and renew the current local head's finite mandate.
 ## No test writes logical_game_seconds, a pin, elapsed, an office or an approval.
 
+func _n10_person_facts(f: Dictionary, job: Dictionary) -> Dictionary:
+	var person: Dictionary = f.actions._person(int(f.executor), false)
+	var facts := {"cell": person.get("cell"), "hit": person.get("hit"), "moving": person.get("moving"), "same_body": is_same(person.get("body"), job.get("executor_body")),
+		"owner": str(person.get("owner").get_script().resource_path.get_file()) if person.get("owner") is Object and person.get("owner").get_script() != null else str(person.get("owner"))}
+	if f.lab.crowd_site != null and f.lab.crowd_site.active:
+		var native := int(f.lab.crowd_site.crowd.soldier_index(int(f.executor)))
+		if native >= 0:
+			facts["absent"] = Array(f.lab.crowd_site.crowd.site_person_absent_state(native))
+			facts["siege"] = Array(f.lab.crowd_site.crowd.siege_person_state(native)) if f.lab.crowd_site.siege_native_supported() else []
+			facts["step"] = Array(f.lab.crowd_site.crowd.controlled_step_state(native)) if f.lab.crowd_site.crowd.has_method("controlled_step_state") else []
+			var values: PackedFloat64Array = f.lab.crowd_site.crowd.get_soldier_state(native)
+			facts["ground"] = Vector2(values[14], values[15]) if values.size() > 15 else Vector2.ZERO
+	return facts
+
 func _run() -> void:
 	var f := _earned_fixture("N10", true)
 	_earned_speed(f)
@@ -59,10 +73,27 @@ func _run() -> void:
 	_check(Technology.active_project(f.nation.technology).budget.payments.size() == payments_before and order.receipts.is_empty(),
 		"Renewal itself creates no material payment, clock jump or research receipt")
 	_check(f.controller._nation_ui_command("n1", "administration", {"order": order_id}).ok, "Same current local head explicitly restarts actual administration under the renewed real deadline")
+	var admin_job: Dictionary = f.actions._jobs.get(str(f.executor), {})
+	var restart_seconds := float(slot.control.logical_game_seconds)
+	var start_facts := _n10_person_facts(f, admin_job)
+	var last_facts := {}
+	var guard := 0
+	while f.actions.is_busy(int(f.executor)) and guard < 2000: # the person's state before the point that ends the job (failure detail)
+		last_facts = _n10_person_facts(f, admin_job)
+		_earned_true_step(f)
+		guard += 1
 	_earned_until_idle(f)
 	project = Technology.active_project(f.nation.technology)
-	_check(project.receipts.size() == 1 and project.receipts[0].phase_id == "grant_limited_original_settlement_mandate" and is_equal_approx(float(project.receipts[0].work_seconds), 300.0)
-		and order.receipts.size() == 1 and not Technology.scope_known(f.nation.technology, "N10"), "Actual300 current mandate work earns only the first phase")
+	var first_phase: bool = project.receipts.size() == 1 and project.receipts[0].phase_id == "grant_limited_original_settlement_mandate" and is_equal_approx(float(project.receipts[0].work_seconds), 300.0) \
+		and order.receipts.size() == 1 and not Technology.scope_known(f.nation.technology, "N10")
+	if not first_phase: # failure detail only: how the restarted administration ended
+		print("N10_DIAG first phase: " + str({"receipts": project.receipts, "order_receipts": order.receipts, "order_status": order.get("status"), "job_kind": admin_job.get("kind"),
+			"elapsed": admin_job.get("elapsed"), "paused": admin_job.get("paused"), "duration": admin_job.get("duration"), "restart": restart_seconds, "now": float(slot.control.logical_game_seconds),
+			"expires": order.payload.expires_game_seconds, "effective": f.orders._mandate_effective(order, true), "office_revision": order.payload.office_revision,
+			"current_revision": int(Settlement.offices(f.lab, true).get("revision", -1)), "head": Settlement.head_executor(f.lab, true), "local": order.payload.local_person_id,
+			"settlement_effective": Settlement.status(f.lab).get("effective"), "known": f.nation.technology.get("known"), "last_refused": f.lab.get_meta(&"last_refused_result", {}),
+			"job_cell": f.data.cell_from_index(int(admin_job.get("executor_cell", -1))), "job_hit": admin_job.get("executor_hit"), "person_start": start_facts, "person_before": last_facts, "person_after": _n10_person_facts(f, admin_job), "minute": f.data.site.get("minute")}))
+	_check(first_phase, "Actual300 current mandate work earns only the first phase")
 	_earned_depot_grant(f, {"stone": 1})
 	var geometry := _earned_road_preview(f, Vector2i(30, 25))
 	var road_cell: Vector2i = geometry.fixture_cell

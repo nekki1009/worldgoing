@@ -138,7 +138,10 @@ func _returned_next_tick(actor: TerrainTestCharacter, before: Dictionary, unknow
 		if not _check(float(hot_before.ko) == 1234.0 and float(hot.ko) == 1234.0 - game_seconds
 			and int(state.formal_person) == actor.person_id and int(state.current_person) == -1
 			and int(state.acting_person) == -1 and int(state.needs_attack_order) == 1 and int(state.commander_present) == 0
-			and events == [{"kind": 7, "person": -1, "other": actor.person_id}],
+			# 2026-12-08 aftercare: he has lain long past 10 game minutes (1234 of 14400 left), nobody fights and his faction
+			# has an able person, so the same step tends him: event 3 with no rescuer (-1). His knockout time is untouched.
+			and events == [{"kind": 7, "person": -1, "other": actor.person_id}, {"kind": 3, "person": actor.person_id, "other": -1}]
+			and float(hot_before.bandaged) == 0.0 and float(hot.bandaged) == 1.0,
 			label + " applies normal KO time and command loss only on the real step",
 			{"ko": hot.ko, "game_seconds": game_seconds, "formation": state, "events": events}): return false
 	if not _b8_keeps_originals(actor, before, before.metadata_bytes, label + " next step"): return false

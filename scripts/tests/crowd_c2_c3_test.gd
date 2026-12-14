@@ -356,6 +356,8 @@ func _save_flag_regression() -> bool:
 	var prior_mtime: int = FileAccess.get_modified_time(controller.save_path)
 	# FileAccess reports integral seconds; cross its resolution before exercising the clock.
 	await create_timer(1.05).timeout
+	# The check was written for an automatic save every 30 action seconds: start that close to the present interval.
+	controller._save_elapsed += controller.AUTO_SAVE_SECONDS - 30.0
 	for tick in range(930):
 		lab._advance_action_time(DT)
 		controller.finish_tick()
@@ -855,6 +857,7 @@ func _after_baseline_load(reference: Dictionary, baseline: String, checksum: Str
 	var current_sha := FileAccess.get_sha256(current_path) if FileAccess.file_exists(current_path) else ""
 	var current_mtime := FileAccess.get_modified_time(current_path) if FileAccess.file_exists(current_path) else 0
 	if current_mtime > 0: await create_timer(1.05).timeout
+	lab.site_controller._save_elapsed += lab.site_controller.AUTO_SAVE_SECONDS - 30.0 # as above: 30 seconds short of the next automatic save
 	for tick in range(900):
 		lab._advance_action_time(DT)
 		lab.site_controller.finish_tick()

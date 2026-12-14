@@ -26,6 +26,11 @@ func _run() -> void:
 		first.close()
 		second.close()
 	host.queue_free()
+	# Headless teardown: drop the shared raw scenes and contact source while the tree still runs, so the dummy
+	# renderer does not report "material is null" when static caches are freed at exit.
+	SharedSource.release_raw_cache()
+	TerrainArmy.release_contact_source()
+	await process_frame
 	await process_frame
 	print("site_crowd_raw_model_share_test PASS")
 	quit(0)

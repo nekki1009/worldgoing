@@ -1552,11 +1552,27 @@ static func cancel_siege_job(data: TerrainData, identity: String, team_id: int, 
 	if not _depot_can_receive(data, refund): return fail("STORAGE_FULL")
 	add_items(data.site.inventory, refund)
 	data.site.depot_items.version = int(data.site.depot_items.version) + 1
-	if field == "build": data.site.vehicles.erase(identity)
+	if field == "build":
+		data.site.vehicles.erase(identity)
+		release_finance_vehicle(data.site, identity)
 	else: vehicle["repair"] = {}
 	_refresh_siege_work_refs(data)
 	data.environment_revision += 1
 	return ok("已取消；受損器具不退建材", {"vehicle": identity, "refund": refund})
+
+## A vehicle that leaves this Site's vehicles also leaves any finance record that names it as a holder (pay source, tax
+## source, treasury); the organization rebinds on a later day. Without this SiteFinance.validate refused every later save
+## (CORRUPT_SAVE 財政來源車輛不存在). Found 2026-12-06: an NPC team's daily finance AI binds its first own vehicle, a siege
+## ram, as pay source; clearing the ram's wreck left the record (site_siege_last_wreck_event_guard_test gd_flight).
+## RegionTravel applies the same rule to vehicles that travel away.
+static func release_finance_vehicle(site: Dictionary, vehicle_id: String) -> void:
+	var site_id := str(site.get("id", ""))
+	for record: Variant in site.get("finance", {}).values():
+		if not record is Dictionary: continue
+		for field: String in ["pay_source", "tax_source", "treasury"]:
+			var source: Variant = record.get(field)
+			if source is Dictionary and str(source.get("kind", "")) == "vehicle" and str(source.get("site_id", "")) == site_id \
+				and str(source.get("vehicle_id", "")) == vehicle_id: record[field] = {}
 
 static func remove_siege_vehicle(data: TerrainData, identity: String, team_id: int, occupied: Callable = Callable(), preview: bool = false) -> Dictionary:
 	var vehicle: Dictionary = data.site.get("vehicles", {}).get(identity, {})
@@ -1569,6 +1585,7 @@ static func remove_siege_vehicle(data: TerrainData, identity: String, team_id: i
 		if occupied.is_valid() and bool(occupied.call(cell)): return fail("OCCUPIED")
 	if preview: return ok("原器具可依法清除")
 	data.site.vehicles.erase(identity)
+	release_finance_vehicle(data.site, identity)
 	if str(vehicle.kind) == "siege_tower": Env.rebuild_indexes(data)
 	_refresh_siege_work_refs(data)
 	data.environment_revision += 1
@@ -1590,6 +1607,7 @@ static func clear_siege_wreck(data: TerrainData, identity: String, worker_cell: 
 			and data.effective_height(cell) == data.effective_height(worker_cell) and data.can_step(worker_cell, cell): contact = true
 	if not contact: return fail("UNREACHABLE", "原本人須到殘骸外緣合法相鄰格")
 	data.site.vehicles.erase(identity)
+	release_finance_vehicle(data.site, identity)
 	if str(vehicle.kind) == "siege_tower": Env.rebuild_indexes(data)
 	_refresh_siege_work_refs(data)
 	data.environment_revision += 1
@@ -1611,6 +1629,17 @@ static func max_building_productivity() -> float:
 
 # Production minutes one work step adds; the SAME value advances production and,
 # for workshop batches, the batch's effective work.
+## A farm's production minutes per work minute on its served cells: the cells' average fertility / 60 (0.25 to 1.5) for
+## each of them. A field of a settlement that feeds its people (`meals`, the scenario villages) yields by its worker
+## instead, one production minute a work minute, as its long absences are settled (SiteResidentWork.daily_production;
+## 2026-11-26 A: watched, a village field gave 36 times that, so a village seen and unseen were not the same village).
+static func farm_productivity(data: TerrainData, feature: Dictionary, served: Array) -> float:
+	var settlement: Variant = data.site.get("settlement", {})
+	if settlement is Dictionary and int(settlement.get("meals", 0)) == 1 and int(feature.get("owner_faction", -1)) == int(settlement.get("owner_faction", -2)): return 1.0
+	var fertility := 0.0
+	for index: int in served: fertility += float(data.fertility[index])
+	return clampf(fertility / float(served.size()) / 60.0, 0.25, 1.5) * float(served.size())
+
 static func feature_production_minutes(minutes: float, water_ratio: float, productivity: float) -> float:
 	return minutes * water_ratio * productivity
 
@@ -1631,6 +1660,25 @@ static func feature_recipe(feature: Dictionary) -> Dictionary:
 		definition["recipe_name"] = str(definition.name)
 		definition["name"] = str(FEATURES[kind].name)
 	return definition
+
+## 聚落的田留種 (Nekki 2026-12-01, decision 1B, and 「也留」 for the fiber and fodder fields the same day): where a
+## settlement feeds its people, a field of its owner keeps one unit of a plain batch as seed: 8 grain -> 7 grain and 1
+## seed, 5 fiber -> 4 and 1 seed, 10 fodder -> 9 and 1 seed. No technology is asked. A batch of another recipe and a
+## batch of the technology tree (a trial, a protocol, an order) keep their own output. Seeds were only made by 適地留種
+## (F02), which nobody born in a scenario settlement can operate: a town's seven fields spent its 30 seeds in four days
+## and could never be sown again, while the same town unopened kept seed by formula.
+const FIELD_SEED_FROM := {"farm": "grain", "fiber_farm": "fiber", "fodder_farm": "fodder"}
+static func settlement_field_output(state: Dictionary, feature: Dictionary, output: Dictionary) -> Dictionary:
+	var settlement: Variant = state.get("settlement", {})
+	if not settlement is Dictionary or int(settlement.get("meals", 0)) != 1 or int(feature.get("owner_faction", -1)) != int(settlement.get("owner_faction", -2)): return output
+	var crop := str(FIELD_SEED_FROM.get(str(feature.get("kind", "")), ""))
+	if crop.is_empty() or not str(feature.get("recipe_id", "")).is_empty() or int(output.get(crop, 0)) < 2 or output.has("seeds"): return output
+	for field: String in ["tech_trial", "farm_trial_protocol", "technology_order", "technology_settlement_order"]:
+		if feature.has(field): return output
+	var kept: Dictionary = output.duplicate(true)
+	kept[crop] = int(kept[crop]) - 1
+	kept["seeds"] = 1
+	return kept
 
 static func _feature_operation_active(data: TerrainData, key: String) -> bool:
 	for zone: Dictionary in data.site.zones:
@@ -2618,14 +2666,23 @@ static func preview_build(data: TerrainData, kind: String, cells: Array[int], oc
 	var paid := _technology_material_source(data, selector, binding, checked.cost, original_source)
 	if not paid.ok: return paid
 	return checked
+## Runs in every construct work slice (ecology_feature_work_guard), so a large footprint is scanned every frame while it
+## is worked: no helper call for a plain in-range int, no temporary array per cell, a set for the existing footprint
+## (2026-12-06: 1.39 ms per slice on a 50x50 barracks). Set keys are the raw values: same int/float strictness as Array.has.
 static func ecology_build_guard(data: TerrainData, cells: Array, existing_key: String = "") -> Dictionary:
 	if not Env.ecology_active(data): return ok()
-	var existing: Array = data.site.get("features", {}).get(existing_key, {}).get("cells", []) if not existing_key.is_empty() else []
+	var existing := {}
+	if not existing_key.is_empty():
+		for value: Variant in data.site.get("features", {}).get(existing_key, {}).get("cells", []): existing[value] = true
+	var limit := data.size.x * data.size.y - 1
+	var resources_at: Dictionary = data.resources_at
 	for value: Variant in cells:
-		if not _building_integer(value, 0, data.size.x * data.size.y - 1): return fail("INVALID")
+		if not (value is int and int(value) >= 0 and int(value) <= limit) and not _building_integer(value, 0, limit): return fail("INVALID")
 		var index := int(value)
-		if existing.has(index): continue
-		for source: String in data.resources_at.get(index, []):
+		if not existing.is_empty() and existing.has(index): continue
+		var sources: Variant = resources_at.get(index)
+		if sources == null: continue
+		for source: String in sources:
 			var resource := Env.resource(data, source)
 			if int(resource.kind) in Env.ECOLOGY_KINDS and str(resource.get("eco_mode", "sustainable")) == "protected":
 				return fail("ECOLOGY_PROTECTED", "休養保護中的來源格禁止新增占地；已付工程與進度保留")
@@ -3306,14 +3363,43 @@ static func build_work(kind: String, cell_count: int) -> float:
 static func water_demand(feature: Dictionary) -> float:
 	var kind := str(feature.kind)
 	if not feature_usable(feature): return 0.0
-	var recipe_water := float(feature_recipe(feature).get("water", 0.0))
+	# The recipe's water is read without feature_recipe's deep copy of the whole definition, and the building spec's
+	# from a memo of building_spec, which reads nothing but its arguments and constants (2026-12-10: a village's water
+	# allocation asked every house and well for its demand every game minute, 24 s of a 120 s long-absence catch-up).
 	if int(feature.get("layout_version", 0)) == 0:
-		return recipe_water * (feature.cells.size() if kind in FARM_KINDS else 1)
-	var spec := building_spec(kind, _feature_options(feature))
+		return _feature_recipe_water(feature) * (feature.cells.size() if kind in FARM_KINDS else 1)
+	# The building spec is built only where its water is read (2026-12-10: every water allocation built it for every
+	# facility, a field's and a workshop's too, about 216,000 times in a village head's game day).
 	if kind in FARM_KINDS:
-		return recipe_water * mini(feature.cells.size(), FARM_WORK_SIDE * FARM_WORK_SIDE)
-	return recipe_water * building_productivity(feature) if FEATURES[kind].has("cycle") else float(spec.water)
+		return _feature_recipe_water(feature) * mini(feature.cells.size(), FARM_WORK_SIDE * FARM_WORK_SIDE)
+	if FEATURES[kind].has("cycle"): return _feature_recipe_water(feature) * building_productivity(feature)
+	return _building_spec_water(kind, _feature_options(feature))
 
+## feature_recipe(feature).get("water", 0.0): the recipe's own water where it names one, else the kind's.
+static func _feature_recipe_water(feature: Dictionary) -> float:
+	var kind := str(feature.get("kind", ""))
+	if not FEATURES.has(kind): return 0.0
+	var recipe := str(feature.get("recipe_id", ""))
+	if not recipe.is_empty():
+		if not FEATURE_RECIPES.get(kind, {}).has(recipe): return 0.0
+		var entry: Dictionary = FEATURE_RECIPES[kind][recipe]
+		if entry.has("water"): return float(entry.water)
+	return float(FEATURES[kind].get("water", 0.0))
+
+static var _building_spec_water_memo: Dictionary = {}
+
+## float(building_spec(kind, options).water), kept by the kind and the options' values. A spec that fails is not kept
+## and fails as before.
+static func _building_spec_water(kind: String, options: Dictionary) -> float:
+	var key := [kind, options]
+	var kept: Variant = _building_spec_water_memo.get(key)
+	if kept != null: return kept
+	var spec := building_spec(kind, options)
+	var water := float(spec.water)
+	if spec.get("ok") == true:
+		if _building_spec_water_memo.size() >= 512: _building_spec_water_memo.clear()
+		_building_spec_water_memo[[kind, options.duplicate(true)]] = water
+	return water
 static func cancel_feature(data: TerrainData, key: String, occupied: Callable = Callable(), requester_faction: int = -1) -> Dictionary:
 	if _ship_runtime_pending(data): return fail("BUSY", "原固定目標仍待補算或交接；暫不能接受新設施操作")
 	if not data.site.features.has(key):
@@ -3879,6 +3965,22 @@ static func feature_work_slots(data: TerrainData, feature: Dictionary) -> Array[
 			result.append({"slot": result.size(), "cell": data.index(cell), "service_cells": service})
 	return result
 
+## feature_work_slots for the work preflight, which only reads them. A farm's or pasture's slots depend on its cells
+## and the map width alone, so equal cells give equal slots; they are kept by value (2026-11-28, town frame time: each
+## work preflight cut the field into slots again, 0.8 ms a frame). Shipyards and other features are not kept.
+static var _preflight_slot_cache: Dictionary = {}
+
+static func _preflight_work_slots(data: TerrainData, feature: Dictionary) -> Array[Dictionary]:
+	if feature.has("technology_shipyard_work") or int(feature.get("layout_version", 0)) != BUILDING_LAYOUT_VERSION or str(feature.kind) not in FARM_KINDS + PASTURE_KINDS or not feature.get("cells") is Array:
+		return feature_work_slots(data, feature)
+	var key := [data.size, feature.cells]
+	var cached: Variant = _preflight_slot_cache.get(key)
+	if cached != null: return cached
+	if _preflight_slot_cache.size() >= 512: _preflight_slot_cache.clear()
+	var slots := feature_work_slots(data, feature)
+	_preflight_slot_cache[[data.size, feature.cells.duplicate()]] = slots
+	return slots
+
 static func work_claim_key(task: Dictionary) -> String:
 	var target := str(task.get("target", ""))
 	var slot := int(task.get("work_slot", -1))
@@ -3924,7 +4026,9 @@ static func set_camp_operating_task(data: TerrainData, task: Dictionary) -> void
 static func _operating_slots(data: TerrainData, key: String, feature: Dictionary) -> Array[Dictionary]:
 	var assigned: Dictionary = data.get_meta(&"site_operating_slots", {}).get(key, {})
 	var result: Array[Dictionary] = []
-	var slots := feature_work_slots(data, feature)
+	# The kept slots (_preflight_work_slots: equal cells give equal slots); every caller only reads them (2026-12-10:
+	# water allocation cut each field into slots again every game minute, 10 s of a village's 120 s catch-up).
+	var slots := _preflight_work_slots(data, feature)
 	for slot: Dictionary in slots:
 		if assigned.has(int(slot.slot)):
 			result.append(slot)
@@ -3958,7 +4062,20 @@ static func feature_production_info(data: TerrainData, key: String) -> Dictionar
 		output["work_seconds"] = float(feature.production) * 60.0
 	return output
 
+## Private toggle: only the equivalence test (scenario_route_blocker_parity_test) turns the reach memo off.
+static var reach_flood_test_enabled := true
+## Private toggle: only the equivalence tests turn the pocket check off (scenario_route_blocker_parity_test,
+## site_depot_yield_crowd_test).
+static var reach_pocket_test_enabled := true
+## The most cells _work_cell_pocket looks at before it leaves the question to the search.
+const REACH_POCKET_CELLS := 24
+
 static func choose_task(data: TerrainData, from: Vector2i, occupied: Callable = Callable(), worker_override: Variant = null, cargo_override: Variant = null, excluded_targets: Dictionary = {}, worker_faction: int = -1) -> Dictionary:
+	# One choice asks about many work places from the same cell, with nothing moving in between. The first place that
+	# cannot be reached has made its search visit every cell that can be; the later places are looked up in that set
+	# (_reachable_work, TerrainData.flood_reached) instead of searched for again: the same answers. A worker whose places
+	# were all out of reach flooded the Site once per place on every retry (2026-12-01).
+	var flood: Variant = {} if reach_flood_test_enabled else null
 	var worker: Dictionary = data.site.worker if worker_override == null else worker_override
 	var cargo: Dictionary = worker.cargo if cargo_override == null else cargo_override
 	if inventory_size(cargo) > 0:
@@ -3968,7 +4085,7 @@ static func choose_task(data: TerrainData, from: Vector2i, occupied: Callable = 
 		var candidates: Array[Vector2i] = [depot]
 		for direction: Vector2i in TerrainData.DIRECTIONS:
 			candidates.append(depot + direction)
-		var destination := _reachable_work(data, from, candidates, occupied)
+		var destination := _reachable_work(data, from, candidates, occupied, flood)
 		if destination.x < 0:
 			return fail("UNREACHABLE", "回營地路線受阻")
 		return ok("運回營地", {"target": "depot", "action": "deposit", "cell": data.index(destination)})
@@ -4002,7 +4119,7 @@ static func choose_task(data: TerrainData, from: Vector2i, occupied: Callable = 
 					clearing_pending = true
 					if excluded_targets.has(source_key):
 						continue
-					var clear_cell := _reachable_work(data, from, Env.work_cells(data, source_key), occupied)
+					var clear_cell := _reachable_work(data, from, Env.work_cells(data, source_key), occupied, flood)
 					if clear_cell.x >= 0:
 						return ok("施工前清理", {"target": source_key, "action": "clear", "cell": data.index(clear_cell), "zone": zone_index})
 					return fail("UNREACHABLE", "施工前清理")
@@ -4034,7 +4151,7 @@ static func choose_task(data: TerrainData, from: Vector2i, occupied: Callable = 
 				var claim := {"target": "feature:" + key, "action": str(zone.action), "work_slot": int(slot.slot)}
 				if excluded_targets.has(work_claim_key(claim)):
 					continue
-				var destination := _reachable_work(data, from, [data.cell_from_index(int(slot.cell))], occupied)
+				var destination := _reachable_work(data, from, [data.cell_from_index(int(slot.cell))], occupied, flood)
 				if destination.x >= 0:
 					return ok("前往" + str(FEATURES[str(feature.kind)].name), {"target": "feature:" + key,
 						"action": str(zone.action), "cell": data.index(destination), "zone": zone_index, "work_slot": int(slot.slot)})
@@ -4064,21 +4181,52 @@ static func choose_task(data: TerrainData, from: Vector2i, occupied: Callable = 
 				continue
 			if data.feature_at[int(r.cell)] != 0 and not (Env.ecology_active(data) and int(r.kind) in Env.POPULATION_KINDS):
 				continue
-			var destination := _reachable_work(data, from, Env.work_cells(data, key), occupied)
+			var destination := _reachable_work(data, from, Env.work_cells(data, key), occupied, flood)
 			if destination.x >= 0:
 				return ok("前往" + str(Env.NAMES[int(r.kind)]), {"target": key, "action": "survey" if not bool(r.discovered) else str(zone.action),
 					"cell": data.index(destination), "zone": zone_index})
 	return fail("NO_TARGET", "無可用工作／等待資源恢復")
 
-static func _reachable_work(data: TerrainData, from: Vector2i, candidates: Array[Vector2i], occupied: Callable) -> Vector2i:
+## `flood` (optional, a Dictionary one caller shares between its calls from the same `from` with the same `occupied`):
+## the cells a failed search reached, so that a later candidate is looked up instead of searched for (choose_task).
+static func _reachable_work(data: TerrainData, from: Vector2i, candidates: Array[Vector2i], occupied: Callable, flood: Variant = null) -> Vector2i:
 	var sorted := candidates.duplicate()
 	sorted.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.distance_squared_to(from) < b.distance_squared_to(from))
 	for candidate: Vector2i in sorted:
 		if not data.is_walkable(candidate) or (occupied.is_valid() and bool(occupied.call(candidate))):
 			continue
-		if candidate == from or not data.path_between(from, candidate, occupied).is_empty():
+		if candidate == from: return candidate
+		if flood is Dictionary and flood.has("reached") and flood.get("start") == from:
+			if data.flood_reached(flood, candidate): return candidate
+			continue
+		if reach_pocket_test_enabled and _work_cell_pocket(data, from, candidate, occupied): continue
+		if not data.path_between(from, candidate, occupied, Callable(), flood).is_empty():
 			return candidate
 	return Vector2i(-1, -1)
+
+## Whether `goal` lies in a small pocket no route from `from` enters: the cells a route's last steps could cross,
+## searched backwards from the goal under path_between's own rules (a step into a cell needs can_step, and every cell
+## entered but the start is free of `occupied`), close without meeting `from` within REACH_POCKET_CELLS. Then
+## path_between finds nothing, and says so only after visiting every cell `from` can reach. A larger region, or one
+## that meets `from`, is left to the search (false).
+## 2026-12-09, the soak's 37-person town: four idle workers stood on the four cells beside the depot; five carriers
+## asked for the depot once a game minute and each search visited the 9,502 cells of the Site (15 s of a game hour).
+static func _work_cell_pocket(data: TerrainData, from: Vector2i, goal: Vector2i, occupied: Callable) -> bool:
+	var seen := {goal: true}
+	var pending: Array[Vector2i] = [goal]
+	var head := 0
+	while head < pending.size():
+		var current := pending[head]
+		head += 1
+		for direction: Vector2i in TerrainData.DIRECTIONS:
+			var near := current + direction
+			if seen.has(near) or not data.can_step(near, current): continue
+			if near == from: return false
+			if occupied.is_valid() and bool(occupied.call(near)): continue
+			if pending.size() >= REACH_POCKET_CELLS: return false
+			seen[near] = true
+			pending.append(near)
+	return true
 
 static func assign_task(data: TerrainData, task: Dictionary, worker_override: Variant = null) -> void:
 	var worker: Dictionary = data.site.worker if worker_override == null else worker_override
@@ -4183,6 +4331,12 @@ static func advance(data: TerrainData, real_seconds: float, worker_ready: bool =
 	# Float residue below the clock epsilon is the same finished combat; left in place it reaches the native begin
 	# window as a sub-representable prefix that makes no progress (site_fire_native_admission_test, DIAG8).
 	if float(data.site.combat_left) <= 0.000000000001: data.site["combat_left"] = 0.0
+	# The minute clock keeps its 1e-8 minute floor and closes a minute within 1e-8 minutes of its end, as it always did:
+	# both absorb the float residue of the Region clock's game/action round trip, so a live Site and a cold Site replaying
+	# its journal see the same minute boundaries. Counting every window and closing only at the end (2026-11-28,
+	# 190d3fd/d086f8d) left residues that no step could take (a 1e-9 s piece below the action epsilon: a band's route
+	# stood the world still, a cold village refused its journal REGION_OWNER_UNCLIPPED_ENDPOINT) and was reverted
+	# 2026-11-29. What the floor drops the supply ledgers no longer keep: TerrainLab._reanchor_supply_ledgers.
 	while minutes > 0.00000001:
 		var slice := minf(minutes, 1.0 - float(data.site.phase))
 		data.site["phase"] = float(data.site.phase) + slice
@@ -4509,7 +4663,7 @@ static func _feature_work(data: TerrainData, key: String, minutes: float, occupi
 	var water: Dictionary = data.site.water_status.get(key, {})
 	if not service.is_empty():
 		water = water.get("slots", {}).get(str(slot_id), {})
-	var demand := float(water.get("demand", water_demand(feature)))
+	var demand := float(water["demand"]) if water.has("demand") else water_demand(feature)
 	var water_ratio := 1.0
 	if demand > 0.0:
 		water_ratio = clampf(float(water.get("supplied", 0.0)) / demand, 0.0, 1.0)
@@ -4521,11 +4675,7 @@ static func _feature_work(data: TerrainData, key: String, minutes: float, occupi
 		return
 	var productivity := 1.0
 	if kind in FARM_KINDS:
-		var fertility_total := 0.0
-		var served: Array = feature.cells if service.is_empty() else service
-		for index: int in served:
-			fertility_total += float(data.fertility[index])
-		productivity = clampf(fertility_total / float(served.size()) / 60.0, 0.25, 1.5) * float(served.size())
+		productivity = farm_productivity(data, feature, feature.cells if service.is_empty() else service)
 	elif kind in PASTURE_KINDS and not service.is_empty():
 		var total_service := 0
 		for slot: Dictionary in _operating_slots(data, key, feature):
@@ -4974,15 +5124,23 @@ static func house_layout(data: TerrainData, key: String) -> Dictionary:
 	if str(feature.get("kind", "")) != "house" or int(feature.get("layout_version", 0)) != BUILDING_LAYOUT_VERSION:
 		return fail("NO_HOUSE", "需已知住宅布局")
 	var entrance := int(feature.get("entrance", -1))
+	# The door cells and the other buildings' entrances are read once (2026-11-27: a town's housing attendance spent 2 ms
+	# a frame rescanning every feature for every door cell; the same cells come out).
+	var doors: Array[Dictionary] = _house_doors(data, feature)
+	# Only a door's own index is ever looked up, so only entrances on a door are kept (the same answer).
+	var door_indexes := {}
+	for pair: Dictionary in doors: door_indexes[data.index(pair.cell)] = true
+	var other_entrances := {}
+	for other_key: String in data.site.features:
+		if other_key == key: continue
+		var other_entrance := int(data.site.features[other_key].get("entrance", -1))
+		if door_indexes.has(other_entrance): other_entrances[other_entrance] = true
 	var candidates := {}
-	for pair: Dictionary in _building_entrances(data, feature.cells, int(feature.quarter)):
+	for pair: Dictionary in doors:
 		var cell: Vector2i = pair.cell
 		var index := data.index(cell)
 		if not data.is_walkable(cell) or data.effective_height(cell) != int(feature.level) or int(data.feature_at[index]) != 0 or index == int(data.site.depot_cell): continue
-		var occupied_entry := false
-		for other_key: String in data.site.features:
-			if other_key != key and int(data.site.features[other_key].get("entrance", -1)) == index: occupied_entry = true; break
-		if not occupied_entry: candidates[index] = true
+		if not other_entrances.has(index): candidates[index] = true
 	var connected := {}
 	var pending: Array[int] = []
 	if candidates.has(entrance): connected[entrance] = true; pending.append(entrance)
@@ -4998,10 +5156,24 @@ static func house_layout(data: TerrainData, key: String) -> Dictionary:
 			connected[index] = true
 			pending.append(index)
 	var slots: Array[int] = []
-	for pair: Dictionary in _building_entrances(data, feature.cells, int(feature.quarter)):
+	for pair: Dictionary in doors:
 		var index := data.index(pair.cell)
 		if index != entrance and connected.has(index): slots.append(index)
 	return ok("住宅門前休息布局", {"id": key, "complete": str(feature.get("stage", "")) == "complete", "entry": data.cell_from_index(entrance), "slots": slots, "capacity": slots.size()})
+
+## A house's door list is a pure function of its cells, its quarter and the map size; it is kept by value (perf
+## 2026-12-08: housing attendance and returns asked house layouts ~55,000 times a game day in a town, each time cutting
+## and sorting the doors again). house_layout only reads the list.
+static var _house_door_cache: Dictionary = {}
+
+static func _house_doors(data: TerrainData, feature: Dictionary) -> Array[Dictionary]:
+	if not feature.get("cells") is Array: return _building_entrances(data, feature.cells, int(feature.quarter))
+	var cached: Variant = _house_door_cache.get([data.size, int(feature.quarter), feature.cells])
+	if cached != null: return cached
+	if _house_door_cache.size() >= 512: _house_door_cache.clear()
+	var doors := _building_entrances(data, feature.cells, int(feature.quarter))
+	_house_door_cache[[data.size, int(feature.quarter), feature.cells.duplicate()]] = doors
+	return doors
 
 static func _housing_in_use(data: TerrainData, key: String) -> bool:
 	for registered: Dictionary in data.site.get("housing", {}).values():
@@ -5024,6 +5196,10 @@ const FIRE_HZ := 5
 const FIRE_MAX_STEP := 2147483647
 const FIRE_Q := 1024
 const FIRE_EPS := 0.000000001
+## A weather wind is a Vector2, single precision: a storm's full-strength wind (SiteClimate.wind, length 1) reads back as
+## doubles whose squares sum to as much as 1 + 5e-8 (found 2026-12-11: two worlds stopped saving at the first June storm,
+## wind 0.43837118148803711, -0.89879405498504639, 1.000000046 squared). Its length is checked to this tolerance.
+const FIRE_WIND_EPS := 0.000001
 
 static func _fire_time_valid(action_time: float) -> bool:
 	return is_finite(action_time) and action_time >= 0.0 and action_time * FIRE_HZ <= float(FIRE_MAX_STEP)
@@ -6368,7 +6544,7 @@ static func _fire_commit_inventory_preview(data: TerrainData, state: Dictionary,
 
 static func fire_set_weather(data: TerrainData, action_time: float, wind: Vector2, rain: float, drying: float = 0.02) -> Dictionary:
 	if data == null or not _fire_time_valid(action_time) or not is_finite(wind.x) or not is_finite(wind.y) \
-		or wind.length_squared() > 1.0 + FIRE_EPS or not is_finite(rain) or rain < 0.0 or rain > 1.0 \
+		or float(wind.x) * float(wind.x) + float(wind.y) * float(wind.y) > 1.0 + FIRE_WIND_EPS or not is_finite(rain) or rain < 0.0 or rain > 1.0 \
 		or not is_finite(drying) or drying < 0.0 or drying > 1.0: return fail("INVALID_WEATHER")
 	if bool(data.site.get("paused", false)): return fail("PAUSED_SITE")
 	if data.site.has("fire") and not _fire_state_valid(data): return fail("FIRE_VERSION")
@@ -6676,6 +6852,12 @@ static func validate_fire_snapshot(data: TerrainData, raw: Variant, action_curso
 		or not _building_number(raw.observed_action_end, 0.0, float(FIRE_MAX_STEP) / FIRE_HZ) \
 		or absf(float(raw.observed_action_end) - action_cursor) > FIRE_EPS \
 		or int(raw.step_index) != floori(action_cursor * FIRE_HZ + FIRE_EPS): return fail("INVALID_FIRE_BARRIER")
+	# Rows stamped at the observed end (a weather change, a work input, a contact) stay valid when the cursor the load
+	# reads is a rounding below it: a loaded Site's cursor is fire_settlement.action_seconds, which the barrier above lets
+	# differ from observed_action_end by FIRE_EPS, and a JSON read can move a saved time by one unit. The captain's village
+	# saved on day 423 with its last weather row at the observed end and the settlement one ULP (7.3e-12 s) below it, and
+	# the save was refused on load, INVALID_FIRE_WEATHER (found 2026-12-13).
+	var stamped_end := maxf(action_cursor, float(raw.observed_action_end))
 	for field: String in ["receipt_ids", "units", "active", "contacts", "repair_generations"]:
 		if not raw[field] is Dictionary or raw[field].size() > 65536: return fail("INVALID_FIRE_COLLECTION")
 	var state: Dictionary = raw.duplicate(true)
@@ -6697,7 +6879,7 @@ static func validate_fire_snapshot(data: TerrainData, raw: Variant, action_curso
 		if not _building_integer(contact.projectile_id, 1, 2147483647) or key != "arrow:%d" % int(contact.projectile_id) or contact.event_id != key \
 			or not contact.unit_key is String or not state.units.has(contact.unit_key) or not _building_integer(contact.generation, 1, 2147483647) \
 			or int(contact.generation) != int(state.units[contact.unit_key].generation) \
-			or not _building_number(contact.start_action, 0.0, action_cursor) or not _building_number(contact.end_action, 0.0, float(FIRE_MAX_STEP) / FIRE_HZ) \
+			or not _building_number(contact.start_action, 0.0, stamped_end) or not _building_number(contact.end_action, 0.0, float(FIRE_MAX_STEP) / FIRE_HZ) \
 			or float(contact.end_action) <= maxf(float(contact.start_action), float(state.step_index) / FIRE_HZ) \
 			or not _building_number(contact.budget, FIRE_EPS, 1.0e12) or not _building_number(contact.rate, FIRE_EPS, 1.0e12) \
 			or not state.active.has(contact.unit_key) \
@@ -6709,10 +6891,10 @@ static func validate_fire_snapshot(data: TerrainData, raw: Variant, action_curso
 		if not state.units.has(key) or str(state.units[key].kind) != "feature" or not _building_integer(raw.repair_generations[key], 1, int(state.units[key].generation)):
 			return fail("INVALID_FIRE_REPAIR")
 		state.repair_generations[key] = int(raw.repair_generations[key])
-	var work := _validate_fire_inputs_snapshot(state, action_cursor)
+	var work := _validate_fire_inputs_snapshot(state, stamped_end)
 	if not work.ok: return work
 	if state.has("weather"):
-		var weather := _validate_fire_weather_snapshot(state.weather, action_cursor)
+		var weather := _validate_fire_weather_snapshot(state.weather, stamped_end)
 		if not weather.ok: return weather
 		state["weather"] = weather.weather
 	if state.has("smoke"):
@@ -6816,7 +6998,7 @@ static func _validate_fire_weather_snapshot(raw: Variant, action_cursor: float) 
 		if not _fire_snapshot_keys(row, ["action_time", "wind_x", "wind_y", "rain", "drying"]) \
 			or not _building_number(row.action_time, 0.0, action_cursor) or float(row.action_time) < last \
 			or not _building_number(row.wind_x, -1.0, 1.0) or not _building_number(row.wind_y, -1.0, 1.0) \
-			or float(row.wind_x) * float(row.wind_x) + float(row.wind_y) * float(row.wind_y) > 1.0 + FIRE_EPS \
+			or float(row.wind_x) * float(row.wind_x) + float(row.wind_y) * float(row.wind_y) > 1.0 + FIRE_WIND_EPS \
 			or not _building_number(row.rain, 0.0, 1.0) or not _building_number(row.drying, 0.0, 1.0): return fail("INVALID_FIRE_WEATHER")
 		last = float(row.action_time)
 	if float(raw.history[0].action_time) != 0.0: return fail("INVALID_FIRE_WEATHER_GENESIS")
@@ -7011,7 +7193,9 @@ static func _technology_actions(data: TerrainData) -> Variant:
 static func _technology_policy(data: TerrainData) -> Dictionary:
 	if not data.site.has("world_pin"): return TechnologyPolicy.new_policy()
 	var pin: Variant = data.site.world_pin
-	if not pin is Dictionary or not Technology.integer(pin.get("format"), 1, 2): return fail("INVALID_TECH_POLICY", "原固定世界政策容器失效")
+	# An author-map world (format 3, P5B) keeps the policy of a new world (format 2); before 2026-11-26 it was refused here
+	# and nobody in a scenario world could work on a live Site.
+	if not pin is Dictionary or not Technology.integer(pin.get("format"), 1, 3): return fail("INVALID_TECH_POLICY", "原固定世界政策容器失效")
 	return TechnologyPolicy.candidate(pin, int(pin.format) == 1)
 
 static func work_preflight(data: TerrainData, task: Dictionary, cargo: Dictionary, carry_limit: int, worker_faction: int, original_identity: int = 0, occupied: Callable = Callable(), checked_prefix: Dictionary = {}) -> Dictionary:
@@ -7141,7 +7325,7 @@ static func _work_preflight(data: TerrainData, task: Dictionary, cargo: Dictiona
 	var service: Array = []
 	var slot := int(task.get("work_slot", -1))
 	if action == "operate" and int(feature.get("layout_version", 0)) == BUILDING_LAYOUT_VERSION and (kind in FARM_KINDS + PASTURE_KINDS or feature.has("technology_shipyard_work")):
-		var slots := feature_work_slots(data, feature)
+		var slots := _preflight_work_slots(data, feature)
 		if slot < 0 or slot >= slots.size(): return fail("UNREACHABLE")
 		expected = int(slots[slot].cell)
 		service = slots[slot].service_cells
@@ -7199,7 +7383,7 @@ static func _work_preflight(data: TerrainData, task: Dictionary, cargo: Dictiona
 	if action != "operate" or feature.has("pending_build") or feature.has("repair"): return fail("BUSY")
 	if not definition.has("cycle"): return fail("NO_TARGET")
 	if feature.has("species") and (int(feature.residents) > grazing_capacity(data, feature.cells) or int(feature.residents) < (2 if str(feature.species) == "horse" else 1)): return fail("NO_RESIDENTS")
-	var recipe_guard := technology_batch_operator_guard(data, key, feature, task, original_identity) if checked_prefix.is_empty() else ok("原真实起点资格只准此held前缀", {"operator_id": original_identity})
+	var recipe_guard := technology_batch_operator_guard(data, key, feature, task, original_identity, person) if checked_prefix.is_empty() else ok("原真实起点资格只准此held前缀", {"operator_id": original_identity})
 	if not recipe_guard.ok: return recipe_guard
 	if operating_projection_only:
 		var projection_inputs: Dictionary = _production_input_preflight(data, feature, key, definition, cargo, carry_limit)
@@ -7207,16 +7391,15 @@ static func _work_preflight(data: TerrainData, task: Dictionary, cargo: Dictiona
 		return ok("只准原Camp供水投影；仍須完整含水預檢", {"operating_slot_projection": true})
 	var water: Dictionary = data.site.get("water_status", {}).get(key, {})
 	if not service.is_empty(): water = water.get("slots", {}).get(str(slot), {})
-	var demand := float(water.get("demand", water_demand(feature)))
+	# The default is computed only when the status has no demand (a .get default is evaluated on every call; 2026-11-28).
+	var demand := float(water["demand"]) if water.has("demand") else water_demand(feature)
 	var ratio := clampf(float(water.get("supplied", 0.0)) / demand, 0.0, 1.0) if demand > 0.0 else 1.0
 	if ratio <= 0.0: return fail("NO_WATER")
 	var productivity := 1.0
 	if kind in FARM_KINDS:
-		var fertility := 0.0
 		var served: Array = feature.cells if service.is_empty() else service
 		if served.is_empty(): return fail("NO_WORK_CELLS")
-		for index: int in served: fertility += float(data.fertility[index])
-		productivity = clampf(fertility / float(served.size()) / 60.0, 0.25, 1.5) * float(served.size())
+		productivity = farm_productivity(data, feature, served)
 	elif kind in PASTURE_KINDS and not service.is_empty():
 		var total_service := 0
 		for original_slot: Dictionary in _operating_slots(data, key, feature): total_service += original_slot.service_cells.size()
@@ -7541,10 +7724,12 @@ static func _technology_payment_source(data: TerrainData, feature: Dictionary, k
 # REPLACE pay_feature_inputs body; the optional task argument preserves callers.
 
 
-static func technology_batch_operator_guard(data: TerrainData, key: String, feature: Dictionary, task: Dictionary, original_identity: int = 0) -> Dictionary:
+## `known_operator`: the caller's own actions._technology_operator_for_task(task, original_identity) from this same
+## preflight, nothing written since (2026-11-28, town frame time: the work preflight looked the operator up twice).
+static func technology_batch_operator_guard(data: TerrainData, key: String, feature: Dictionary, task: Dictionary, original_identity: int = 0, known_operator: Variant = null) -> Dictionary:
 	var token: Dictionary = feature.get("tech_trial", {})
 	var actions: Variant = _technology_actions(data)
-	var person: Dictionary = actions._technology_operator_for_task(task, original_identity) if actions != null else {}
+	var person: Dictionary = known_operator if known_operator is Dictionary else actions._technology_operator_for_task(task, original_identity) if actions != null else {}
 	if not token.is_empty():
 		if person.is_empty() or int(person.person_id) != int(token.person.person_id) or feature.get("tech_batch", {}).get("token", token) != token: return fail("WAITING", "原具名試作者未在本工位；本項目整批暫停")
 		if actions == null or not actions.has_method("technology_phase_active_guard"): return fail("UNSUPPORTED")
@@ -7620,7 +7805,7 @@ static func prepare_feature_output(data: TerrainData, feature: Dictionary, worke
 	if key.is_empty() or not bool(feature.get("batch_paid", false)): return fail("STALE_SOURCE")
 	var definition := feature_recipe(feature)
 	if definition.is_empty() or not definition.has("cycle") or float(feature.get("production", 0.0)) + 0.00000001 < float(definition.cycle): return fail("WAITING")
-	var output: Dictionary = definition.get("output", {})
+	var output: Dictionary = settlement_field_output(data.site, feature, definition.get("output", {}))
 	var products := _technology_output_products(definition)
 	if products.size() != definition.get("output_items", []).size(): return fail("INVALID", "原製品定義非法；已付批次保留")
 	var ledger: Dictionary = feature.get("tech_batch", {})
@@ -7670,7 +7855,7 @@ static func prepare_feature_output(data: TerrainData, feature: Dictionary, worke
 		if receipt.is_empty(): return fail("STALE_SOURCE", "原農事試驗須有真原paid/output完成收據")
 		protocol_prepared = prepare_farm_trial_protocol_output(data, key, feature, worker, person, receipt)
 		if not protocol_prepared.ok: return protocol_prepared
-	return ok("", {"feature_key": key, "farm_protocol": protocol_prepared.packet, "state_ref": data.site, "feature_ref": feature, "feature_before": feature.duplicate(true), "worker_ref": worker,
+	return ok("", {"feature_key": key, "operator": original_identity, "farm_protocol": protocol_prepared.packet, "state_ref": data.site, "feature_ref": feature, "feature_before": feature.duplicate(true), "worker_ref": worker,
 		"cargo_ref": cargo, "cargo_before": cargo.duplicate(true), "output": output.duplicate(true), "products": item_prepared,
 		"holder_ref": holder, "holder_before": holder.duplicate(true), "receipt": receipt, "phase": phase_prepared, "actions": actions, "nation": nation_prepared, "public_operation": public_prepared, "military_operation": military_prepared, "settlement_operation": processing_prepared})
 
@@ -7682,8 +7867,11 @@ static func publish_feature_output(data: TerrainData, prepared: Dictionary) -> v
 	if deposit.is_empty():
 		# 軍餉與稅收 P2: a settlement building's batch pays its production tax as it is published (only with a levy).
 		var kept: Dictionary = prepared.output
+		# 產出三成歸戶 (civilian plan §4.4): a household working its own main job keeps its share of the food first.
+		if data.site.get("settlement") is Dictionary and int(data.site.settlement.get("meals", 0)) == 1:
+			kept = (load("res://scripts/terrain_lab/site_resident_life.gd") as Script).call("share_batch", data.site, str(prepared.get("feature_key", "")), int(prepared.get("operator", 0)), kept)
 		if data.site.has("finance") and not str(prepared.get("feature_key", "")).is_empty():
-			kept = (load("res://scripts/terrain_lab/site_produce_tax.gd") as Script).call("levy", data, str(prepared.feature_key), prepared.feature_ref, prepared.output)
+			kept = (load("res://scripts/terrain_lab/site_produce_tax.gd") as Script).call("levy", data, str(prepared.feature_key), prepared.feature_ref, kept)
 		add_items(prepared.cargo_ref, kept)
 	else:
 		add_items(deposit.cargo, prepared.output)
@@ -10699,7 +10887,7 @@ static func _farm_trial_protocol_capture_paid(data: TerrainData, key: String, fe
 
 static func _farm_trial_protocol_conditions(data: TerrainData, key: String, feature: Dictionary, slot: int) -> Dictionary:
 	var water: Dictionary = data.site.get("water_status", {}).get(key, {}).get("slots", {}).get(str(slot), {})
-	var demand: float = float(water.get("demand", water_demand(feature)))
+	var demand: float = float(water["demand"]) if water.has("demand") else water_demand(feature)
 	var ratio: float = clampf(float(water.get("supplied", 0.0)) / demand, 0.0, 1.0) if demand > 0.0 else 1.0
 	var soil: Array[Dictionary] = []
 	for cell: int in feature_work_slots(data, feature)[slot].service_cells: soil.append({"cell": cell, "fertility": float(data.fertility[cell])})
@@ -11638,6 +11826,7 @@ static func _water_allocation_candidate(data: TerrainData, priority: Array) -> D
 	var pump_sources := {}
 	var keys: Array = data.site.features.keys()
 	keys.sort()
+	var supply := -1.0
 	for key: String in data.site.water_links:
 		if not data.site.features.has(key):
 			continue
@@ -11647,8 +11836,10 @@ static func _water_allocation_candidate(data: TerrainData, priority: Array) -> D
 			var cell := data.cell_from_index(int(feature.cells[0]))
 			source = "ground:%d:%d" % [floori(float(cell.x) / 16.0), floori(float(cell.y) / 16.0)]
 		pump_sources[key] = source
-		budgets[source] = (2.0 if str(feature.kind) == "well" else 6.0) * Season.supply_factor(data) # TC8: drought ×0.7
+		if supply < 0.0: supply = Season.supply_factor(data)
+		budgets[source] = (2.0 if str(feature.kind) == "well" else 6.0) * supply # TC8: drought ×0.7
 	var consumers: Array[String] = _water_consumer_order(data, keys, priority)
+	var link_sets := _water_link_sets(data)
 	var water_status := {}
 	for key: String in consumers:
 		var requests: Array[Dictionary] = []
@@ -11677,7 +11868,8 @@ static func _water_allocation_candidate(data: TerrainData, priority: Array) -> D
 			for pump_key: String in pump_sources:
 				# A remote field worker needs a real water route to that work
 				# position; a wet entrance does not irrigate an entire hectare.
-				if not data.site.water_links[pump_key].has(int(request.target)):
+				var reach: Variant = link_sets.get(pump_key)
+				if not (reach.has(int(request.target)) if reach != null else data.site.water_links[pump_key].has(int(request.target))):
 					continue
 				var source := str(pump_sources[pump_key])
 				var portion := minf(demand - supplied, float(budgets[source]))
@@ -11691,6 +11883,41 @@ static func _water_allocation_candidate(data: TerrainData, priority: Array) -> D
 				status.slots[str(request.slot)] = {"demand": demand, "supplied": supplied}
 		water_status[key] = status
 	return water_status
+
+## Water allocation asks, for every consumer and every pump, whether the pump's link cells reach the consumer's cell:
+## a linear search of a few hundred cells, every game minute (2026-12-10: about 7 s of a village's 120 s long-absence
+## catch-up, 85,000 allocations). The cells change only when rebuild_water replaces water_links, so a set of each
+## pump's cells is kept against that same dictionary, the same arrays and their sizes; a pump whose cells are not all
+## int keeps the array search (the set answers exactly as Array.has does for ints).
+static func _water_link_sets(data: TerrainData) -> Dictionary:
+	var links: Dictionary = data.site.get("water_links", {})
+	var kept: Dictionary = data.get_meta(&"site_water_link_sets", {})
+	if is_same(kept.get("links"), links) and kept.arrays.size() == links.size():
+		var same := true
+		for key: Variant in links:
+			var cells: Variant = links[key]
+			if not kept.arrays.has(key) or not is_same(kept.arrays[key], cells) or cells is Array and int(kept.sizes[key]) != cells.size():
+				same = false
+				break
+		if same: return kept.sets
+	var arrays := {}
+	var sizes := {}
+	var sets := {}
+	for key: Variant in links:
+		var cells: Variant = links[key]
+		arrays[key] = cells
+		sizes[key] = cells.size() if cells is Array else -1
+		if not cells is Array: continue
+		var reach := {}
+		var exact := true
+		for cell: Variant in cells:
+			if not cell is int:
+				exact = false
+				break
+			reach[cell] = true
+		if exact: sets[key] = reach
+	data.set_meta(&"site_water_link_sets", {"links": links, "arrays": arrays, "sizes": sizes, "sets": sets})
+	return sets
 
 static func _water_schedule_categories(data: TerrainData) -> Array:
 	var settlement: Dictionary = data.site.get("settlement", {})
@@ -14158,6 +14385,7 @@ static func settlement_food_paid_source_candidate(data: TerrainData, token: Dict
 static func publish_checked_work_prefix(prepared: Dictionary) -> void:
 	assert(prepared.ok and not prepared.published and is_same(prepared.data.site, prepared.site))
 	assert(is_equal_approx(float(prepared.unit.get(prepared.field, 0.0)), float(prepared.prior_progress)))
+	var stage_before: Variant = prepared.target.get("stage") if prepared.target is Dictionary else null
 	if not prepared.payment.is_empty():
 		assert(int(prepared.payment.holder.version) == int(prepared.payment.version))
 		add_items(prepared.payment.cargo, prepared.payment.cost, -1)
@@ -14185,6 +14413,9 @@ static func publish_checked_work_prefix(prepared: Dictionary) -> void:
 	if not is_same(prepared.task, prepared.site.get("manual", {})):
 		prepared.task.status = "原已核定工作前缀已提交；完成端点待原当前资格验收" if prepared.deferred_endpoint else "原工作者施工中"
 	prepared.data.environment_revision += 1
+	# Only the progress or production counter moved (see TerrainData.environment_quiet_revision).
+	var stage_after: Variant = prepared.target.get("stage") if prepared.target is Dictionary else null
+	if prepared.payment.is_empty() and prepared.repair.is_empty() and stage_before == stage_after: prepared.data.environment_quiet_revision += 1
 	prepared["published"] = true
 	_credit_skill_work(prepared)
 

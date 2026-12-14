@@ -1,4 +1,5 @@
 extends "res://scripts/tests/site_fire_exposure_surface_death_test.gd"
+## 12/06 base only (Nekki approved the old-test retirement): not run on its own; other tests extend or load this file.
 ## P4 output-only named original geometry/material/collapse/service test.
 
 func _finish(ok: bool, reason: String = "") -> void:

@@ -1,7 +1,1369 @@
 # 專案指揮中心狀態看板
 
-更新：2026-11-22 08:30（台北）
-CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00 起接手）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGCmB9nUuknpt82jaj7trrXb（11/18–11/20），再前任「指揮中心：預定功能接續」（cmsg_019ZbHjQVQy2cHmPmpt2suCG4rnoahY36kCET7y6gphsCW）。
+更新：2026-12-14 13:05（台北）
+CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-14 13:05（台北）FULL_1214A_H 1000/1000 全過（到 ac2284a4）；長跑 7 段全過；未推送（自 723918fd 起 16 個提交）
+- FULL_1214A_H（09:55–13:04）：1000 項平行一次全過。由 FULL_1212B_H 複製，三個要新資料夾的列改 fb_1214／fb14c127／fb14c128／fb14c132，加 12 列新測試（火攻日誌進位、讓路兩項、到點讓路群眾、工作讓路群眾、火攻天氣游標、到站隊號、圍城原 Lab、到站無陣營、第 320 日步驟、村長補位、隊長走散）。日誌在 `evidence/FULL_1214A`。下次 FULL 從 FULL_1214A_H 複製（記得換那四個新資料夾名）。
+- 長跑 BREADTH1214A／B 全過、沒有新死亡：隊長 3 第 330→345 日、隊長 4 到第 1262 日、酋長 2 到第 440 日、領袖 2 到第 305 日、隊長 2 到第 329 日、村長 3 到第 295 日、村長 10 到第 1249 日；記憶體 2.3–2.5 GB、物件約 21k 持平。紀錄在 `evidence/BREADTH1210B/logs1214`。
+- 觀察（未修）：第 320 日夜襲後土匪隊九人只有隊長和三人照「退回入口」的移動走，其餘五人站在村裡不動；隊長因此走散。回寨已不受影響（d75cfd5c），五人為何不動待之後用原生成員狀態診斷。
+
+## 2026-12-14 09:05（台北）土匪隊長走散、回巢被拒；換隊長一次到位（d75cfd5c，未推送）
+- HEADVILLAGE1：隊長 3 從第 320 日續 10 天全過（`evidence/HEAD1214/captain3_after`，第 330 日）。首領 259 在第 320 日第一個平靜時刻任命 #551 當村長；玩家活過原本斷糧的第 328 日；死亡維持 10。
+- 未解那一項找到了：夜襲打完，土匪 105 的隊長和三人走到 Site 邊、五人留在村裡；原生只認在陣形範圍內的隊長，隊伍因此「沒有指揮」，不接軍令也不能出發，回巢每 15 分鐘被拒。傷者沒人包紮流血死，土匪又跟村民打起來，有一輪玩家被打死。
+- 修正 `SiteController.departure_captain`：能動但不在陣形範圍內的隊長，比照陣亡由留在陣形裡的人臨時接任（軍官優先、威望、編號小）；原隊長留在隊上一起走。不能補位的情況（打仗中、一人隊、玩家的隊、玩家勢力、駐營）照舊回原隊長。
+- 帶出第二個問題：`CrowdSite.hand_over_captain` 把新隊長同時記成「代理」，而且沒當過隊長的人還沒有指揮能力值；同一刻出發的隊伍離場紀錄被 TerrainArmy 判非法，下一步存檔 CORRUPT_SAVE。改成和原生結算後一樣：沒有代理、沒有能力值就照編號抽一次（0–100）。12/02 的陣亡補位也有同樣隱患，一併修好。
+- 找法（記在 memory）：存檔驗證失敗時把那筆隊伍倒成 JSON，再用逐行標記的驗證副本跑，指到 terrain_army.gd 9730 行。證據 `evidence/STRAY1214`。
+- 驗證：新測試 `site_strayed_captain_test` 過；第 320 日重跑兩輪都在第一次就回巢、沒有存檔錯誤，死亡 11（原 13）、戰後收治 2（原 0）、玩家活著；土匪／討伐／劫掠／補位／撤村 17 項全過（STRAYCAP2 19/19）。
+- 下次 FULL 加 `site_strayed_captain_test`。
+- 跑中：BREADTH1214A（08:58 起）隊長 3 第 330→345 日、隊長 4 `piece62`、酋長 2 `piece8`、領袖 2 `piece14`、隊長 2 `piece14`、村長 3 `piece12`。
+
+## 2026-12-14 08:20（台北）第 320 日卡死三層（b9e2ce4c）；村長空缺照 Nekki B＋A（ac09f5ba）；出生職務 AI（a0c1a4dc）；均未推送
+- 隊長 3 村子斷糧追到根：第 158 日 NPC 村長戰死後永遠沒人補（空缺競爭沒人參選也沒人投票）；劇本出生的 NPC 村長還沒開職務 AI（a0c1a4dc，30 村都一樣）。
+- Nekki 12/14「B，沒有首領時用A，但順序改成威望最高者，若相同才比統率，玩家也由一樣的規則才能當上村長」→ `site_head_succession.gd`：首領（活著、自由）立刻任命管轄內威望最高者（同分比統率、再比編號）；沒首領則空缺 3 認證日到期由同順序第一人就任；玩家只在被點名或自己是首領時能就任，首領是玩家時聚落頁可任命。可否決：被點名的玩家不自動上任（到期給下一人）；玩家首領到期未任命則照順序補。測試 `site_head_succession_test`。
+- 第 320 日三種停住（存檔 `evidence/STALL1214_UNCLIPPED/userdata_at_stall`）：冷 Site 分鐘鐘超前結算 7.4e-7 秒（回放開頭對齊）；0.025 秒一步倒算寬度多 1.455e-12（守衛改用 1e-9 寬度容差）；倒數計時器剩 1.395e-12 秒，x16 下推不動世界鐘，每幀重來（所有計時器最小步 1e-9，仍推不動就拒並報數字）。卡住時印 `REFUSAL_WHY`。測試 `region_step_resolution_test`（舊版紅）。
+- 回歸 REG1214A 59/59 過（首長／空缺／劇本 15、時鐘／火攻／航行／土匪冷跑 44）；廣度 106A 5/5 過（首領 2 到第 280 日、首長 3 到第 270 日、隊長 2 到第 304 日、隊長 4、頭目 2）。
+- 未解：土匪 105 夜襲後回巢被拒「沒有隊長」（隊長帶兩人在離隊 33 格處來回），傷者沒人收治；同存檔重跑一次沒發生，待多跑抓。
+- 跑中：HEADVILLAGE1（隊長 3 從第 320 日續 10 天，看村長補上與第 328 日斷糧）。
+
+## 2026-12-13 23:05（台北）死光的土匪隊：不再叫它回巢、不再把鄰村留住（0fbc53e3、417e2dc4，未推送）
+- 村長 2 第二段（`head2_piece2`）第 55 日玩家在夜襲中被打死（照規則）。看它前面變慢的原因：第 46 日土匪 101 的十人打鄰村 1167:13249 全死，那支「全是死人的隊」留在鄰村。
+  - 之一（0fbc53e3）：`SiteBanditAftermath.away_teams` 仍把它當在外的隊，`go_home` 每 15 分鐘被拒 NO_COMMANDER，劫掠場一直對它下令。改成多人隊要有一個活著又沒被抓的人才算（昏倒的仍算）。`site_bandit_raid_shelter_test` 舊版紅、新版綠 80 項；土匪系列 13 項全過（DEADFAM2）。
+  - 之二（417e2dc4）：`idle_release_block` 仍把它當「客人」（GUESTS），鄰村 48 人永遠不放下，每步跟著主 Site 算：一天約 130 秒（夜襲前約 40 秒）。改成非本村、非中立的隊要有一個活人才算客人。`region_idle_release_test` 舊版紅、新版綠 53 項。
+  - 從第 54 日存檔（`evidence/HEAD2_STUCK101`）帶兩個修正跑 32 遊戲小時（HOME101D）：鄰村閒置 6 小時後放下，之後 23.6 小時只花 51 秒。只帶之一跑 8 小時和舊版一樣快慢（85／88 秒，HOME101C），所以變慢的是之二。
+  - 系列回歸 53 項（FAM1213G，到站、圍城、土匪、隊伍旅行、放下閒置村子）過 52。另一項 `region_emigrant_arrival_test` 在慢的平行批次裡一次（349 秒，平常 183 秒）村子的 Lab 在兩戶之間被釋放、測試碰到已釋放的控制器。那個測試村子裡沒有客隊（診斷版舊、新各一次都沒有），之後 5 次都過；測試已加上「村子還綁著」檢查和釋放時的遊戲時間與呼叫堆疊（34c3bd94），下次出現就知道是誰放的。
+- 長跑全過：隊長 4 到第 1073 日（`captain4_piece49`，25 日 1842 秒，記憶體 2545 MB、物件約 20.9k 持平）；隊長 3 到第 180 日（`captain3_piece6`），第 158 日土匪 105 九人夜襲，隊上 5 人戰死（玩家活著，照規則）；隊長 2 到第 159 日（`captain2_piece6`，沒人死）。
+- 行為改變可否決：死光（或活人全被抓）的隊不再被叫回巢，也不再讓所在的村子保持綁定。
+- 接著跑：BREADTH79A（隊長 4 `piece50`）、BREADTH79B（村長 2 從 `piece1` 帶修正重跑 30 日成 `piece2b`，再領袖 2 `piece7`）、BREADTH79C（隊長 3 `piece7`、隊長 2 `piece7`）。
+
+## 2026-12-13 21:15（台北）長跑與新世界全過；玩家兩次死於夜襲（照規則）
+- 18:00–21:15 全部 PASS、世界沒停：隊長 4 到第 1023 日（`captain4_piece47`，每 25 日約 1700–1950 秒，記憶體 2535–2556 MB、物件約 20.9k 持平），酋長 1 到第 630 日（`chief1_piece7`，世界很靜，10 人），隊長 2 帶 3f039a8b 從第 59 日跑到第 139 日（`captain2_piece5`，沒人死），領袖 2 到第 120 日（`leader2_piece5`）。
+- 新世界：隊長 3（`captain3_piece1`–`piece4`，到第 120 日）三次夜襲，倒下的當場救回或戰後收治，沒人死；鄰村 1173:13253 被土匪 105 打的那天（第 58 日）跑 179 秒、物件暫時 +4.3k（冷 Site 劫掠成本，屬已知的計畫 C 範圍）。村長 2（`head2_piece1`，30 日）兩次夜襲倒下 19 人、戰後收治 12 人，沒人死。
+- 玩家死亡兩次（探針到玩家死亡就停）：隊長 1 新世界（`captain1_piece1`）第 16 日 01:45 土匪 103 九人夜襲，隊上 12 人 20 分鐘內全被打昏，場上沒有能動的同陣營，戰後收治條件不成立，12 人約 3 小時後流血死（含玩家）；村長 8 第 150 日（`head8_piece6`）土匪 106 夜襲，開打 3 分鐘村長被當場打死（沒有先昏倒）。兩者都照 12/08 規則，不是卡住；記在這裡備查。
+- 領袖 2 每日成本（`--profile-daily`，20 日平均 69.5 秒）：`pmi_work` 30.2、`advance_combat` 16.5、`nb_collect_work` 14.9、`shared_record` 7.5、`settle_life_orders_family` 7.0。最大的是每步共享工作準備，動它屬「每幀準備＋步後全驗」結構，要先寫計畫。
+- 接著跑：BREADTH73A 第二列（領袖 2 `piece6`），BREADTH74E（村長 2 `piece2`），BREADTH75E（隊長 3 `piece5`）。
+
+## 2026-12-13 18:00（台北）隊長 2 第 59 天世界停住，三處修正（3f039a8b，未推送）
+- BREADTH52B 隊長 2 從 `green_keep2` 接著跑，第 59 日 01:09 世界停住：土匪 104 打玩家的村子打輸，牠的隊離村回巢，原本那一幀反覆試約 960 個到站候選直到 3600 秒被砍；讀檔後則是每幀被拒 STALE_REGION_PARTY_BODY。證據在 `evidence/CAPT2_HANG59/run_143916`（存檔 commit 1、128、153、166、193、194、236、1346–1355）。
+- 第一處：玩家所在（現役）Site 的圍村紀錄永遠不收場。`refresh_original_region_siege_battle` 在區域步結尾跑，那時現役 Site 自己這一點還在分派中，300 次呼叫全部回 ORIGINAL_EFFECTS_PENDING（point_pending、dispatching、fire_boundary），所以 da349d7b 的解圍規則只對冷 Site 有效，土匪 102 第 45 日的圍村一直開到第 58 日。修正：`TerrainLab.consume_region_point` 處理完這一點後呼叫新的 `RegionSaveSlot.lift_live_siege_battle`，攻方的人都不在、死了或被抓、空中沒有攻方的投射物（`RegionBattle.siege_besieger_gone`）就收場。`prepare_original_siege` 也改成：舊圍村的攻方走光時，旁邊多了第三方也照樣收場（原本 EXACT_FACTION_TOPOLOGY 永遠不收）。
+- 第二處：到站隊伍分不出站哪邊時，就把那場戰鬥交給冷模式，連玩家所在 Site 也一樣，於是每一區域步都排一個玩家遭遇事件、把村子重建一次。修正：`_region_arrival_unsided_battle` 在玩家所在的 Site 保持 live。新測試 `region_arrival_unsided_battle_mode_test`（8 項，舊版紅）。
+- 第三處：群眾隊伍出發時寫的是群眾格式的隊伍列，旅途主人（GD Lab）擷取的是 TerrainArmy 格式，要等第一步才採用。這中間如果有存檔點（這次是同一步的玩家事件），就被拒 STALE_REGION_PARTY_BODY。修正：`prepare_region_party_original_owner` 記下剛從這個隊伍還原出的身體，`capture_region_party_owner_graph` 在輸入沒變時接受它，並回傳原送入的位元組（圖的 party_hash 指的是它）。`region_crowd_npc_dispatch_test` 加「第一步前存檔點」檢查（舊版 STALE_REGION_PARTY_BODY，新版 135 項）。
+- 存檔重跑：從第 45 日（commit 194）跑 3 小時，舊版圍村紀錄還開著，新版已收場；從第 59 日停住處（commit 1355）跑 1 日，277 秒跑完，土匪 104 回巢，世界照常走。
+- 旅行／到站／圍城／土匪系列回歸 FAM1213 52/52 全過（17:23–17:55，兩路並行），紀錄在 `evidence/FAM1213`。
+- 同時段全過、沒人死：隊長 4 到第 948 日（`captain4_piece42`，記憶體 2547 MB 持平），酋長 1 到第 270 日，村長 8 到第 120 日，領袖 2 到第 80 日。BREADTH58C（17:27，隊長 4 `piece42`→`piece43`）跑中。
+- 下次全套再加 `region_arrival_unsided_battle_mode_test`。
+
+## 2026-12-13 14:40（台北）隊長 2 新世界第 45 天兩次停住，已修（d74191c7、0a888d52，未推送）
+- BREADTH45B 第二列隊長 2 `piece1`→`piece2` 在第 45 日 08:01 停住：步驟錯誤 ID_CONFLICT「目的地已有同一原隊伍編號」。土匪 101 第 37 日打本村，牠的襲擊隊 4 號離開後在村裡留下離隊隊伍（等人回來用的編號和原生陣形），但旅行編號已放掉；土匪 102 自己巢裡的隊也是 4 號，到站時保留 4 號，群眾到站拒絕。
+- 修正 d74191c7（`RegionTravel.prepare_arrival`）：到站編號避開目的地所有群眾隊伍和軍隊（含離隊隊伍），下一個空號也跳過；帶回離隊隊伍裡的人的隊仍接回原號。新測試 `region_arrival_tombstone_team_id_test`（11 項，父版 723918fd 在「別的土匪隊拿到 5 號」失敗）。
+- 帶修正從第 44 日存檔接著跑：土匪 102 以 5 號到站、打完，09:27 收戰後世界又停住，每幀都被拒 COMMITTED_UNBOUND（沒有步驟錯誤，只是不動）。用印呼叫堆疊的診斷副本找到：土匪 102 回家時村子的圍城還沒結束，回家路線第一點就在本村；`_region_first_npc_siege_contact` 只在冷 Site 快取裡找 Lab，而讀檔或出生的世界不把現役 Site 放進快取（只有玩家旅行到站才會）。bc9abbd1 當時只修了玩家接觸驗證那一處。
+- 修正 0a888d52：新增 `_region_siege_original_lab(owner)`（快取，或現役 Site 的主 Lab），圍城接觸的五處查找都用它。新測試 `region_siege_original_lab_test`（9 項，父版紅）。
+- 兩個修正一起從第 44 日存檔跑 3 日全過（每天 128／75／72 秒），存到 `evidence/CAPT2_IDCONFLICT/green_keep2`。旅行／到站／圍城系列回歸 TEAMFAM1 41/41 全過（14:10–14:38，兩路並行）。
+- 同時段全過、沒人死：酋長 1 新世界 90 日（`chief1_piece1`，1456 秒，每天約 16 秒）再 90 日（`chief1_piece2`，到第 180 日），領袖 2 新世界 30 日（`leader2_piece1`），酋長 8 `piece40`，隊長 4 到第 773 日（`captain4_piece37`）。
+- 接著跑：BREADTH51A（13:56，酋長 1 之後村長 8 `piece2`→`piece3`、領袖 2 `piece1`→`piece2`；後兩列已帶兩個修正），BREADTH52C（14:39，隊長 4 `piece37`→`piece38`），BREADTH52B（14:39，隊長 2 從 `green_keep2` 接 30 日到 `captain2_piece2`）。
+- 下次全套再加 `region_arrival_tombstone_team_id_test`、`region_siege_original_lab_test`。
+
+## 2026-12-13 06:40（台北）隊長 4 的存檔讀檔被拒（INVALID_FIRE_WEATHER），已修（b0444b46）；FIREWX2 06:35 起
+- BREADTH36、37 其他五個世界全過、沒人死：酋長 8 到第 2213 日（`chief8_piece34`），村長 10 到第 1039 日（`head10_piece34`），領袖 7 到第 1031 日（`leader7_piece35`），村長 6 到第 1035 日（`head6_piece35`），村長 1 到第 1005 日（`head1_piece34`）。BREADTH36 隊長 4 到第 423 日（`captain4_piece23`）。
+- BREADTH37 隊長 4 讀 `captain4_piece23` 第一步就被拒：`INVALID_FIRE_WEATHER`。最後一筆火攻天氣紀錄的時間 38075.43750000085 秒等於火攻的 observed_action_end，但讀檔用的游標 `fire_settlement.action_seconds` 是 38075.437500000844，小一個最小單位。天氣紀錄（和工作投入、接觸開始）不能晚於游標，而屏障本來就允許兩者差 FIRE_EPS；JSON 讀回也會把時間移一個單位（同 12/10 的火攻水印）。
+- 修正 b0444b46（`SiteRuntime.validate_fire_snapshot`）：蓋在觀察終點上的紀錄用游標和 observed_action_end 較晚的一個當上限；超過觀察終點的紀錄照樣拒。新測試 `site_fire_weather_cursor_rounding_test`（父版 572fc3fb 紅：JSON 讀回後連觀察終點本身都被拒；修正後綠）。
+- FIREWX2（06:35 起）：火攻存讀檔相關 20 項＋隊長 4 用修正版從 `captain4_piece23` 接著跑 25 日到 `captain4_piece24`。
+- FIREWX2 21/21 全過（火攻存讀檔 20 項＋隊長 4）。隊長 4 從第 423 日跑到第 448 日（`captain4_piece24`），每天 50–80 秒，沒人死，記憶體 2519 MB。
+- BREADTH38 分三個單線啟動器（06:52 起 A：酋長 8 `piece34`→`piece35`、村長 10 `piece34`→`piece35`；B：領袖 7 `piece35`→`piece36`、村長 6 `piece35`→`piece36`、村長 1 `piece34`→`piece35`；07:04 起 C：隊長 4 `piece24`→`piece25`）。
+- BREADTH38 六個全過、沒人死（證據 `evidence/BREADTH38`）：酋長 8 到第 2303 日（`chief8_piece35`），村長 10 到第 1069 日（`head10_piece35`），領袖 7 到第 1061 日（`leader7_piece36`），村長 6 到第 1065 日（`head6_piece36`），村長 1 到第 1035 日（`head1_piece35`），隊長 4 到第 473 日（`captain4_piece25`，每天 51–92 秒，三列同跑時）。記憶體 2.49–2.52 GB。
+- BREADTH39 三個單線啟動器：07:39 C 隊長 4 `piece25`→`piece26`；07:41 A 酋長 8 `piece35`→`piece36`、領袖 7 `piece36`→`piece37`、村長 6 `piece36`→`piece37`；07:55 B 村長 10 `piece35`→`piece36`、村長 1 `piece35`→`piece36`。
+- BREADTH39 六個全過、沒人死（證據 `evidence/BREADTH39`）：酋長 8 到第 2393 日（`chief8_piece36`），村長 10 到第 1099 日（`head10_piece36`），領袖 7 到第 1091 日（`leader7_piece37`），村長 6 到第 1095 日（`head6_piece37`），村長 1 到第 1065 日（`head1_piece36`），隊長 4 到第 498 日（`captain4_piece26`）。BREADTH40C 隊長 4 到第 523 日（`captain4_piece27`，每天 62–85 秒，記憶體 2524 MB）。
+- 接著跑：BREADTH40B（08:38，村長 10、村長 1）、BREADTH41C（08:45，隊長 4 `piece27`→`piece28`）、BREADTH40A（08:49，酋長 8、領袖 7、村長 6）。每列跑完就接下一段，維持三個 Godot。
+- BREADTH40 六個全過、沒人死（證據 `evidence/BREADTH40`）：酋長 8 到第 2483 日（`chief8_piece37`），村長 10 到第 1129 日（`head10_piece37`），領袖 7 到第 1121 日（`leader7_piece38`），村長 6 到第 1125 日（`head6_piece38`），村長 1 到第 1095 日（`head1_piece37`）。隊長 4 第 41、42 輪到第 573 日（`captain4_piece29`），每天 55–87 秒，記憶體 2530 MB（每輪新程序的第 25 日，每 25 日約多 3 MB，跟世界資料變多一致）。
+- 接著跑：BREADTH41B（09:22，村長 10、村長 1）、BREADTH43C（09:48，隊長 4 `piece29`→`piece30`）、BREADTH41A（09:58，酋長 8、領袖 7、村長 6）。
+- 到 11:33 全過、沒人死：酋長 8 到第 2573 日（`chief8_piece38`），領袖 7 到第 1151 日（`leader7_piece39`），村長 6 到第 1155 日（`head6_piece39`），村長 10 到第 1219 日（`head10_piece40`），村長 1 到第 1185 日（`head1_piece40`），隊長 4 到第 648 日（`captain4_piece32`，第 45 輪每天 70–82 秒，記憶體 2536 MB）。
+- 村長 10、村長 1 這條停在 `piece40`，換成兩個沒跑過的新世界（BREADTH44B，11:33 起）：村長 8（陳興發，(1165,13247)）`head8_piece1`、隊長 2 `captain2_piece1`，各 30 日。其他接著跑：BREADTH42A（11:07，酋長 8、領袖 7、村長 6）、BREADTH46C（11:26，隊長 4 `piece32`→`piece33`）。
+- 12:16 前全過、沒人死：新世界村長 8 30 日（`head8_piece1`；第 10 日 143 秒是山賊 106 打鄰村 (1165,13249)，01:09 到 11:26，第 17 日 99 秒是打本村，打昏 11、救 1、包紮 5，都醒），酋長 8 到第 2663 日（`chief8_piece39`），領袖 7 到第 1181 日（`leader7_piece40`），村長 6 到第 1185 日（`head6_piece40`），隊長 4 到第 673 日（`captain4_piece33`）。證據 `evidence/BREADTH42`、`BREADTH43`。
+- 領袖 7、村長 6 也停在 `piece40`。BREADTH43A（12:16）：酋長 8 `piece39`→`piece40`（90 日），再兩個新世界：領袖 2 `leader2_piece1`（30 日）、酋長 1 `chief1_piece1`（90 日）。BREADTH44B 第二列新世界隊長 2（黃來明，(1169,13251)，37 人，每天約 73 秒）11:57 起。BREADTH47C 隊長 4 `piece33`→`piece34` 12:00 起。
+- 12:44 依 Nekki「Push」推 4 個（398861d1→723918fd，PR 3）。下次全套再加 `site_fire_weather_cursor_rounding_test`。
+
+## 2026-12-13 04:55（台北）工作隊在一格寬坡道面對面讓路（1acb8aa1）；推送到 398861d1；BREADTH36 04:54 起
+- BREADTH33–35 全過、沒人死：酋長 8 到第 2033 日（`chief8_piece32`），村長 10 到第 979 日（`head10_piece32`），領袖 7 到第 971 日（`leader7_piece33`），村長 6 到第 975 日（`head6_piece33`），村長 1 到第 945 日（`head1_piece32`），隊長 4 到第 398 日（`captain4_piece22`）。記憶體穩在 2.3–2.5 GB。
+- 03:57 依 Nekki「Push」推 4 個（031e3189→398861d1，PR 3）。
+- 隊長 4 修好 344cc61f 後平常一天約 72 秒，但大約每 7 天有一天 95–120 秒，多的都在 `cw_work_team_requests`（7→46 秒）。
+- 診斷（BREADTH35 的 `captain4_wtdiag370`，`.godot-temp/probe/wtdepot2/site_work_team.gd` 用 `--patch`：WTDIAG 每 300 次加上分鐘、WTDEPOT 每 200 次印一次）：第 361 日和第 368 日都是兩個工作隊的人在坡道 (73,29)/(73,30) 面對面，上面那個背貨要去營地 (49,48)，下面那個要上坡去田（feature 16/17）。兩人每遊戲分鐘重找一次路（整張地圖）都找不到，約 5 小時遊戲時間；其他背貨的人「前一位搬運者正交庫，保留本人貨物等待」。
+- 修正 1acb8aa1（`SiteWorkTeam._work_give_way`）：工作隊的人找不到路時，比照 `_give_way`：8 格內另一個在等的旅行者（找不到路的工作隊員 `_route_refused`，或 WAIT_OCCUPANCY 的返家／車伕走路）的不看人的路前 8 格經過自己的格子，就退到 `_work_aside_cell`（最近、不在對方路上、只經過空格，最多搜 64 格），記在 `_aside`。和工作隊員面對面由號碼大的讓（他沒地方去就換對方）；和走路的人面對面由工作的人讓。`_aside`、`_route_refused` 和 `_routes` 一樣不存檔。
+- 新測試 `site_work_give_way_crowd_test`（試驗群眾 Site，牆隔出 6 格長的小路，兩名工作隊員直接寫入旅行工作；父版紅：兩人卡在路中間）。相關集 WORKGW2 43/43 全過（GIVEWAY9 那 41 項＋新測試＋隊長 4）。
+- 隊長 4 從 `captain4_piece20` 用修正版重跑 12 天：第 361 日 95→70 秒、第 368 日 119→70 秒，12 天都在 68–76 秒（`captain4_workgw370`）。行為改變（工作的人會讓路），要告知 Nekki 可否決。
+- BREADTH36（04:54 起）：酋長 8 `piece32`→`piece33`（90 日），隊長 4 `piece22`→`piece23`（25 日），村長 10 `piece32`→`piece33`，領袖 7 `piece33`→`piece34`，村長 6 `piece33`→`piece34`，村長 1 `piece32`→`piece33`。
+- 本機未推：1acb8aa1、這份看板。下次全套要加 `region_fire_row_rounding_test`、`site_walk_give_way_test`（預設和 `--case=stuck_ahead`）、`site_walk_destination_yield_crowd_test`、`site_work_give_way_crowd_test`（後兩個用 `--crowd --crowd-test <token> --crowd-atlas-root res://output/site_siege_close_20261004/equipment_atlas_runtime`）。
+
+## 2026-12-13 01:35（台北）坡頂等門口的人讓路、閒著的工人讓出門口格（344cc61f）；BREADTH33 01:33 起
+- BREADTH31、32 全過、沒人死：酋長 8 到第 1763 日（`chief8_piece29`），村長 10 到第 889 日（`head10_piece29`），領袖 7 到第 881 日（`leader7_piece30`），村長 6 到第 885 日（`head6_piece30`），村長 1 到第 855 日（`head1_piece29`，有打架：昏倒 20、救回 2、醒來 12）。
+- 隊長 4 第 335 日起一天 1,090–1,190 秒（`piece19`→ 兩列都超時；存檔 `captain4_slow334` 中途抄出）。第 336 日剖析：`cw_work_team_requests` 849 秒、住屋走路工作 133 秒、`advance_combat` 152 秒。
+- 原因（CAPSLOW21，`wtdepot` 診斷）：同一條坡道。6 號返家站在坡頂 (73,29)，要去房子 4 門口格 (57,45)，那格被工作隊閒著的 11 號站著（在等田裡長回來，「目標不存在：無可用工作／等待資源恢復」），careful/tight 都擋，6 號 refused 261 次。8 號 (73,27)、5 號 (48,31) 在後面等，背貨的工人到不了營地。dc2f0764 的讓路只管面對面，這次擋路的是站在目的地上的不走路的人。
+- 修正 344cc61f：
+  - `SiteWorkTeam._leave_walk_destination`：選工作失敗的工人，如果站在某個在等（WAIT_OCCUPANCY）的返家或車伕走路的終點格，就往沒人站、也不是別人終點的鄰格走一步（和 `_leave_depot_cell` 同一處）。
+  - `SitePersonActions._give_way`：在等的走路者，只要別人在等的走路（不看人的路）前 8 格經過自己的格子，就讓（不只面對面）；面對面仍由號碼大的讓。自己的路不通（終點被牆擋）也可以讓。靜態路一次 `advance_housing_jobs` 每人只找一次（`_static_way` 記憶）。
+- 測試：`site_walk_give_way_test --case=stuck_ahead`（前面的人在小路裡終點被牆封住；父版紅：兩人卡死），新的 `site_walk_destination_yield_crowd_test`（工人站在走路終點；父版紅：工人不讓）。GIVEWAY8 紅綠 5/5 如預期，相關集 GIVEWAY9 42/42 全過（GIVEWAY7 那 27 項＋兩個新測試＋工作隊 13 項：工作隊、水、T6 權重、計畫整合、師徒組 v2、平時工作 8 種）。
+- 隊長 4 從 `captain4_slow334` 接著跑：第 336 日 135 秒（疏通中）、337 日 76 秒、338 日 82 秒，存成 `captain4_yield338`。行為改變（閒著的工人讓出門口格、擋路的等候者先讓），要告知 Nekki 可否決。
+- BREADTH33（01:33 起）：酋長 8 `piece29`→`piece30`（90 日），隊長 4 `captain4_yield338`→`piece20`（20 日），村長 10 `piece29`→`piece30`，領袖 7 `piece30`→`piece31`，村長 6 `piece30`→`piece31`，村長 1 `piece29`→`piece30`。
+- 本機未推：dc2f0764、2a0e00d9、344cc61f、這份看板。下次全套要加 `region_fire_row_rounding_test`、`site_walk_give_way_test`（兩種：預設和 `--case=stuck_ahead`）、`site_walk_destination_yield_crowd_test`（`--crowd --crowd-test <token> --crowd-atlas-root res://output/site_siege_close_20261004/equipment_atlas_runtime`）。
+
+## 2026-12-12 22:26（台北）窄路面對面的兩人讓路（dc2f0764）；BREADTH31 22:24 起
+- BREADTH30：酋長 8 到第 1583 日（`piece27`），村長 10 到第 829 日（`piece27`），領袖 7 到第 821 日（`piece28`），村長 6 到第 825 日（`piece28`），村長 1（`piece27`）全過、沒人死。784d4980 之後火攻時間帳沒再擋。
+- 隊長 4 第 307 日起一天 370–440 秒（平常約 70）：全在 `cw_work_team_requests`。背貨的工人每個遊戲分鐘都 UNREACHABLE「回營地路線受阻」，每次都整張地圖找一遍。
+- 原因：村子在高度 4 的高台，營地（49,49）在高度 3，只靠坡道 (73,29)/(73,30) 相連。第 307 日晚上兩人返家在坡道上面對面（8 號在坡頂往下、3 號在坡底往上），兩邊的路都被對方擋，兩人一直 `WAIT_OCCUPANCY`。工作隊的佔位（每人自己那一格）把高台 4,054 格和營地切開。沿用路線（02f08eaa）讓這種事更容易發生：兩人從兩端照舊路走進窄路，而不是在外面等整條路空。
+- 修正 dc2f0764（`SitePersonActions.advance_housing_jobs`）：一段走路連續 2 次找不到路就看 `_give_way`：另一個在等的走路者在自己的路（不看人的 path_between）前 8 格內、自己也在對方的路前 8 格內，則號碼大的（他沒地方去就換號碼小的）走到 `_aside_cell`（不擋對方的路、最近、只經過沒人站的格，最多搜 64 格），記在 `job.aside`，到了再照常走。走一步抽成 `_order_walk_step`。
+- 新測試 `site_walk_give_way_test`（牆隔出 6 格長的一格寬小路，兩名幹部從兩端同時走進去；父版紅：兩人在路中間相鄰卡死）。相關集 GIVEWAY7 27/27 全過（返家、上工、車伕、商隊、收稅 5 種、土匪避難與清剿、工作隊交貨、路線擋格一致）。
+- 隊長 4 從 `captain4_slow308` 接著跑：第 309 日 119 秒（疏通中）、310 日 85 秒、311 日 74 秒，38 人都在、沒人死，存成 `captain4_giveway311`。行為改變（走路者會退讓），要告知 Nekki 可否決。
+- 診斷工具：`.godot-temp/probe/wtdepot/site_work_team.gd`（用 `--patch`）畫營地附近地圖、從工人比較不看人和看人的可達範圍、列出擋住的格子和原因、格子上的人和他們的工作、高度圖、在等的返家路線被哪幾格擋。群眾的 px/py 是「格」不是像素。
+- BREADTH31（22:24 起）：酋長 8 `piece27`→`piece28`（90 日），村長 10 `piece27`→`piece28`，領袖 7 `piece28`→`piece29`，村長 6 `piece28`→`piece29`，村長 1 `piece27`→`piece28`，隊長 4 `captain4_giveway311`→`piece19`（15 日）。
+- 20:47 依 Nekki「Push」推 3 個（d42fbcab→031e3189，PR 3）。本機未推：dc2f0764、這份看板。下次全套要加 `region_fire_row_rounding_test`、`site_walk_give_way_test`。
+
+## 2026-12-12 19:55（台北）火攻時間帳短步四捨五入（784d4980）；BREADTH30 19:54 起
+- BREADTH29：酋長 8（`piece26`，90 日）、村長 6（`piece27`）、村長 1（`piece26`）、隊長 4（`piece17`）全過、沒人死。領袖 7 第 788 日、村長 10 第 796 日世界停住：`refused CORRUPT_FIRE_JOURNAL 區間時鐘不符`（`_fire_journal_rows`）。卡住時的存檔在 `evidence/BREADTH1210B/leader7_stuck788`、`head10_stuck796`。
+- 原因：火攻時間帳每列比對「遊戲秒」和「行動秒 × 60 × 倍率」，容許 1e-8 或 1e-9 倍。過了 2^26 遊戲秒一個最小單位是 1.49e-8，行動鐘過了 2^16 秒一個最小單位 × 960 是 1.4e-8；分鐘末的短步（幾秒遊戲時間）誤差可到 1.4e-8，大約每 20 個短步一次。
+- 修正 784d4980：`RegionSaveSlot.fire_row_tolerance` = 舊容許值或「步數 ×（遊戲鐘 + 60 × 倍率 × 行動鐘）× 2^-52」取大，兩處列檢查都用；同類兩處水印（`restore_exact_fire_watermark`、`Checkpoint.keep_exact_fire_watermark`）的遊戲秒改用 `clock_tolerance`。新測試 `region_fire_row_rounding_test`（父版紅：第 13 步被擋）。相關 56 項加兩個卡住世界從卡點接跑 3 日，58/58 全過（`FIREROW2`）。
+- BREADTH30（19:54 起）：酋長 8 `piece26`→`piece27`（90 日），村長 10 `head10_fix796`→`piece27`，領袖 7 `leader7_fix788`→`piece28`，村長 6 `piece27`→`piece28`，村長 1 `piece26`→`piece27`，隊長 4 `piece17`→`piece18`。
+- 本機未推：d4bbc31b（看板）、784d4980、這份看板。下次全套要加 `region_fire_row_rounding_test`。
+
+## 2026-12-12 18:20（台北）FULL_1212B_H 988/988 全過（到 d42fbcab）；推送到 d42fbcab；BREADTH29 18:17 起
+- BREADTH27、28 全過、沒人死：村長 10 過 2^26 世界秒（`head10_piece25`，第 810 日），酋長 8 到第 1403 日（`piece25`），村長 6、領袖 7 到第 765 日（`piece26`），村長 1 到第 765 日（`piece25`），隊長 4 到第 285 日（`piece16`）。
+- FULL_1212B_H（14:54–18:17）：988 項平行一次全過（FULL_1212A_H 加 site_walk_route_kept_test；三個要新資料夾的列改用 fb_1212 / fb12c127 / fb12c128 / fb12c132）。日誌在 `evidence/FULL_1212B`。
+- 17:52 依 Nekki「Push」推 2 個（a21c88bb→d42fbcab）。本機未推：這份看板。
+- BREADTH29（18:17 起）：酋長 8 `piece25`→`piece26`（90 日），村長 10 `piece25`→`piece26`，村長 1 `piece25`→`piece26`，村長 6、領袖 7 `piece26`→`piece27`（這三個過 2^26），隊長 4 `piece16`→`piece17`。
+
+## 2026-12-12 13:10（台北）推送 20 個（到 a21c88bb）；返家走路沿用路線（02f08eaa）；BREADTH27 13:04 起
+- 依 Nekki 10:10「push」推到 PR 3 分支（49ee1bb2→a21c88bb）。之後本機新提交：02f08eaa、這份看板。
+- BREADTH24–26 全過、沒人死：酋長 8 到第 1223 日（`chief8_piece23`），村長 6、領袖 7 到第 705 日（`piece24`），村長 1 到第 705 日（`piece23`），村長 10 到第 724 日（`piece23`），隊長 4 到第 255 日（`piece14`）。
+- 隊長 4（38 人）一天約 70 秒，村長們（12 人）約 40 秒。`--profile` 拆出 `person_fire_housing_structure_jobs` 14.6 秒，再拆（scratchpad `make_jobs_split_diag.py`）全在 `advance_housing_jobs`：返家與走去車旁每半秒（每走一格）重找整條路，一天 1,057 次、11 秒。
+- 02f08eaa：`_job_walk_route` / `_keep_walk_route` 沿用找到的路，下一格被擋、人不在該在的格、目的地變了才重找；`begin_housing_return`、`begin_cart_walk` 用自己已找的路起頭。**貼身的第二種路（tight）不能沿用**：試過沿用，第 2 日工作隊 `cw_work_team_requests` 從 5 秒變 86 秒（重跑相同）。結果：隊長 4 第 226、227 日 70.0+70.7 秒→62.6+60.3 秒。行為改變（同長的路可能走另一條、遠處有人站著較晚繞開），13:05 已告知 Nekki 可否決。
+- 新測試 `site_walk_route_kept_test`（HEAD 紅，綠 3/3）。曾時好時壞：x16 下人走到後同一幀就回隊伍原位，測試沒看到，改成 x1、每幀 1/30 秒。相關集 RELWALK1 其他 35 項全過。
+- BREADTH27（13:04 起，含 02f08eaa）：酋長 8 `piece23`→`piece24`（90 日），村長 10 `piece23`→`piece24`（56 日，會過 2^26 世界秒，第 777 日），村長 1 `piece23`→`piece24`，村長 6、領袖 7 `piece24`→`piece25`，隊長 4 `piece14`→`piece15`。
+- 下一步：今晚全套回歸（FULL_1211A 清單加 site_walk_route_kept_test）。
+
+## 2026-12-12 09:15（台北）FULL_1212A_H 987/987 全過（到 75bb48bc）；BREADTH24 09:11 起
+- FULL_1212A_H（05:51–09:11）：987 項平行一次全過，沒有單獨重跑。涵蓋 12/11 全套之後的 560be098、937022bb、8b70f843、b3dcd249、2f6d6052、5df10bd6 和新 6 項測試。日誌在 `evidence/FULL_1212A`。
+- 注意：一批超過 100 項時，`godot_verify` 只留最新 100 個完成的資料夾，要從複製到 evidence 的資料夾或 `<label>.w*.log` 數結果。
+- BREADTH24（09:11 起）：酋長 8 `chief8_piece20`→`piece21`（90 日，到第 1043 日），村長 10 `piece20`→`piece21`，村長 1 `piece20`→`piece21`，村長 6、領袖 7 `piece21`→`piece22`，隊長 4 `piece11`→`piece12`（15 日）。
+- 本機提交、未推送：到這份看板（12/10 推送後共 20 個）。
+
+## 2026-12-12 05:55（台北）同類時鐘檢查全面改（5df10bd6）；圍城階段測試回歸找到原因並修（2f6d6052）；全套 FULL_1212A_H 05:51 起
+- BREADTH23（04:11–04:58）全過、沒人死：酋長 8 到第 953 日（`chief8_piece20`），村長 6、領袖 7 到第 615 日（`piece21`），村長 1 到第 615 日、村長 10 到第 634 日（`piece20`），隊長 4 到第 210 日（`captain4_piece11`）。
+- 5df10bd6（b3dcd249 的後續）：「和世界時鐘是同一個時間點」的檢查共 70 處（save slot 51、terrain_lab 13、gameplay_clock 4、route 2）改用 `RegionSaveSlot.clock_tolerance`；約第 115 日以前不變。`PARTY_CLOCK_EPSILON` 的註解早就寫了「可能差最後一位」，2^26 以後最後一位是 1.49e-8。新測試 region_clock_endpoint_sweep_test（begin_permit 紅綠）。相關 82 項除圍城階段測試外全過。
+- 圍城階段測試（region_siege_original_phase_test）失敗：拿掉 5df10bd6 一樣失敗；逐檔換回 29ecff84 找到是 937022bb（一步比 1/30 多一點捨入量時算一步）。快照比對診斷（`.godot-temp/probe/snapdiff`）：唯一差別是 `fire_settlement.game_seconds` 1974.0 → 1973.9999999999998。地點水印停在整數下一個最小單位，存檔 JSON 讀回成 1974.0，`restore_exact_fire_watermark`（b2ddc42b）又還原成精確值，跨過整數後雜湊（整數精確、其他 12 位有效數字）對不上，checkpoint 自己讀回就 CORRUPT_REGION_SNAPSHOT。長期世界的分鐘結束（71971259.999999985）也會這樣。
+- 2f6d6052：還原只在兩個值雜湊相同時做（和建立快照時 `keep_exact_fire_watermark` 同一規則），`RegionCheckpoint.same_hash_number`。新測試 region_fire_watermark_integer_test（數值用 2 的次方算：Godot 讀 17 位小數字面值也不精確）。圍城階段與水印、時鐘相關 13 項全過。
+- 教訓：937022bb 之後只跑了 21 項相關測試，圍城階段測試不在其中；這兩天的時鐘修正（937022bb、8b70f843、b3dcd249、2f6d6052、5df10bd6）都要等 FULL_1212A_H（987 項，含新 6 項；c2 清除交易、sustain parity、CA01 三列改用新 id）。
+- 本機提交、未推送：到 5df10bd6 和這份看板（12/10 推送後共 19 個）。
+- 下一步：FULL 全過後，六個世界從上面的資料夾接著跑；村長們約再 160 日過 2^26，特別看劫掠、商隊。
+
+## 2026-12-12 04:15（台北）酋長 8 第 833 日讀檔後第一步就被拒（CLOCK_CONTRACT，世界時鐘和步終點差一個最小單位），已修（b3dcd249）
+- BREADTH22（03:06–03:48）：村長 6、領袖 7、村長 1 到第 585 日，村長 10 到第 604 日，隊長 4 到第 195 日，全過、沒人死。酋長 8 從 `chief8_piece18`（第 833 日）讀進來第一步就 `CLOCK_CONTRACT`「原 consumer 完成端點與已發布 journal 不同」，單獨重跑也一樣（每次都中）。
+- 診斷（CONSUMER1，`.godot-temp/probe/consumer_clock` 修補 region_save_slot.gd）：分鐘結束那一步，世界時鐘 71971260.0，這一步發布的終點 71971259.999999985，差一個最小單位 1.49e-8。世界加的是這一步照動作寬度算的遊戲秒（`record_completed_active_step`），終點是起點加「要求的」遊戲秒（從會飄的 Site 分鐘相位算出的分鐘結束），兩條加法落在相鄰兩格。2^26 以前一格最多 7.45e-9，在 1e-8 內，一直沒被看見。用 8b70f843 之前的 terrain_lab 跑那一次剛好沒碰到（步怎麼切不同），所以不是上一個修正引起的。
+- 修正 b3dcd249：`RegionSaveSlot.clock_tolerance(a, b)` = 1e-8 或時間的 1e-15（4.5 到 9 個最小單位，跟 `TerrainLab._replay_pending_residue` 一樣），取大的；約第 115 日以前不變。用在同一個終點的兩個世界時間：consumer 提交、冷原地點水印與吸附、公式進度起點、隊伍進度終點。新測試 region_clock_endpoint_ulp_test（空存檔槽，不開世界）：找到的終點收下，差 1e-6 拒，小時鐘差 2e-8 照舊拒；紅測（舊 region_save_slot.gd）CLOCK_CONTRACT。
+- 驗證：修正版讓酋長 8 從第 833 日跑 30 日全過（ENDPOINT1，`chief8_endpoint_green1`，第 863 日）；相關 26 項加日誌存檔、劫掠公式兩項長測全過（ENDPOINT2，04:02–04:11）。
+- 還沒碰到但同一類：隊伍時鐘的 `PARTY_CLOCK_EPSILON`（註解寫明「可差最後一位」）與 region_save_slot 裡隊伍 upkeep 對世界時鐘的 1e-8 比較。其他世界約 4–5 小時後過 2^26，碰到再修。
+- BREADTH23（04:11 起）：酋長 8 `chief8_endpoint_green1`→`chief8_piece20`（90 日），其餘照常（隊長 4 每段 15 日）。
+- 本機提交、未推送：到 b3dcd249 和這份看板（12/10 推送後共 16 個）。下次全套加入 region_step_width_substep_test、region_clock_span_tolerance_test、region_clock_endpoint_ulp_test。
+
+## 2026-12-12 03:10（台北）酋長 8 過了動作時鐘 65536 秒；第 776 日世界時間過 2^26 秒那一步被拒（REGION_OWNER_CLOCK），已修（8b70f843）
+- BREADTH16–20（12/11 20:48–12/12 01:42）：六個世界五輪全過、沒人死。酋長 8 第 743 日過了動作時鐘 65536 秒（66882 秒），937022bb 守住。電腦 00:20–01:40 慢速（每日慢一倍），隊長 4 那段 20 日跑 3467 秒，世界存好了（第 165 日）但收尾超過 3600 秒上限，之後一次 15 日。
+- 記憶體：各世界每段結束時 2.29–2.48 GB，每 30 日多 1–6 MB，跟存檔變大一致；物件、節點數持平。
+- BREADTH21（01:43–02:50）：村長 6、領袖 7、村長 1 到第 555 日，村長 10 到第 574 日，隊長 4 到第 180 日，全過。酋長 8 第 776 日停住：世界時間 67108832 秒（2^26 − 32），每次重試都 `REGION_OWNER_CLOCK`。
+- 原因：`TerrainLab._region_original_interval_guard` 拿區間的遊戲時長（game_end − game_begin）對動作時長換成的遊戲秒（game_seconds(action_end − action_begin) × 倍率），固定容許 1e-8。兩個時鐘的兩端都只準到自己大小的最後一位：世界秒過 2^26（第 776.7 日）一個最小單位是 1.49e-8，x16 時動作時鐘的最小單位放大 960 倍。用存檔的時鐘照 1/30 步模擬，跨過 2^26 那一步差 1.397e-8。要看步怎麼切：同一段單獨重跑和兩份診斷版（`.godot-temp/probe/owner_clock`）都過了 2^26 沒停。
+- 修正 8b70f843：`TerrainLab.interval_span_tolerance(interval, speed)` = 1e-8 + 兩倍（遊戲端的最小單位上限 + 動作端的最小單位換成遊戲秒），2^26 時約 7e-8。用在三處：擁有者檢查（REGION_OWNER_CLOCK）、公式區間（REGION_FORMULA_CLOCK）、冷火場重播的日誌檢查（CLOCK_CONTRACT）。新測試 region_clock_span_tolerance_test：跨 2^26 的那一步不再因時鐘被拒，差 1e-6 或換倍率仍被拒；紅測（舊 terrain_lab.gd）被拒 REGION_OWNER_CLOCK。
+- 驗證：修正版從停住前的存檔（`evidence/BREADTH1210B/chief8_stall776`）跑過 2^26 再 5 日全過（CLKOWN1）；相關 24 項（新測試、步寬兩項、船隊四項、圍城原生、跑步疲勞窗、工作流程、保留批次、火攻水印／時鐘／日誌、旅行、船上糧食、帶回情報、共同步重播、冷重播、合併日誌列、戰鬥兩項、殘差、輸入）全過（SPAN2，02:57–03:04）。
+- 還有很多固定 1e-8 的世界時間比較，大多比的是同一個值的副本（差 0）；之後長跑碰到再看。下一個世界時間關口 2^27 秒在第 1553 日。
+- 本機提交、未推送：7efb4e58、b2ddc42b、12a6bbcb、634ec890、cfad6da3、83dc2287、d1c4ec24、fd086788、29ecff84、560be098、937022bb、e0382f6f、8b70f843 和這份看板。下次全套加入 region_step_width_substep_test、region_clock_span_tolerance_test。下一步：六個世界接著跑（酋長 8 從 `chief8_piece18` 第 833 日）。
+
+## 2026-12-11 21:00（台北）全套 981 項全過；火攻索引省法（560be098）；酋長 8、村長 10 第 363、364 日停住，原因是動作時鐘越過 32768 秒那一步寬了 3.15e-12，被切成一整步加一個小步，已修（937022bb）
+- FULL_1211A（11:15–14:22，到 29ecff84）981/981 全過，含今天新加的 3 項。
+- 省法 560be098：`RegionSaveSlot._fire_journal_rows` 的地點索引，上次驗過且沒變的條目（字串鍵、型別嚴格的 Dictionary ==）不再逐欄重驗；只有四個界限（base_sequence 相同，previous_sequence／action／game 不小於上次）都不變寬時才跳過，否則全驗；每 512 次的全查換掉記憶。影子對照 4.6 萬次新舊答案全同；平常一日這部分 1.97 → 0.73 秒。新測試 region_fire_index_skip_test（3513 項）。
+- 隊長 9 第 227 日隊長和兩名村民餓死：村子從第 106 日起被劫多次，地上只剩 5 糧、兩塊田各產 7 糧，閒著的玩家 10 人隊伍沒糧。平衡上的結果，不是程式錯誤（存檔 `captain9_piece9_died`）。換成新的隊長 4 世界。food_share 的 `carry` 是不足一糧的百分比餘數，不是存糧；famine_watch 要飢荒 10 日才讓人逃難。
+- 驗證器 TimeoutSeconds 上限 3600：設 5400 的列根本不跑（RUNNER_CAUGHT）。隊長 4 每段跑 20 日（一日約 90–120 秒）。
+- BREADTH15（17:41–18:22）：村長 1 到第 345 日；村長 6、領袖 7 到第 375 日；隊長 4 到第 65 日，全過、沒人死。酋長 8 第 363 日、村長 10 第 364 日停住：`CLOCK_NOT_READY`（沒有訊息的那種）。兩個存檔的火攻時鐘是 32678.72、32763.56，都在 32768 秒前。
+- 追法：標出每個 `fail("CLOCK_NOT_READY")` 的位置（`.godot-temp/probe/clock_tag`），從停住前的存檔重跑；約十次中一次停（時鐘落點跟著實際幀時間走）。停在 terrain_lab `_finish_native_checked_body_prefixes`：原生工作點沒開。再加最後 12 步的環狀記錄（`clock_tag5`、`clock_tag7`）：起點 32767.968750000353 那一步寬 1/30 + 3.15e-12，`_advance_combat` 用 `minf(remaining, 1/30)` 切步，剩下的 3.15e-12 大於 ACTION_TIME_EPSILON（1e-12）又跑一小步；小步在時鐘上寬度是 0，也沒有原生工作點，收尾檢查拒絕。過 65536 秒後每一整步都會寬出約 6.8e-12，所以玩久了（全速約第 680 日、x1 約 18 小時）一定停。注意：GDScript `%` 沒有 `%e`，用了那一輪診斷白跑。
+- 修正 937022bb：`_advance_combat` 的寬度在一整步加 ACTION_WIDTH_EPSILON 內就當一步；更寬的照舊切。新測試 region_step_width_substep_test：新世界連走三步「找到的寬度」沒有步進錯誤，紅測（舊 terrain_lab.gd）第一步就停（低時鐘下是 STALE_FIRE_BOUNDARY）。相關 21 項（船隊三項、圍城原生、跑步疲勞窗、工作流程、保留批次、火攻水印／時鐘／日誌、旅行、船上糧食、帶回情報、共同步重播、戰鬥兩項、殘差、輸入）全過。從停住前的存檔重跑 24 次，2 次正好碰到那一步，全過。
+- 未查：村長 10 從 BREADTH15 一開始 orphan Node2D +163。
+- BREADTH16（20:48 起）：酋長 8、村長 10 從停住的存檔再跑 30 日（`_piece13b`），村長 1 `_piece13`，村長 6、領袖 7 `_piece14`，隊長 4 `_piece4`（20 日）。
+- 本機提交、未推送：7efb4e58、b2ddc42b、12a6bbcb、634ec890、cfad6da3、83dc2287、d1c4ec24、fd086788、29ecff84、560be098、937022bb 和這份看板。下一個時鐘關口是 65536 秒。
+
+## 2026-12-11 11:15（台北）六個世界都到第 225 日（村長 1 到第 195 日）；村長 6 第 182 日停住，原因是動作時鐘越過 16384 秒那一步寬了 1.334e-12，已修（d1c4ec24）
+- BREADTH9（08:32–09:15）：酋長 8、村長 10、隊長 9、領袖 7 第 165→195 日、村長 1 第 135→165 日全過、沒人死（`_piece7`、`head1_piece6`）。村長 6 第 182 日 00:31 停住：`INVALID_NATIVE_BEGIN_WINDOW … action 0.03333333333467`（保留 `head6_piece7_failed`，含停住前的存檔）。
+- 原因：區域步進的寬度是世界火攻時鐘（`control.fire_clock.action_seconds`，每步加 1/30，平常一日約 96 秒，一倍速每玩一秒加一秒）終點減起點，捨入到那個時鐘。過了 16384 秒，半個最小單位就比 `ACTION_TIME_EPSILON`（1e-12）寬：越過 16384 的那一步對某些起點正好是 1/30 + 1.334e-12（Python 驗算和找到的數一模一樣），過 65536 秒後每一步都是 1/30 + 6.79e-12，等於一倍速玩約 18 小時後世界一定停住。村長 6 第 182 日存檔時時鐘 16382.19 秒。從存檔讀回、從第 165 日單獨重跑（NBWIN1–3，帶診斷）都沒重現：哪幾步被切開跟當時電腦快慢有關，時鐘落點不同。
+- 修正（d1c4ec24）：`TerrainLab.ACTION_WIDTH_EPSILON`（1e-9），跟區域存檔與火攻切片本來的上限一樣，用在四處步寬檢查（共同步進、實體射擊、原生開步窗口規則、`prepare_native_begin_ranged`）。新測試 `region_action_width_ulp_test`（跨 16384、32768、65536 與 65536 之後的捨入；窗口規則與群眾地點都收那個寬度、仍拒 1/30 + 2e-9），舊程式紅跑在窗口那項不過。原生步進、圍城、保留批次、三個船程、工作流程、火攻水印 9 項全過（WIDTH1、WIDTH2），村長 6 第 165→195 日重跑全過。
+- 試著讓新世界的火攻時鐘從 65536 秒或 1048576 秒開始（探針 `--patch` 改 `_new_fire_clock`，`.godot-temp/probe/old_clock`）：世界開不出來（同樣的修補用 0 秒就開得出來），新世界的建立假設時鐘從 0 起，這條捷徑不可行。長跑世界大約第 680 日會自然到 65536 秒。探針新增 `--born-seconds=N`，開不出世界時印出原因。
+- BREADTH10（10:27–11:10）：六個全過，酋長 8、村長 6、村長 10、隊長 9、領袖 7 到第 225 日，村長 1 到第 195 日（`_piece8`、`head1_piece7`）。只有隊長 9 的村子第 211 日劫村時 1 位村民在打鬥中被殺；這個村子從第 106 日起已被劫多次，十位村民剩兩、三位，是平衡上的觀察，不是錯誤。記憶體 2.29–2.62 GB 持平。
+- 本機提交、未推送：7efb4e58、b2ddc42b、12a6bbcb、634ec890、cfad6da3、83dc2287、d1c4ec24 和這份看板。下一步：SELF1211 每個函式自身時間；之後六個世界再往前。下次全套加入 region_checkpoint_exact_watermark_test、site_fire_weather_storm_wind_test、region_fire_watermark_exact_test、region_verified_site_file_test、region_action_width_ulp_test。
+
+## 2026-12-11 08:40（台北）第 135 到 165 日：兩個世界在六月第一場暴風雨存不了檔（單精度的風，634ec890）；隊長 9 的村子聚落長戰死後鄉勇沒人解編、4 人餓死（cfad6da3，行為改變已告知可否決）；六個世界接著跑到第 195 日
+- BREADTH7（05:33–06:16）：六個世界第 105→135 日全過、沒報錯，記憶體 2.3–2.6 GB 持平。保留在 `evidence/BREADTH1210B/<角色><編號>_piece5`。
+- PROFDAY1、STEPW1（06:18–06:23）：村長 6 第 135 日平常一日 33 秒、2,890 步，每步都已是最寬的 30 遊戲秒（步數沒得省），每步約 11.8 毫秒，前三是工作收集、步後檢查、人群步進。每個函式自身時間的探針已備好（`.godot-temp/probe/selftime_1211`、清單 `SELF1211.json`），還沒跑。
+- BREADTH8（06:24–07:03）：第 135→165 日，村長 6、村長 10、領袖 7、酋長 8 全過（`_piece6`）。村長 1 第 156 日存不了檔、隊長 9 第 154 日步進出錯，都是 `INVALID_FIRE_WEATHER`（失敗的保留改名為 `head1_piece6_failed`、`captain9_piece6_failed`；早先誤標成 head10，634ec890 的提交說明也寫成村長 10，實際是村長 1）。
+- 暴風雨的風（634ec890）：`SiteClimate.wind` 回傳單精度 Vector2，暴風雨強度 1，換成雙精度平方和可到 1 + 5e-8（找到的一列 0.43837118148803711, -0.89879405498504639，平方和 1.000000046）。寫入時用單精度量長度通過，存檔驗證用雙精度對 1 + FIRE_EPS（1e-9）就拒絕。暴風雨六月起（世界第 151 日左右），每個世界遲早會碰到。改成 `SiteRuntime.FIRE_WIND_EPS`（1e-6），寫入與驗證用同一個雙精度平方和。新測試 `site_fire_weather_storm_wind_test`（找到的那列走寫入、存檔、JSON 讀回；兩年每月每種天氣的風全驗；長 0.1% 的風仍拒絕），火勢與天氣 6 項全過（STORM1），村長 1 從第 155 日存檔接著跑過第 156 日。
+- 鄉勇（cfad6da3）：隊長 9 的村子第 150 日被劫，聚落長戰死，營務官原本就空著，`SiteMilitia.authority` 回 `OFFICE_PAUSED`，`_militia_auto` 直接返回，被徵召的村民一直留在守軍隊（自帶補給的隊伍，有房子的人領不到每日口糧），第 153–154 日 4 人餓死，營地 81 糧、倉庫 90 糧都在。名單上還留著第 106 日就死的人（死人不能換隊 NOT_READY，每次解編都留下）。改法：沒人能決定（OFFICE_PAUSED）時，警報一過照同樣規則（沒敵情、沒打鬥）自己解編；有決定者照舊由他決定（玩家當首長仍自己決定）；死人跳過。`site_militia_crowd_test` 多 6 項，舊程式紅跑在最後一項不過。鄉勇、鄉勇群眾、住家群眾、劫掠避難、四種開局、派系、試玩劇本、NPC 抵達續跑全過（MILFIX1、MILFIX2）。隊長 9 從第 135 日帶兩個修正重跑 30 日到第 165 日（`captain9_piece6c`），鄉勇紀錄清掉，沒人餓死。
+- 同一次重跑第 151 日：山賊團 110 和 112 同時從東邊來劫村，兩團在東緣互打，110 的 6 人全倒，112 只救自己人，110 的 6 人倒地 4 小時後流血而死。照現行規則（戰後收治只救同派系）是合理結果，記下不改。
+- 隊長 9 第 154 日故障當時寫的存檔（以及往前 1–5 個提交，都在同一時刻）讀回會停在 `STALE_REGION_PARTY_MODE`（terrain_lab.gd 約 14838 行，劫掠隊的區域模式和證明對不上）。修好後從第 135 日重跑不會走到那個狀態，當作故障時的存檔不可續跑，沒再追。
+- BREADTH9（08:32 起）：村長 1 第 135→165 日、其他五個世界第 165→195 日（`_piece7`），紀錄在 `logs9`。
+- 本機提交、未推送：7efb4e58、b2ddc42b、12a6bbcb、634ec890、cfad6da3 和這份看板。下一步：BREADTH9 結果；之後跑 SELF1211 找結果完全一樣的省法；下次全套加入 region_checkpoint_exact_watermark_test、site_fire_weather_storm_wind_test、region_fire_watermark_exact_test、region_verified_site_file_test。
+
+## 2026-12-11 05:40（台北）六個世界跑到第 105 日都沒報錯、沒人死；隊長 9 的世界第 106 日山賊出寨時世界停住，原因是區域快照的 JSON 讀回把賊寨火攻水印多算 1 個最小單位，已修（b2ddc42b）
+- BREADTH5（01:30–02:18）、BREADTH6（02:18–03:02）：六個世界從第 45 日跑到第 75 日、再到第 105 日，全過、沒人死。保留在 `evidence/BREADTH1210B/<角色><編號>_piece3`、`_piece4`，紀錄在 `logs5`、`logs6`。
+- FOODB6（03:02–03:15）：四個村子在第 105 日各再跑 3 日記糧食。村長 1、6、10 公糧 311、694、412，都 12 人全活。隊長 9 的世界兩次都在第 1 日停住（平行和單跑一樣）。
+- 隊長 9 的停住：`REGION_OWNER_FIRE_SOURCE`，第 106 日 01:00 山賊團 103 從賊寨（1172:13250）出發去劫村時，賊寨的 `fire_settlement.action_seconds` 是 9600.57239583388（位元 40c2c04944444571），世界時鐘 9600.572395833879（…570），差 1 個最小單位。動作秒過 8192 後 1 個最小單位（1.8e-12）大過 `ACTION_TIME_EPSILON`。
+  - 先猜是「冷擁有者對齊回世界時鐘」那段容許太小（只有 1e-12），試改後（SNAPFIX1）還是停住，那段根本沒被叫到，所以不是它。
+  - 每幀掃描（探針可重複的 `--patch=`，scratchpad `make_fire_seq_diag.py`）：賊寨的 Lab 游標一直精確，只有水印和索引在出發那一幀變成多 1 個單位。再在每個寫水印的地方印（`make_lair_trace.py`、`make_lair_trace2.py`）：重播和步進寫的都是精確值，多出來的那份來自 `capture_region_checkpoint` 的快照狀態。
+  - 原因：`RegionCheckpoint.make` 把狀態用存檔的 JSON 寫一次再讀回（讓記憶中和重讀後一樣），擁有者綁定把這份讀回的狀態當成綁定原地點的 Site（`TerrainLab` 的 `target.site = capture.state`）。af3dcbc7 只修了「從檔案讀地點」，這條「快照狀態直接拿來用」的路沒修到。每個世界動作秒過 8192（約第 90 日）後都可能碰到。
+- 修正（b2ddc42b）：`RegionCheckpoint.keep_exact_fire_watermark`，快照狀態的火攻水印在差 1e-8 秒內、而且快照雜湊（12 位有效數字）看不出差別時，沿用擷取時的精確秒數。第一版沒有雜湊這個條件，`site_region_snapshot_json_write_test` 抓到：0.9999999999999999 讀回變 1.0，雜湊從小數變整數，沿用精確值會讓存檔驗證對不上；加上條件後這種值照讀回的值。
+- 驗證：新測試 `region_checkpoint_exact_watermark_test`（第 106 日的值經 `make`、雜湊、整數邊界、輔助函式不動的情形）；隊長 9 的第 105 日存檔接著跑 3 日，山賊照常出發、打完一場劫村、沒人死；快照、綁定、存檔、火攻、讀檔相關 82 項加隊長世界（CKPTFAM2，05:15–05:33）83／83 全過。
+- 下一輪 FULL 要加：`region_checkpoint_exact_watermark_test`（還有上一段的兩項）。
+- 接下來：BREADTH7（05:33 起）六個世界從第 105 日跑到第 135 日，保留在 `_piece5`，紀錄在 `logs7`。
+- 本機未推送：7efb4e58、b2ddc42b 和本段看板提交。推送要 Nekki 本人說。
+
+## 2026-12-11 01:35（台北）第二輪換人換地點六個新世界跑到第 45 日都沒報錯、沒人死；四個村子到第 30 日糧食都夠；每日 80 秒是電腦慢速，不是讀檔變慢；00:00 依 Nekki「push」推送
+- BREADTH3（23:06–23:28，新模組 cdcbb28c）：領袖 7、隊長 9、寨主 8、村長 1、6、10 各開新世界跑 15 日，全過、沒人死。隊長 9 的地點就是之前村長 3 餓死的那個小村（1173:13249）。
+- FOODB3（23:29–23:58）：四個 12 人村子（村長 1、6、10、隊長 9）從第 15 日再跑 15 日記糧食：都 12 人全活、沒人挨餓；第 30 日公糧 144、233、196、51。最低的隊長 9 村子第 12 日（世界第 27 日）被山賊實際打進來，營地 111 糧全被搬走、倉庫少 33（隊長掉 2 血），之後每天回升；同一個村子在別的世界被「公式劫掠」只少 44 糧 20 木。實際劫掠和公式劫掠拿的量差很多，先記下，不當毛病。
+  - 山賊團 115 第 11 日糧食吃完去劫掠，有兩個世界打輸、少 4 人；之後糧食 0、飢餓 0，是剩下的人數在野地覓食的上限內（`FORAGE_PEOPLE`），照設計。
+- BREADTH4（23:59–01:24）：六個世界從第 15 日接著跑到第 45 日，全過、沒人死；村長 1 和隊長 9 的村子各打了一場（各 13 人被打昏、都醒了，有救助和戰後收治）。保留在 `evidence/BREADTH1210B/<角色><編號>_piece2`，紀錄在 `logs4`。
+- 這段每日約 80 秒，比前 15 日的 40 秒慢一倍。SPEEDAB1（01:24，同時開三局：新開、從第 15 日接、從第 45 日接，村長 1 各跑 4 日）三局都是每日 37–42 秒，所以是電腦切到慢速模式（見記憶 machine-speed-modes-timing），不是讀檔後的世界變慢。
+- 推送：00:00 依 Nekki「push」，PR 3 分支從 1274872e 更新到 49ee1bb2（6f985f4c、d652f04b、51a2e7e7、49ee1bb2）。之後的看板提交在本機。
+- 接下來：BREADTH5（01:30 起）六個世界從第 45 日接著跑到第 75 日，保留在 `_piece3`，紀錄在 `logs5`。
+
+## 2026-12-10 23:10（台北）FULL_1210A_H 978 項：977 過，1 項是測試讀到「已驗地點檔」的記住副本，測試改正後通過（51a2e7e7）；第二輪換人換地點長跑開始
+- FULL_1210A_H（19:48–23:03，978 項＝FULL_1209E_H 的 976 項加 `region_fire_watermark_exact_test`、`region_verified_site_file_test`；原生模組 cdcbb28c，含 6f985f4c）：977 項平行通過。
+- 不過的一項 `region_crowd_offscreen_step_test --crowd --crowd-test c6t10`（平行與單跑都不過）：「the reloaded origin is crowd-active native <null>」。這是 01365fcd（記住已驗過的地點檔，劫掠日計畫 B）之後第一次跑全套（FULL_1209E_H 在它之前）。地圖步自己的存檔和讀檔讓那個地點檔的位元組被記住，測試經 `RegionSaveSlot._load_checked` 重讀時拿到記住的副本，副本照設計不帶原生人群物件（產品沒有地方讀它）。測試改成先丟掉記住的副本、讓存檔槽完整重讀驗證（51a2e7e7；印出當時確實有記住的副本），單跑通過。其他讀 `crowd_native` 的測試都直接用 `Store.load_site`，不受影響。
+- 那場打不完的入口混戰（`region_siege_cancellable_departure_test`）也查清楚：兩隊都在守位、都有指揮官（needs_attack_order 都是 0），規則上守位又有指揮官的隊伍不主動出手（D50 只在失去指揮時自衛），測試世界的敵隊沒開 AI，是測試才有的僵局。
+- 第二輪換人換地點（BREADTH3，23:06 起）：領袖 `--index=7`、隊長 9、酋長 8、村長 1、6、10，各開新世界跑 15 日（`--flat-out --fights-at-x1 --save-daily --health --memory`），保留在 `evidence/BREADTH1210B/<角色><編號>_piece1`；所有紀錄由 scratchpad `copy_all_runs.py` 抄到 `evidence/BREADTH1210B/logs`。
+- 本機未推送：6f985f4c、d652f04b、51a2e7e7 和本段看板提交。推送要 Nekki 本人說。
+
+## 2026-12-10 19:55（台北）換人換地點跑 25 日；村長小村第 22 日全村餓死，原因是走「指定一格」的人被旁人擠回，原生修正（6f985f4c，行為改變，已告知 Nekki 可否決）；18:47 依 Nekki「推」推送 130 個提交
+- 換人換地點：另兩位領袖、兩位隊長、一位寨主、一位村長，在六個地點各開新世界跑到第 25 日，程式都沒有報錯。只有村長（`--index=3`，小村 1173:13249，12 人）第 22 日全村餓死，種子停在 27，田沒人種。
+- 原因：村民 5 號的工作單格步被取消，要把那一格走完（原生 escort 模式 6，終點 (44,51)）。他從西邊走近時進入另一隊 12 號（同派系、守位）兩個半徑內，12 號的站位把他拉向同一點，推擠每步把他推回他走的距離：他停在離終點 0.007 格十二個遊戲日（模式 5/6 要到 1e-5 才算到）。模式 6 有終點算「忙」，第 1 隊共用疲勞停在 76.3、休息 0，工人要休到 50 才上工，所以沒人下田。
+- 工具：`.godot-temp/probe/bystander/diag.cpp` 加 `build_diag.ps1` 把地點存檔的原生人群狀態（世代檔 JSON → zstd → state.crowd.blob）載進純原生 World，不經 Godot 就重播；幾秒內重現同樣的僵住。新加 `diag.exe fight <blob> <ids...>` 印混戰雙方每 30 步的狀態。
+- 修正 6f985f4c（原生，行為改變，17:40 已告知 Nekki 可否決）：Site 人物的單格步（回家 3/4、工作或攻城 5/6）不被同伴或中立的人推回，由他們讓開；敵人照舊會推（交戰間距不變），圍城工班照舊。原生測試 `controlled_step_reaches_goal_beside_a_bystander` 先紅後綠（要從側面走近才紅，正面走近會從推擠距離外直接落在終點）。
+  - 第一版（47d5ff3f，全部豁免）和第二版（bd8b0469，只豁免同伴）都讓 `region_siege_cancellable_departure_test` 不過，換回舊模組就過。加記錄的原生模組顯示整場只有兩位 NPC 圍城工班被豁免過；他們早幾步到工位，整個圍城時間線偏移，入口那位隊員剩 0.008 血沒倒。那場入口混戰是兩隊都守位、都不主動出手的僵局（測試世界敵隊 AI 關著），原生重播 300 步沒人出手，平常是隊員先倒下才收場。第三版排除圍城工班後通過。
+  - DLL cdcbb28c8aa9…（原 643dbf6e…，留在 `evidence/BYSTANDER_native/previous`）。舊模組存的存檔會被拒讀，舊證據世界不能再接著跑。
+- 驗證：原生各組全過；第 10 日存檔原生重播，5 號一步就到；相關回歸 NATFAM_1210B 102／102 全過（CA-01 不用重設基準）；新開同一個村長世界（`evidence/BYSTANDER1210/logs_b`）26 日公糧 84 → 248、12 人全活不餓，30 日長跑沒人死（第 27 日一場劫掠 9 人被打昏，都醒了）。
+- 推送：18:47 依 Nekki「推」，PR 3 分支 `claude/project-thread-r6d8n4` 從 c5403f36 更新到 1274872e（130 個提交）。之後的 6f985f4c 和本段看板提交在本機，推送要 Nekki 本人再說。
+- 注意：這次重跑 100 項時，村子長跑的紀錄被保留上限刪掉過一次；長跑旁邊跑大批時要先開抄紀錄的背景程式（scratchpad `copy_village_logs.py`）。
+- 接下來：下一輪 FULL 要加 `region_fire_watermark_exact_test`、`region_verified_site_file_test`；繼續換人換地點的長跑（新模組下要開新世界）。
+
+## 2026-12-10 16:05（台北）長跑第十、十一段全過；讀檔掃描 57＋31 個存檔全都能接著跑；記憶體增長會停
+- 長跑第十段 SOAK1209B_10（14:39–14:59）、第十一段 SOAK1209B_11（15:27–15:47）：領袖到第 135 日（保留 `leader_piece9`）、隊長到第 150 日（`captain_piece10`）、酋長到第 165 日（`chief_piece11`），沒有報錯、沒有新死傷。一日：領袖 64–85 秒、隊長 58–89 秒、酋長 16–18 秒。
+- 記憶體：同一次長跑內前 6–8 日多約 90–110 MB（領袖 2409 → 2521 MB），之後 7–9 日持平；酋長 2242 → 2278 MB 後持平。是有上限的快取，不是一直漏；不再追。孤兒節點 0 和 141 來回跳，不增加。
+- 讀檔掃描（9b3b26a6）：探針新加 `--rewind=K`（複製進 user:// 的世界丟掉最新 K 個存檔，從較早的存檔讀）和 `--hours=H`（跑 H 個遊戲小時就停）。
+  - LOADSWEEP1：六個新近世界（領袖第 102–120 日、隊長 117–135 日、酋長 131–150 日）保留的 57 個存檔各讀回跑 2 小時，全都能動。
+  - LOADAB1：同樣的掃描換上 af3dcbc7 之前的存檔槽，領袖世界第 365、367 號存檔讀回立刻停住（REGION_OWNER_FIRE_SOURCE），所以掃描抓得到這類只在讀檔出現的毛病。
+  - LOADSWEEP2：12/08–12/09 留下的 31 個舊世界（村長、領袖、隊長、酋長各段）用現在的程式讀回各跑 2 小時，全都能動。
+- 接下來：換別的人物和地點開新世界各跑 10 日（`--index` 選其他領袖、村長、隊長、寨主），找固定那兩個地點跑不到的情形。
+- 本機未推送：上一段清單加 9b3b26a6 和本段看板提交。推送要 Nekki 本人說。
+
+## 2026-12-10 14:45（台北）長跑第九段：酋長、隊長過；領袖第 105 日存檔讀回後世界停住，原因是地點檔 JSON 讀回的火攻時間差 1 個最小單位，已修（af3dcbc7）
+- 長跑第九段 SOAK1209B_9（13:31–13:49）：酋長第 121–135 日（保留 `chief_piece9`）、隊長第 106–120 日（保留 `captain_piece8`）都過，沒有報錯、沒有新死傷。
+- 領袖局從 `leader_piece7`（第 105 日）接著跑，第 0 日就停住：`REGION_OWNER_FIRE_SOURCE`，地點的火攻水印 action 比世界時鐘的 interval 起點少一點點。
+  - 解碼存檔（scratchpad `godot_var_decode.py`）：世界 `control.fire_clock`（godot_var_v1，精確）是 9683.203125001313，地點檔的 `fire_settlement` 是 9683.203125001311，差 1 個最小單位；最近 10 個存檔有 4 個這樣。
+  - Godot 讀 JSON 的數字會把一部分 double 讀成相鄰的值（實測 20 萬個 2 萬秒內的隨機秒數有 1,087 個；另一種取樣 12%）。動作秒超過 8192 後一個最小單位是 1.8e-12 秒，大過 Lab 的 `ACTION_TIME_EPSILON`（1e-12），每一幀都被拒。
+  - 遊戲進行中兩邊一直相同：探針新加 `--fire-watch`（每幀比地點水印、Lab 游標和世界時鐘到位元），領袖、隊長各跑 15 日（FIREWATCH1）一次都沒有印。只有讀檔會差，所以不讀檔的長跑看不到。
+- 修正（af3dcbc7）：`RegionSaveSlot.restore_exact_fire_watermark`，在 `open_site` 和 `_load_checked`（新讀和記住的副本兩條）讀進地點時，若世界時鐘的地點索引是同一輪、同一序號、差在已驗證的 1e-8 秒內，就用索引那份精確值；其他情形照讀到的值。區域快照的 `state_hash` 只取 12 位有效數字，不受影響。
+- 驗證：新測試 `region_fire_watermark_exact_test`（26 項，含第 105 日的那個值和隨機掃 2 萬個）；`leader_piece7` 讀回後接著跑 3 日過；火攻時鐘、傳輸、擁有者、記錄、存檔槽、重讀、記住地點檔 10 項（WMARK1）和讀檔相關 54 項（WMARK3）全過。
+- 下一輪 FULL 要加：`region_fire_watermark_exact_test`、`region_verified_site_file_test`（12/09 新加，還不在 FULL_1209E_H 裡）。
+- 接下來：長跑第十段（14:39 起）：領袖第 106–120 日（從 `leader_piece7`，保留 `leader_piece8`）、隊長第 121–135 日（保留 `captain_piece9`）、酋長第 136–150 日（保留 `chief_piece10`）。
+- 本機未推送：上一段清單加 af3dcbc7 和本段看板提交。推送要 Nekki 本人說。
+
+## 2026-12-10 13:35（台北）長跑第八段三局跑完；整份圍城快照的雜湊和編碼檢查也記住，劫掠日圍城重查 96.6 → 43.5 秒（f4c3b324）；記憶體每日多約 6 MB 不在腳本拿得到的容器裡
+- 長跑第八段 SOAK1209B_8（12:30–12:50，加 `--memory`），保留的世界 `leader_piece7`、`captain_piece7`（第 105 日）、`chief_piece8`（第 120 日）：三局都過，沒有報錯、沒有新死傷。一日：領袖 65–86 秒、隊長 62–89 秒、酋長 16–18 秒。
+  - 那次 w2（領袖）的紀錄檔到跑完才寫，中途看不到不代表沒跑；看 godot_verify 裡比啟動時間新的資料夾。
+- 圍城快照剩下的拆解（`.godot-temp/probe/siege_tail/`，再加 `SIEGEDIAG` 累計計時）：同一份快照一步裡整份雜湊四次（做好時、驗新快照時、存進登記簿 `validate_registry` 驗時、下一步當舊快照驗時），一日 18,000 次、54 秒；每次驗快照逐字檢查所有編碼（`_siege_digest`），一日 14 秒。
+- 修正（f4c3b324）：
+  - `RegionBattle._siege_source_hash` 以欄位的 `var_to_bytes` 位元組當鍵記住整份雜湊，同 `_siege_persisted_hash` 的道理；第 1 版快照的舊雜湊不記。滿 16 份整個清掉。
+  - `RegionBattle._siege_digest` 記住檢查過合格的字串（檢查只讀字串本身）。滿 65,536 筆整個清掉。
+- 驗證：影子版本（`.godot-temp/probe/source_shadow/`）每次命中都同時直接算，一整日整份雜湊命中 15,045 次、編碼檢查命中 1,148,000 次，不同 0 次。同時段對照（SRCAB1）：圍城重查 96.6 → 43.5 秒（快照 57.8 → 32.5 秒，存進登記簿 37.8 → 10.1 秒），這一日 372.1 → 315.4 秒。圍城相關 43 項全過（SIEGEMEMO2，13:22）。
+- 記憶體：同一次長跑內每日多約 6–9 MB（隊長 2431 → 2467 MB／4 日），物件數不變。新工具 `--memory-deep`（a37678e1，`scripts/tests/tools/memory_weight_census.gd`）秤 Lab 能到的物件、整棵節點樹的腳本變數和 meta、所有已載入腳本的 static 變數，加訊號連線和 MultiMesh 數量：沒有一個會一直長（火攻時鐘記憶 35–42 MB 上下擺、驗過的地點檔在 16 份上限內），訊號連線 +128。所以長的部分在腳本拿不到的地方（引擎內部或原生），要再查得用引擎層的工具；一般遊玩速度下一日約 20–40 分鐘，影響很小，先記著不追。
+- 剩下的劫掠日大頭：每個人的圍城狀態 6.8 秒、新快照的整份雜湊 12 秒（每份只算一次了）、存進登記簿深拷貝再驗 10 秒（步後全驗結構，要計畫）。
+- 接下來：長跑第九段（領袖、隊長第 106–120 日，酋長第 121–135 日，13:31 起，用新的記憶）。
+- 本機未推送：上一段清單加 f4c3b324、a37678e1 和本段看板提交。推送要 Nekki 本人說。
+
+## 2026-12-10 12:30（台北）長跑第七段四局跑完；圍城快照的雜湊記住，劫掠日的圍城重查 80.5 → 57.5 秒（781e9622）
+- 長跑第七段 SOAK1209B_7（11:26–11:48），紀錄在 `evidence/SOAK1209B/*_piece7.godot.log`，保留的世界 `leader_piece6`、`captain_piece6`（第 90 日）、`chief_piece7`（第 105 日）：
+  - 領袖、隊長第 76–90 日，酋長第 91–105 日，都沒有報錯、沒有新死傷。一日：領袖 65–83 秒、隊長 53–77 秒、酋長 16–19 秒。
+  - 村長局從 `head_piece5`（第 76 日）重跑，第 78 日 01:30 同一場土匪 103 夜襲，村長被殺（長跑裡玩家不操作）。
+  - 同一次長跑內記憶體每 15 日多約 90–100 MB（領袖 2440 → 2537 MB），物件數不變；讀存檔重開又回到約 2440 MB，存檔本身沒有變大。還沒查。
+- 圍城重查的拆解（計時版 `.godot-temp/probe/siege_prepare/`，`--profile-keys` 加 ps_*，隊長局第 59 日）：`prepare_original_siege` 70 秒裡，每個人的狀態（`_siege_person_ref`）25 秒、建物和部件的雜湊 17 秒（一日 61,450 個建物）、快照收尾（整份 `_siege_persisted`、`_siege_source_hash`、驗證）約 24 秒；另外快照變了時深拷貝整本登記簿再驗 33 秒。
+- 修正（781e9622）：`RegionBattle._siege_persisted_hash` 以值的 `var_to_bytes` 位元組當鍵記住雜湊（型別、鍵的順序、每個數字都照原樣，物件用 instance id），命中就是同一個值的雜湊；不能用 `==` 比，因為 1 == 1.0、-0.0 == 0.0 但雜湊不同。滿 4,096 筆整個清掉（這一日只用到 111 筆）。
+- 驗證：影子版本（`.godot-temp/probe/siege_shadow/`）每次呼叫都同時直接算，一整日 260,000 次、命中 259,889 次、不同 0 次。同時段對照（PHAB1）：`prepare_original_siege` 80.5 → 57.5 秒，圍城重查 119.5 → 95.8 秒，這一日 404.6 → 386.0 秒。AFAM1 裡圍城、劫掠、圍城雜湊相關 43 項全過（SIEGEMEMO1，12:22）。
+- 剩下的大頭：深拷貝登記簿再驗（33 秒）和補算每個小時步的准入檢查做兩次，都屬「步後全驗」結構，要先寫計畫給 Nekki；每個人的狀態 25 秒要動到人物查詢，還沒看。
+- 本機未推送：上一段清單加 781e9622 和本段看板提交。推送要 Nekki 本人說。
+
+## 2026-12-10 11:25（台北）土匪劫掠站著不打：目標倒了或隊伍被改成守位，打仗中就不再重新下令（cfbae1d5，行為改變，已告知 Nekki 可否決）
+- 怎麼找到的：分水修好後，隊長局第 59 日 338 秒裡 133 秒在每步替沒人看的 1169:13253 村重查圍城（`refresh_original_region_siege_battle`：89 秒重拍圍城快照、43 秒深拷貝整本區域登記簿再驗）。這場圍城從第 59 日一直開到第 60 日。
+- 原因（診斷版在 `.godot-temp/probe/siege_native`、`siege_target`、`siege_count`）：
+  - 原生戰鬥的攻擊令，目標不能打（倒地、被俘、離場）時整隊停在原地，不會自己換目標；隊長被拉開時原生會把攻擊令改成守位（D48，要新的攻擊令）。
+  - `SiteBanditRaidField.watch` 只在打仗時鐘停了（`combat_left` 歸零）而且距上次下令 600 秒以上才重新下令。劫掠隊邊上一直有零星打鬥，時鐘從沒停過。
+  - 有一次跑到：土匪奉命打的 264 號一開始就倒了，10 個土匪擠在田邊籬笆旁（籬笆在第 49、50 列之間，x 34–41 過不去），多數村民在籬笆另一邊，兩天都沒換目標。打仗時 1 秒動作 = 1 遊戲分鐘，所以兩天其實只打了幾十分鐘。
+- 修正：巡視時，劫掠隊的隊伍若在守位，或攻擊目標已不能打（不在場、倒地、被俘、躲進屋），就在下一次巡視（每 60 秒）改打最近一個在外面的守方，打仗中也一樣（`_needs_order`）。目標還站著的隊伍照舊等打仗停了才重下令；「劫掠本地聚落」的通知只在原本那種重下令時發。
+- 測試：`site_bandit_raid_shelter_test` 世界不動時原生從沒替土匪隊安上隊長，舊的下令檢查其實都是空的；現在手動安上隊長，檢查「打仗中目標還站著不換」「目標躲進屋就換人」「守位就重下令」，檢查完把隊伍放回原狀。70 項過；用舊巡視失敗在第一個新檢查，用只修目標的版本失敗在守位檢查（`RAIDFELL4`、`RAIDFELL5`）。
+- 同一存檔兩日對照（同一時段並跑，`RAIDAB1`、`RAIDFELL5`）：舊版 368 + 135 秒，新版 384 + 78 秒；第 60 日 135 → 78–85 秒。舊版土匪打了 23 個遊戲小時、10 人倒 8 個敗退；新版約 15 小時打倒一半村民（19–20 人），搶了就走。兩邊村民倒地人數差不多（18 對 19–20）。
+- 土匪相關 36 項全過（`BANDITFAM3`）：`site_bandit_suppression_e2e_test --repeat=2` 並跑時失敗一次（鎮壓隊「土匪走了就回家」那步，紀錄裡沒有劫掠巡視），單獨重跑通過。
+- 留著沒動：隊長被拉到 8 格外時原生拒絕任何軍令（沒有在場指揮者），守位的隊伍要等他回來；這次的長跑裡隊長 191 號曾跑到 (54,41)、(62,36)，原因沒查。圍城重查本身（每步 78 毫秒）的提速也還沒做。
+- 本機未推送：上一段清單加 cfbae1d5 和本段看板提交。推送要 Nekki 本人說。
+
+## 2026-12-10 09:05（台北）沒人看的村子補算時，每個遊戲分鐘的分水做了大量無用功（63095516）
+- 量法：隊長局第 59 日從存檔 226 開始（`evidence/SOAK1209B5/captain_day59_from226`），計時版放在 `.godot-temp/probe/`：`hour_cost`（小時步各段）、`tick_cost`（site_controller.tick）、`rt_cost`（SiteRuntime.advance 的分鐘迴圈）、`water_cost`、`candidate_cost`（分水各段）。計時版用 `--patch` 掛上，新的靜態成員要用 `(load(...) as Script).call("fn")` 取，因為 class_name 的引用在解析時拿的是沒掛的版本。
+- 結果：補算 1,428 個小時步，`SiteRuntime.advance` 每小時步走 60 個遊戲分鐘，62 秒裡 57 秒是每分鐘一次的 `allocate_water`（85,184 次，每次 0.67 毫秒）。其中：
+  - `water_demand` 為了讀一個需水量，叫 `feature_recipe` 把整份建物定義深拷貝一遍，每戶房屋、每口井每分鐘一次，共 24 秒。
+  - `_operating_slots` 每次重新把田切成工作格，11 秒。
+  - 每個請求逐格搜一長串「這口井的水到得了的格子」（Array.has），約 7 秒。
+  - 旱季係數每口井算一次。
+- 修正（63095516）：需水量直接讀配方或種類的數字，不拷貝；`building_spec` 的需水量依種類和選項記下（building_spec 只讀參數和常數，失敗的不記）；每口井能到的格子另存成查表，`water_links` 換掉或陣列長度變了就重建；工作格用 `_preflight_work_slots` 的快取；旱季係數一次分配只算一次。
+- 驗證：影子版本（`.godot-temp/probe/water_demand/site_runtime_shadow.gd.txt`）每次分配都同時跑原本的算法，85,184 次用 `==` 和 `var_to_bytes` 比對，0 次不同；分水 61 → 27 秒。同時跑的對照（WATERAB2）：補算的小時步 84 → 48 秒，這一日 419 → 378 秒，登記簿（事件 130、日誌 10,766 筆）和之前沒改的那次一樣。
+  - 注意：同一程式碼跑兩次，這一日的事件和日誌筆數也可能不同（WATERAB2 的照舊組是 132 和 11,079 筆）：補算每幀有時間預算，每幀做多少步跟機器快慢有關。比結果要用影子對照，不能只比整日。
+- WATERFAM1（分水、灌溉、田、建築、季節、氣候、工作、first-earned 相關 65 項）全過，09:01。
+- 還沒做：准入檢查 `_region_cold_quiet_admission` 每個小時步做兩次（迴圈一次、`_region_advance_original_quiet_minute` 開頭一次），各約 11 秒。中間有 `_coarse_hunger_stop`、日誌和協調器檢查，第二次能不能省要先證明它不會變；這屬於「步後全驗」的結構，要先寫計畫給 Nekki，暫不動。
+- 本機未推送：上一段清單加 63095516 和本段看板提交。推送要 Nekki 本人說。
+
+## 2026-12-10 08:10（台北）長跑第六段跑完；過期的情報從來不清掉，每小時的情報評估越跑越慢（9f5ec134）
+- 長跑第六段 SOAK1209B_6（06:41–07:08），紀錄在 `evidence/SOAK1209B/*_piece6.godot.log`，保留的世界在 `leader_piece5`、`captain_piece5`（第 75 日）、`chief_piece6`：
+  - 酋長局第 76–90 日每日約 18 秒、隊長局第 61–75 日每日約 80 秒，都沒有報錯、沒有人死。
+  - 領袖局第 60–74 日沒有新死傷，每日 82–106 秒，比上一段慢（見下）。
+  - 村長局第 78 日 01:42 土匪 103 夜襲（9 對 11），村長在外面被殺，結束。長跑裡玩家不操作，不算程式毛病。
+- 越跑越慢的原因：`shared_record` 這一段（每步收尾）在領袖局從每日 11 秒漲到 22 秒、隊長局 8 → 15 秒，和登記簿的情報筆數一起增長（每日約 70 筆）。
+  - 計時版（`.godot-temp/probe/record_cost/`，`--profile-keys` 加 rec_*、sr_*、rc_*、pj_*）：第 75 日 27 秒裡 26 秒在 `sr_region_point`，也就是每小時的 `evaluation` 事件。
+  - `record_region_officer_feature_observations` 每個軍官、每個地物各叫一次 `RegionAI.view()`，而 view() 每次把所有情報的鍵排序一遍。存檔裡有 2,593 筆 `officer-feature` 情報，全部已過期：這種情報只活一小時（OFFICER_FEATURE_INTEL_GAME_SECONDS），過期後軍官再看見就記一筆新的，舊的只在滿 65,536 筆時才清。
+  - 修正（9f5ec134）：`RegionAI.observe()` 每次新增時清掉比新情報的時間早就過期的。view() 本來就跳過過期的；用編號查情報的三處（帶回的報告、帶去的命令、國家命令）拿的都是同一個世界時間 view() 選出的情報，那時一定還沒過期，所以讀情報的地方看不出差別。
+  - 同一起點前後對照（RECCOST2，同時跑）：領袖局一日 98 → 78 秒、93 → 76 秒；情報 2,713 → 8 筆。
+  - `region_gameplay_ai_test` 加 4 項（只清過期的、剛好在新增時到期的留下、view 不變、清過之後重複新增仍是 ALREADY_APPLIED）；OBSPRUNE1（情報、軍官、國家指令、土匪、商隊、市集、稅相關 102 項）全過，08:04。
+  - 工具：`scratchpad/observation_census.py <commit.json>` 從存檔數各種情報和過期的筆數。
+- 補算剩下的時間（計時版 `.godot-temp/probe/hour_cost/`，隊長局第 59 日從存檔 226）：補算 120 秒，1,428 個小時步共 82 秒；其中地點一小時的結算 `site_controller.tick` 66 秒（每步 46 毫秒），准入檢查 `_region_cold_quiet_admission` 每步做兩次共 23 秒，日誌 1.3 秒，最後的逐步 4.3 秒。tick 裡面各段和修正見 09:05 一節。
+- 本機未推送：上一段清單加 9f5ec134 和本段看板提交。推送要 Nekki 本人說。
+
+## 2026-12-10 06:40（台北）長跑第五段四局全過；遊戲自己的存檔漏寫在路上的 NPC 隊伍（7e6de417）；沒人看的村子補算時，別處打仗的紀錄也按小時併（706fbfd8，行為改變，已告知 Nekki 可否決）
+- 長跑第五段 SOAK1209B_5（05:03–05:50）四局全過，紀錄在 `evidence/SOAK1209B/*_piece4b|piece4|piece5.godot.log`：
+  - 村長局第 61–75 日每日約 40 秒，酋長局第 61–75 日每日約 17 秒，沒有報錯、沒有新死亡；記憶體 15 日內多 25–50 MB，物件數持平。
+  - 領袖局用 ea66c703 重跑第 45–59 日：第 45 日 305 秒（舊 700–916），其餘每日約 80 秒；第 58 日土匪 104 劫鎮，10 個土匪都倒下，這次領袖活下來（舊第四段他流血而死）。
+  - 隊長局第 46–60 日沒有人死；第 59 日 558 秒，第 58 日 205 秒。
+- 存檔毛病（7e6de417）：從隊長局第 59 日 00:01 的存檔重播，世界一開始就停住（UNSETTLED_PARTY）。在路上的 NPC 隊伍每步都在記憶裡往前走，只有區域檢查點、派隊和到站的提交會把它寫下；`save_site`（每兩分鐘的自動存、每日存、玩家存）沒有寫，存檔留著隊伍的舊檔，讀回後每一步都拒絕那支落後世界時鐘的隊伍。
+  - 修正：`save_site` 在 `_collect_cold_checkpoint` 之後也呼叫 `collect_region_party_checkpoint`，和 `checkpoint_region_site` 一樣。
+  - 新測試 `region_npc_travel_save_resume_test`（15 項）：兩個幹部上路後存檔，存檔把隊伍寫到世界時間，從選單讀回後世界照走、他們到站。`--patch=res://scripts/region_lab/region_save_slot.gd|.godot-temp/probe/old/region_save_slot_no_party_save.gd.txt` 的對照如預期失敗（隊伍檔 700 秒，世界 796 秒）。
+  - TRAVELSAVE1（新測試、兩個遠征劫掠、日誌存檔、商隊、野地到站、到站後讀檔、隊伍出發、群眾派隊兩項，10 項）全過，06:16。
+  - 還沒加的路徑：`commit_ground_crossing`、`answer_region_toll`、`stop_region_travel`、`set_region_sea_travel_plan`、船的轉移、新地點生成。玩家走過地點邊界後馬上關遊戲、讀檔，可能遇到同樣的事；這些路徑有的在一步中間呼叫，加之前要先確認隊伍時間對齊。
+- 隊長局第 59 日慢的原因：土匪 104 去劫 1169:13253，這個村出生後沒人開過，補算 59 日用了約 250 秒（世界時鐘停著等）。按小時 1,501 步之外還有 5,155 個逐步：別處打仗時記下的「有戰術時間」紀錄（4,699 筆，第 35、36、43、45 日）每筆單獨一列，長期離開時的併列（`_join_quiet_segments`）只併沒有戰術時間的列，所以每筆走一個逐步。
+  - 改法（706fbfd8）：自己沒有火災的地點（`_fire_replay_keep_tactical` 為假），長期離開時有戰術時間的列也併起來，戰術時間相加；併起來的列用平均步寬（`_fire_replay_build_boundaries` 的平均路徑也收併過的戰術列）。按小時補算本來就把別處的戰術時間當安靜時間（`_region_cold_quiet_journal` 在按小時時不看戰術時間，數步的戰術列早就被一小時吃掉），只是單步的列走不到那裡。
+  - 重播隊長局第 59 日（`--patch` 試改版，從存檔 226）：逐步 5,155 → 246、小時步 1,501 → 1,428，補算 251 → 115 秒，這一日 558 → 425 秒；劫掠結果相近（10 個土匪剩 4 個、守方 38 人剩 21 個，原本剩 22 個），沒有人死。
+  - `site_fire_replay_joined_rows_test` 加兩項：開了戰術併列時，有戰術時間的列也併進來、戰術時間保留、整段用平均步寬；原本的列不被改動。
+  - 行為改變：這類村子補算的結果會和以前不同（按小時，不再逐步）；06:29 已在討論串告知 Nekki 可否決。
+  - 還可以再省：剩下的 1,428 個小時步約 100 秒（每步約 70 毫秒），之後量是哪裡花的。
+- 本機未推送：上一段清單加 7e6de417、706fbfd8 和本段看板提交。推送要 Nekki 本人說。
+
+## 2026-12-10 05:05（台北）領袖局第 45 日一日 700 秒的原因：沒人看的村子補算到一半被兩個走路回家的村民打斷（ea66c703，行為改變，已告知 Nekki 可否決）；長跑第五段進行中
+- 現象：領袖局第 45 日（土匪 102 劫隔壁村 1171:13251）一日 690–740 秒（自身時間版 916 秒），平常約 80 秒、劫掠日約 200 秒。自身時間（`evidence/LEADER45/selftime.godot.log`）看到一日約 2,300 次「隊伍進場準備」（寫隊伍存檔、重讀兩次控制檔），每幀約 17 個群眾步。
+- 追法（紀錄都在 `evidence/LEADER45/`）：
+  - `make_land_publish_diag.py`：寫隊伍存檔的都是同一支土匪 band_raid_07288… 的到站事件，時鐘停在 3888450.193。
+  - 加 `--replay-trace` 和到站結果：`prepare_npc_region_arrival` 每幀回 PENDING（目的地冷補算續作中）。這個村出生後就沒人開過，要補 45 日；補算按小時走到第 35 日 05:00（3042000），之後 `exact from 3042000 because COLD_INPUT_EVENT`，剩下 10 日逐步重算，世界時鐘停著等。
+  - `make_cold_admit_diag.py` + `add_job_diag.py`（診斷版 terrain_lab，印出安靜准入的每一項）：拒絕的是 345、352 兩個村民的 `housing_return`（作息表派的，requester −2）。補算遇到紀錄零頭時會跑一小段逐步，那一步作息表照常派人回家；之後的准入看到人物作業不是空的就拒絕，而且一拒絕就永遠不回到按小時。
+- 修正（ea66c703）：`_coarse_release_residents` 本來就取消排定工作，現在也呼叫 `SitePersonActions.end_timetable_walks_offline()` 結束作息表派的走路，和存檔時一樣：不再下新的一步，群眾人物走到一半的那一格照走完（native 取消保留走到一半的一步），之後作息表會再派。別人下令的走路不動，照舊拒絕。
+  - 第一版只取消站著的人，重跑到第 37 日 03:00 又停：別處在打仗時世界的紀錄是 1 倍速，補算要一小段一小段走，同兩個村民走到一半（`fixdiag_day37.godot.log`）。第二版走到一半的也結束。
+  - 重跑這一日（`fix2.godot.log`）：916 → 269 秒；隔壁村補算約 100 秒做完（1,083 個小時步＋3,911 個逐步）；領袖鎮上傷亡、救治數字和之前相同，土匪 102 06:50 回家（之前 06:20，村子補算的結果不同）。
+  - `site_resident_schedule_test` 加兩項：補算時作息表的走路結束、別人下令的走路保留；沒有走路時不放任何人。
+  - COARSEFAM1（補算、土匪公式、日誌存檔、冷土匪、遠征劫掠、到站工作點、村民作息、避難、警報、在家、住房、作者世界、P4 冷研究，13 項）全過，05:03。
+- 行為改變：沒人看的村子補算時，作息表叫的回家走路會被取消，那段時間由按日結算代替（Nekki 11/16 選 A 的方向）。05:00 已在討論串告知 Nekki 可否決。
+- 還沒做：補算一旦因為真的事件（例如那個村自己打仗）改成逐步，之後就不會再回到按小時；要不要讓它在事件結束後回到按小時，之後再量。
+- 長跑第五段 SOAK1209B_5（05:03 起，c0018571＋ea66c703 都在裡面）：領袖局從 `leader_piece3` 重跑第 45–59 日（`leader_piece4b`，舊的第四段第 58 日領袖流血而死）、隊長局 `captain_piece3b` → `captain_piece4`、村長局 `head_piece4` → `head_piece5`、酋長局 `chief_piece4` → `chief_piece5`。
+- 記憶體索引超過上限，縮短了約 30 行的說明；新筆記 `coarse-catchup-timetable-walk-1210.md`。
+- 本機未推送：上一段清單加 2e2c2146、ea66c703 和本段看板提交。推送要 Nekki 本人說。
+
+## 2026-12-10 04:05（台北）長跑第四段：1 倍速打仗時世界停住修正（c0018571）；隊長局斷糧修正在長跑裡驗過；領袖局第 45 日一日 700 秒待查
+- SOAK1209B_4（02:05 起，接 `evidence/SOAK1209B/<role>_piece3`，第 46–60 日；隊長局接 piece2 用 b1a64778 重跑第 31–45 日，存在 `captain_piece3b`）：
+  - 酋長局 15 日每日約 16 秒，沒有報錯（`chief_piece4`）。
+  - 隊長局重跑第 31–45 日通過：第 37、44 日兩次劫掠都守住，沒有人死、沒有斷糧（`captain_piece3b.godot.log`）。
+  - 村長局第 46 日、領袖局第 58 日：土匪來劫、開打後世界停住，每幀 `REGION_OWNER_SOURCE`。失敗紀錄在 `evidence/SOAK1209B4/`。
+- 停住的原因（c0018571）：診斷版 `--patch`（scratchpad `make_owner_source_diag.py`）印出拒絕的是隔壁冷地點 1172:13250 的結算水位 3980940.25，區間起點 3980940.250000001，差一個最後位（4.66e-10 秒）。`_replay_pending_residue` 的容許差是一個 ACTION_TIME_EPSILON 的動作時間換成遊戲秒再乘速度，1 倍速只有 6e-11 秒，比時鐘的一個最後位還小，所以這個零頭永遠補不完。換回 01365fcd 之前的地點檔讀取（`--patch`）一樣停在同一刻，不是 B 造成的。
+  - 修正：`_replay_pending_residue(pending, clock)` 另外把不到 `|clock| × 1e-15`（4.5–9 個最後位）的零頭算完成；四個呼叫處都傳入量的那個時鐘。第一次只改了結算水位那一處，重跑時在下一個檢查（火攻結算的遊戲時鐘，`REGION_OWNER_FIRE_SOURCE`，序號 136016 → 136017）又停住，補上第二處才過。
+  - 驗證 FIXULP2（93 項全過，04:00）：村長局第 46–60 日（第 46 日打三場，村裡死一人，之後每日約 40 秒，`head_piece4`）、領袖局第 46–58 日（第 58 日土匪 104 劫鎮打三場，領袖在仗後流血而死，遊戲停在選下一個人，`leader_piece4.godot.log`，沒有存檔資料夾）、補算回放圍城土匪 91 項。新測試 `region_replay_residue_clock_ulp_test.gd`（8 項檢查）；第一次跑因為測試自己的輸出用了 `%e`（GDScript 沒有）失敗，改掉後通過。
+  - 沒追：世界時鐘（每步相加）和區間記下的 game_end 為什麼差一個最後位。
+- 新發現待查：領袖局的第一日（第 45 日，土匪 102 劫隔壁村 1171:13251）一日 690–740 秒，平常約 80 秒；分項只算到約 180 秒，其餘不在現有的計時鍵裡。第三段的劫掠日是 156–308 秒。04:01 起用自身時間版（`.godot-temp/probe/selftime3/`，terrain_lab 已用 c0018571 重做）跑這一日（LEADER45_SELF）。
+- 本機未推送：上一段清單加 fd88d840、c0018571 和本段看板提交。推送要 Nekki 本人說。
+
+## 2026-12-10 02:15（台北）劫掠日計畫的 A、B 做完並提交，劫掠日 226 → 201 秒、結果逐行相同；FULL_1209E_H 976 項全過；C 依新數字再問 Nekki
+- FULL_1209E_H（976 項，00:29 跑完）全過，12/09 的修正都在裡面。
+- B `01365fcd`：`RegionSaveSlot._load_checked` 記住驗過的地點檔（路徑、地點、整檔 SHA-256 每次讀都算，讀前讀後相同才留；最多 16 份，開地圖時清掉），之後讀同樣的位元組給一份深複本，仍做世界政策檢查和人物編號分配。測試 `region_verified_site_file_test.gd`（19 項檢查）：整份重驗 166 毫秒，複本 3.6 毫秒。
+- A `aa391c14`：
+  - 圍城雜湊 `RegionBattle._siege_hash` 改用 `_siege_ordered_wire` 一趟排序並編碼，每個鍵只編碼一次。原本 `_siege_order` 排序時每比較一次就把兩個鍵各編碼一次，`wire()` 再走一遍。位元組相同，測試 `region_siege_ordered_wire_test.gd`（3000 個隨機結構逐位元組比對，9016 項檢查）；圍城大小的紀錄 12.3 → 5.8 毫秒。
+  - `SiteRuntime.water_demand` 只在讀用水的那一支才建建築規格。重新量發現這個存檔大多數設施本來就走那一支，幾乎沒省到；結果不變，留著。
+  - 新測試第一次在批次裡失敗：測試裡 `{1: ..., 1.0: ..., "1": ...}` 這種字面字典 Godot 解析時當成重複鍵拒絕，改成逐一設定後單獨重跑通過。紀錄在 `evidence/AFAM1/siege_ordered_wire_fail1.godot.log`。
+- `426300b3`：長跑探針 `--slow-ms=N` 設慢幀門檻，慢幀那行也列出還沒進場的 Region 隊伍（只是診斷工具）。
+- AFAM1（109 項：REPLAYFAM2 的 91 項，加用水、圍城、編碼、工坊、農地相關 16 項，加兩個新測試和一次劫掠日）全過，01:40。
+- 前後對照（`RAIDAB_OLD2`／`RAIDAB_NEW2`，同一個存檔單獨跑，`--flat-out`；改前用 `--patch` 換回 6701fa99 的三個檔，放在 `.godot-temp/probe/old/`）：226.1 → 201.2 秒（−11%），糧食、飢餓、熱度、劫掠紀錄逐行相同。紀錄在 `evidence/AFAM1/raidab_old2.godot.log`、`raidab_new2.godot.log`。
+  - 量法教訓：沒加 `--flat-out` 時遊戲推進跟著真實時間走，同一份程式兩次跑的糧食數字就不同（AFAM1 裡那次和 RAIDAB_NEW 不同），不能拿來證明結果相同，速度也含餵時間的上限。比結果、比速度都要加 `--flat-out`。
+  - 剖析教訓：`make_selftime_patch.py` 包住很小又很常呼叫的函式時，剖析本身的拖慢會把它們放大好幾倍（SELFTIME2B 估圍城雜湊佔三分之一，實際只省約一成）。第三個參數列出不要包的小函式，讓時間算到呼叫者，剖析版只比原本慢約 25%。
+- 重新量（SELFTIME3，`evidence/AFAM1/selftime3.godot.log`）剩下的大頭寫在計畫 `reports/raid-day-cost-plan-20261209.md` 的「A、B 做完之後重新量」：每個補算點重建圍城紀錄來比對約 25 秒（圍城雜湊一日 8.1 萬次）、Lab 抓取和 owner 快照雜湊約 19 秒、讀地點檔 9 秒、火攻帳本驗證 7 秒、用水 7 秒。都是「Lab 沒變還是整份重抓、重驗」，屬於 C。
+- C 已依新數字再問 Nekki（02:15）：預估劫掠日省 20–30 秒（10–15%），風險是全驗少防一種錯；我的建議是先不做，先跑長跑第四段。
+- 接下來：長跑第四段（第 46–60 日，四種人物，`--flat-out`，接 `evidence/SOAK1209B/<role>_piece3`）找下一個毛病。
+- 本機未推送：上一段清單加 01365fcd、aa391c14、426300b3 和本段看板提交。推送要 Nekki 本人說。
+
+## 2026-12-09 20:50（台北）四種人物 45 日長跑跑完；閒著的工人堵住倉庫修正（de546472，行為改變，已告知 Nekki 可否決）；劫掠日的代價量清楚了；隊長局斷糧修正（b1a64778）；開打那日世界停住（1ee6f0c8）、土匪死在村裡後每分鐘重開圍城（72144701）都修好
+- SOAK1209B（`--flat-out`，每段 15 日、接續上一段的存檔；紀錄和存檔在 `evidence/SOAK1209B/<role>_piece<n>(.godot.log)`）三段 12 局程式都沒有報錯：
+  - 第一段（第 1–15 日，14:02–14:27）：酋長每日約 17 秒（10 人）、村長約 41 秒（12 人）、隊長和領袖約 70–78 秒（同一個 37 人的鎮 `1169:13251`）。沒有劫掠、沒有人倒下。
+  - 第二段（第 16–30 日，15:48–16:13，de546472 已在裡面）：兩個鎮局 15 日每日 67–82 秒，`cw_work_team_requests` 最高 9.24 秒，沒有再出現倉庫被堵的慢日。村長的村子第 16 日（土匪 103，9 人）和第 25 日（土匪 102，10 人）各被劫一次，隔壁村 `1171:13249` 第 15 日被劫一次；兩次都是土匪贏，村民 12 人次被打昏、全部救醒，沒有人死，第一次被搶 140 糧。酋長局第 29 日 00:00 餓死 4 人（2、3、4、5 號），之後 6 人穩定：這是 12/01 的規則（囤糧吃完、餓滿 148 小時每日減員三分之一，山寨的地養 6 人），不是錯誤。
+  - 第三段（第 31–45 日，16:30–17:08）：酋長、村長 15 日平穩。鎮在第 37 日被土匪 101（10 人）劫掠、第 44 日被土匪 102（10 人）劫掠。領袖局兩次都守住，鎮民沒有人死，土匪 101 的 10 人全倒在鎮上、四小時後流血而死（`bled 10`）。隊長局見下面「隊長那一隊斷糧」。
+  - 記憶體：劫掠期間多開一個 Lab 時高 50–100 MB，結束後回落（村長局 2441 → 2493 → 2497 → 2363 MB）；物件數每次劫掠後多約 140 個（20741 → 20864 → 21007），第三段回到 20912。沒有持續成長。
+- 鎮上每隔幾日有一日特別慢（第一段隊長局第 5、8、11、13 日；領袖局第 4、8、11 日）：`cw_work_team_requests` 從約 7 秒升到 12–57 秒，隔日恢復。
+  - 追法：長跑探針 `--days=7 --keep=evidence/SOAK1209B/leader_day7`（另有 `captain_day7`、`captain_day4`）做出慢日前一日的存檔；`scenario_food_log_probe --continue-from=… --hang-trace --hang-trace-total` 取樣。
+  - 走錯的一步：以為是鎮上來了別勢力的人讓休息威脅的快照不再是 quiet，診斷一行也沒印，排除。HANGTOTAL 把函式返回後呼叫者迴圈的時間也記在最後進去的函式頭上，所以 `_exchange_rest_threat` 的樣本其實是搜尋迴圈本身。
+  - `<scratchpad>/make_work_search_patch.py`（`--patch=res://scripts/terrain_lab/site_work_team.gd|.godot-temp/probe/site_work_team_search_count.gd.txt`）每遊戲小時印一行 `WORKSEARCH`（選工作幾次、失敗幾次、問了幾格、毫秒、問最多的人）和 `WORKDEPOT`（倉庫格兩格內的人）；`<scratchpad>/make_reach_fail_patch.py` 印 `REACHFAIL`。
+  - 原因：交貨只能站在倉庫格或它旁邊四格（`SiteRuntime.choose_task`）。2、3、5、9 號交完貨後找不到工作（`目標不存在：無可用工作／等待資源恢復`），原地站在那四格上；揹著貨的五個人被回 `UNREACHABLE 回營地路線受阻`，每遊戲分鐘重試一次，每次 `path_between` 走遍 9,502 格才知道走不到（一遊戲小時 1,710,540 格、15 秒）。要等四個人裡有人找到工作離開才解開，那幾個小時沒有人交得了貨。
+  - 修正（de546472）：`SiteWorkTeam._leave_depot_cell`（選不到工作、手上沒貨、站在倉庫旁四格之一的工人退一格，先直直往外，不行就往兩側；離倉庫兩格以後不再動；行為改變，15:03 和 15:48 已在討論串告知 Nekki 可否決）。`SiteRuntime._work_cell_pocket`（`_reachable_work` 在搜尋前先問：從目的地倒著走，照 `path_between` 自己的規則，24 格以內走完都沒碰到起點就是走不到；區域比較大的交給原來的搜尋；答案不變，開關 `SiteRuntime.reach_pocket_test_enabled` 只給等價測試用）。
+  - 同一份 `leader_day7` 存檔的第 8 日：修正前 124.0 秒、`cw_work_team_requests` 54.7–57.2 秒；修正後 71.1 秒、6.68 秒。
+  - 測試：新的 `site_depot_yield_crowd_test`（36 項檢查；倉庫四周站滿時有檢查問 9 格、沒有問 9,856 格；拿掉讓位用 `--patch=res://scripts/terrain_lab/site_work_team.gd|.godot-temp/probe/old/site_work_team_without_depot_yield.gd.txt` 變紅），`scenario_route_blocker_parity_test` 多比「有／沒有這個檢查」乘「有／沒有 reach memo」。DEPOT1（綠、紅、等價、慢日量測）、WORKFAM1（工作、路線、居民、工匠、生態、帳本共 210 項，全過；其中兩項拒絕上一輪 FULL 留下的輸出資料夾，清掉後單獨重跑通過）。FULL 清單 `FULL_1209E_H.json`（974 項）。
+- 附近有劫掠的那一日為什麼慢三到四倍（村長局第 15 日 181 秒、第 16 日 146 秒，平常 41 秒；鎮被劫的三日 245–296、258–263、121–192 秒）。沒有改程式，量到的是：
+  - 重現：`--continue-from=evidence/SOAK1209B/head_piece1 --days=1`（長跑探針 178.8 秒）。取樣 `head_day15_hangtotal.godot.log`、誰在走 owner references `head_day15_owner_refs.godot.log`（`--stack-of=terrain_lab:_region_owner_references`，一日 209 次）、慢幀 `head_day15_slow_frames.godot.log`（`--hang-trace-slow=500`）。
+  - （一）土匪隊的每一筆交易讓世界停住：出發 12.0 秒、抵達 8.3 秒、回程出發 6.4 秒、回程抵達 3.9 秒（取樣時的數字，含取樣本身的拖慢）。時間幾乎全在 `_region_owner_references`（把整個 Site 樹走一遍登記參考，每次約 80–160 毫秒）和接著的 owner capture：一筆出發 30–36 次、一筆抵達 39–53 次。每次 `save` 自己就三次（`capture_region_checkpoint`、`_region_scene_capture_guard`、`capture_region_fire_transport` 各抓一次來互相比對），一筆抵達裡 `save` 又有六七次（checkpoint、bind candidate、verify canonical bind source、can publish bind）。
+  - （二）很久沒人去的地點要先補算：巢穴 11 幀各約 530 毫秒（5.9 秒）、目標村 26 幀各約 590 毫秒（15.4 秒，15 日約 714 步、每步 30 遊戲分鐘）。`COLD_REPLAY_CONTINUE_BUDGET_USEC` 是 250 毫秒，一幀其餘的時間是重新打開世界和本來的一幀。
+  - （三）隔壁村開打的那幾個遊戲小時，每幀約 145 毫秒（平常 45）：多一個 Lab 在原生步進。
+  - （一）（二）動的是「存檔時全驗」和冷地點補算的結構，照規則要先寫計畫給 Nekki，這一輪只記錄。能想到的方向：同一筆交易裡沒有變動的 Lab 不重抓（要有「沒有變動」的證明）、補算續作不重開世界、補算每步的固定成本（`water_demand` 每個設施每步都組一次 `building_spec`，目標村補算的 18%）。
+- 隊長那一隊斷糧（b1a64778）：隊長局（`captain_piece3.godot.log`）第 37 日鎮民 19 人全被徵召進隊長的兵隊（隊伍 3，12 → 31 人），打退土匪後解編時 9、16、17 號（單獨重跑和 TOWNRAID1 的長跑都一樣；長跑第三段是 7 人）還倒在地上。`Militia.release` 先把人改回平民、再用 `join_team` 送回原隊，`join_team` 回 `NOT_READY`（`_split_exit_ready`）被忽略，紀錄清掉，之後沒有人再送他們回去。一隊兵裡夾了有家的人，`SiteResidentLife.ration_day` 整隊拒發（`HOMELESS`），隊伍 3 從此沒有補糧：第 43 日 16、19、9 號餓死，第 44 日土匪 102 來時守軍餓到只剩一點血，土匪贏、搶走 140 糧，隊長 26 號戰死（`LONGRUN_PASS captain ended by the controlled person's death after 14 days`；死時隊伍 3 餓了 128 小時、存糧 0）。
+  - 證據：`evidence/SOAK1209B/captain_day38`（第 38 日起的存檔，隊伍 3 名冊裡有 9、16、17）、`captain_day38_longrun.godot.log`（三人 00:31–00:36 倒地、01:49 才醒）、`captain_foodlog_retry.godot.log`（第 38 日 `teams 1:f1 16, 3:f1 15`）。存檔不用 Godot 也能看：`<scratchpad>/godot_var.py`（commit 的 godot_var_v1）；Site generation 是 `zstd-base64-json-v1`（Python 3.14 `compression.zstd`）。
+  - 修正：解編時先回原隊、回得去才改回平民；回不去的人留在鄉勇紀錄裡，下一次居民檢查（遊戲十分鐘）再解編；解編訊息會說幾個人還不能歸隊。只是讓「解編歸鄉」真的做到。
+  - 測試：`site_militia_crowd_test` 加「倒地的人」一段（15 項檢查；`--patch=res://scripts/terrain_lab/site_militia.gd|.godot-temp/probe/old/site_militia_release_role_first.gd.txt` 在那一項失敗）；MILITIA1（鄉勇、居民回家、NPC 到站續跑共 4 項）全過。
+  - 沒動：一隊兵裡夾著有家的人仍然整隊不發口糧（`HOMELESS` 規則，`RegionBanditFormula` 也照這條推算）；徵召期間鎮民隊伍被清空時可能被 `_reusable_team` 拿去重用，那時解編會一直重試回不去。
+- 領袖局同一個鎮：解編後兵隊回到 12 人（`leader_foodlog_timeout.godot.log` 第 38 日 `teams 1:f1 18, 3:f1 12, 4:f1 1`），鎮民都回去了；第 37 日土匪 101 的 10 人全倒在鎮上、流血而死，第 44 日土匪 102 輸了退走，鎮民沒有人死。那一份診斷跑了 3000 秒還在第 38 日，逾時結束（劫掠日在三個一起跑時很慢）。
+- 開打那一日世界停住（1ee6f0c8）：TOWNRAID1 三個一起跑時，隊長局的診斷在第 37 日停住 3000 幀（`evidence/SOAK1209B/captain_foodlog_standstill.godot.log`，訊息 `COMMITTED_UNBOUND 目的地原 owner 尚未完整 bind（REGION_OWNER_UNCLIPPED_ENDPOINT）`）；單獨重跑沒停。UNCLIP1 再三個一起跑，三個裡一個停在同一處，存下它的世界 `evidence/UNCLIP1/stuck_world`，載入後每次都停（UNCLIP2），可以穩定除錯。
+  - 診斷：`<scratchpad>/make_unclipped_patch.py` 產生 `.godot-temp/probe/terrain_lab_unclipped.gd.txt`，在兩處 `REGION_OWNER_UNCLIPPED_ENDPOINT` 印 `UNCLIPPED`（區間、owner 限制、phase、pending deaths、formal）。用 `<scratchpad>/godot_var.py` 解開 commit 123 的 fire journal 對照。
+  - 原因：土匪隊伍（從 1168:13250 的巢穴出發）抵達要打的村子 1167:13249，村子要從 3126752（第 36 日 04:32，上次結算）補算 27 小時。長時間沒人去，`_join_quiet_segments` 把補算尾段以前相鄰的安靜紀錄併成一段。紀錄 104703–104708 本來是 28、32 秒交替（x16 的 32 秒一步，在整分鐘 32 秒處被切），六段加起來 0.1875 動作秒；`_fire_replay_build_boundaries` 對多步的段找「當時的步寬」，平均寬度 1/32 加六次剛好等於終點，於是當成當時就是六步 30 秒，走 formal 的逐步重現。第一步 3126752 → 3126782 跨過村子在 3126780 的整分鐘，`_region_owner_action_limit` 要在 28 秒處切，formal 步拒絕（`REGION_OWNER_UNCLIPPED_ENDPOINT`），每幀重開村子的 Lab 重試，世界停住。要數字剛好湊上（浮點加總剛好等於終點）才會發生，所以只在部分局出現。
+  - 修正：`_join_quiet_segments` 把併過的段標 `joined`；`_fire_replay_build_boundaries` 在長時間補算模式下遇到併過的段不找步寬，直接照平均寬度、記為 averaged（走一般補算，本來就是併段的設計）。單一紀錄的多步段照舊找當時的步寬。
+  - 測試：新的 `site_fire_replay_joined_rows_test`（用 104703–104709 的真實數字，6 項檢查；`--patch=res://scripts/terrain_lab/terrain_lab.gd|.godot-temp/probe/old/terrain_lab_joined_rows_live_width.gd.txt` 在「併段記為 averaged」失敗，舊的邊界是 3257.65833 → 3257.68958 那一步 30 秒）。修正後載入 `stuck_world`，村子只開了 6 次 Lab 就補完、世界繼續走（JOINED1_STUCK）。REPLAYFAM2（補算、回放、火攻時鐘、劫掠冷算 27 項，加上圍城、土匪 63 項和新的 `--raiders-fall`，共 91 項，兩個修正都在裡面）20:07–20:41 全過。
+- 修正後越跑越慢（72144701）：卡住的世界走下去，第 37 日晚上起每幀多約 10 毫秒（到 4 秒），而且不再存檔。取樣（`--hang-trace --stack-of=region_gameplay_battle:validate_siege_metadata`，`evidence/UNCLIP1/grow_hangslow.godot.log`）顯示時間都在 `refresh_original_region_siege_battle` → `validate_registry` 檢查每一份圍城紀錄，每次檢查的份數一幀一幀變多。印出每次開新圍城（`evidence/UNCLIP1/newsiege_every_point.godot.log`）：土匪 10 人在村裡流血死光後，上午的「解圍」規則把圍城結束，但這隊土匪「已進村」的紀錄還在，`prepare_original_siege` 在沒有進行中的圍城時只看有沒有動靜（進村紀錄也算），下一個區域點就開一份新的，再下一點又因沒人圍而結束，一遊戲分鐘一份，兩小時 109 份。
+  - 修正：沒有進行中的圍城時，要有攻方的人在場上活著且沒被抓（站著或倒地都算），或他射出的東西還在飛，才開新的圍城（否則 `NO_BESIEGER`），和解圍用同一個判斷。
+  - 測試：`site_bandit_raid_cold_test` 加「解除後一刻鐘內不再被圍、圍城紀錄份數不變」和「解除期間不准出現新紀錄」；新模式 `--raiders-fall`（Region 有圍城後，土匪全部倒地、沒包紮、只剩一口氣，流血死在村裡）。舊規則（`.godot-temp/probe/old/region_gameplay_battle_new_siege_without_besieger.gd.txt`）在「解除期間不准出現新紀錄」失敗（第二份 `…:156 siege`）。修正後變慢的世界（`evidence/UNCLIP1/grow_world`）那一段 112 秒跑完，沒有慢幀。
+  - 還沒處理：已經結束的圍城紀錄仍永遠留在 `registry.battles`（舊的遺留）。
+- 沒動、記著：
+  - 閒著的工人每遊戲分鐘重試一次選工作（一小時 540–840 次，大多是不必搜尋的 `NO_TARGET`，一小時約 50–150 毫秒），目前不是熱點。
+  - 讓位只處理倉庫。工坊的工作位被閒人站住是另一種情形，沒有看到實例。
+  - 安靜日子每步約 13 毫秒（12 人的村）到 25 毫秒（37 人的鎮），沒有單一的大頭。
+  - 劫掠者在聚落名冊裡留著（鎮局 `people 47 → 57`，實際在場 37）：先前記的「劫掠者墓碑列」。
+- 接下來（21:05 更新）：OWNERREFS1 和計時版 RAIDTIMED1 都量完，計畫寫在 `reports/raid-day-cost-plan-20261209.md`（6701fa99），已給 Nekki：A 補算每步的固定成本直接做；B 驗過的地點檔記住、C 交易裡沒變動的 Lab 不重抓，等 Nekki 決定。FULL_1209E_H（976 項）20:57 起跑（launcher pid 1612），舊輸出資料夾已刪。跑完之後做 A：先用 `<scratchpad>/make_selftime_patch.py`（配 `.godot-temp/probe/perf_acc.gd`，PERFACC 每 10 秒印各函式的自身時間）量補算一步裡誰最貴，十二個大檔的自身時間版已做好在 `.godot-temp/probe/selftime/`（從 72144701 的程式做的，改了程式要重做），用 `scenario_food_log_probe.gd --continue-from=<evidence/SOAK1209B/head_piece1> --days=1 --patch=...` 跑村長局第 16 日。
+- 本機未推送：上一段清單加 b1a64778、1ee6f0c8、72144701、6701fa99 和本段文件提交。推送要 Nekki 本人說。
+
+## 2026-12-09 14:05（台北）FULL_1209C_H 全過；動作時鐘的欠帳有了上限（b6b8f69d，行為改變，已告知 Nekki 可否決）；四種人物 45 日長跑進行中
+- FULL_1209C_H：972 項全過（09:25–12:43），da349d7b、1ed5cc39、69f8c35c、93b814b5 都在裡面。
+- 新的劫掠規則在長跑裡的樣子（FULL 裡的村長局 19 日，`evidence/RAIDGOESON/head_19days_raid_goes_on.godot.log`）：玩家村第一次被劫，戰鬥鐘開了三輪，土匪贏，搶走 137 糧、3 木；兩日後第二次被打退（won false），沒被搶；沒有人死，倒下的村民由戰後收治救起。觀察到但沒查：11 號（2 隊）幾乎一個人打昏所有來犯的土匪、自己沒挨打。
+- 「第一次劫掠後每日幀數從約 5,900 掉到約 900–1,300、每日秒數卻一樣」的原因：不是步被切短，是動作時鐘的欠帳沒有上限。
+  - `TerrainLab._process` 每個 live 幀把真實經過的時間加進 `_action_time_remainder`，`_advance_action_time` 用 1/30 動作秒的步去還，還到這一幀的 20 毫秒預算（`ACTION_FRAME_BUDGET_USEC`）用完為止，剩下的留著，沒有任何上限。`change_simulation_speed` 也不清它。它是 Region Lab 欄位（`REGION_LAB_FIELDS`），所以會跟著存檔走。
+  - 只要一幀的真實時間比它走掉的動作時間長（城鎮、大戰、慢的機器、存檔那一幀），欠帳每幀都變多；之後場面變輕、或玩家把倍速調低，遊戲都用預算的上限在還，跟選的倍速無關。
+  - 12/09 那幾次長跑裡，第 16–19 日圍城紀錄卡住（da349d7b 之前），每幀 150 毫秒、只走一步（33 毫秒的動作時間），每幀欠約 0.12 秒，幾日下來累積到 819 動作秒（幀數乘出來的推算，和量到的數字相符），寫進 `head_day21_userdata`。之後每一幀都是預算用完才出來，所以幀數少、每幀步數多。
+  - 量測工具：`<scratchpad>/make_window_trail_patch.py` 做出 `.godot-temp/probe/terrain_lab_window_trail.gd.txt`（`--patch=` 用），每 1000 次 `_process` 印一行 `WINDOWTRAIL`：餵進多少動作秒、走了幾步、欠帳、每個視窗是被哪個限制定寬的。新世界欠帳 0.01–0.3 秒；第 21 日的世界第一行就是 819.442。紀錄在 `evidence/SOAK1209A/windowtrail_*.godot.log`。
+  - 玩家看到的樣子（長跑探針新選項 `--as-played=<真實秒數>`：1 倍速、只靠引擎自己的幀、每 5 秒印一次「每真實秒幾遊戲秒」和欠帳）：第 21 日存檔讀進來，1 倍速應該是每秒 60 遊戲秒，實際 138.4、每秒 35 幀，40 秒後欠帳還有 765 秒（照這個速度要十分鐘以上）；新世界 60.0、每秒 137 幀。紀錄 `as_played_*_before_backlog_limit.godot.log`。
+- 修正（b6b8f69d）：`ACTION_BACKLOG_LIMIT := 0.5`。預算用完離開的那一行，把 `_action_time_remainder` 收到 `max(0.5, _action_step_remaining)` 以內，其餘不追。沒給預算的呼叫（測試、重播、手動 `_advance_action_time(x)`）一秒都不少。
+  - 行為改變：模擬跟不上的時候，遊戲時間走得比選的倍速慢，不再事後補回來。13:01 已在討論串告知 Nekki 可否決。
+  - 同一份第 21 日存檔修正後：1 倍速 60.6（第一個 5 秒 64.6，還的是留下的 0.38 秒）、每秒 131 幀。紀錄 `as_played_day21_with_backlog_limit.godot.log`。
+  - 新測試 `site_action_backlog_limit_test`（9 項檢查，用火焰 shared-step 的真 Lab）：有預算的一幀把 100 秒收到上限以內、留下的動作時鐘合法；上限以內的欠帳只少掉走過的步；沒預算的呼叫全部走完；引擎自己的 `_process` 把 819 秒清掉，之後 1.5 真實秒走 1.47 動作秒。拿掉上限（`--patch=res://scripts/terrain_lab/terrain_lab.gd|.godot-temp/probe/old/terrain_lab_backlog_without_limit.gd.txt`）在「with the budget spent the Lab owes no more than the limit [99.98, 0.0]」變紅。已加進 FULL 清單（FULL_1209D_H.json，973 項）。
+  - 長跑探針另一個新選項 `--flat-out`：快轉那一段每幀固定餵 0.1 動作秒，不看真實時間，所以一日的秒數量的是步的成本。不加的話一個安靜的日子約 55 秒，那是餵的速度，不是步的成本。加了以後：第 21 日的世界 42.1、35.4 秒；新世界 36.0、38.4 秒（每步約 13–15 毫秒，其中 `pmi_work` 約 7 毫秒、裡面的 `nb_collect_work` 約 4 毫秒）。
+- 測試：BACKLOG1（新測試綠、拿掉上限紅、兩個量測）；CLOCKFAM1 時鐘家族 43 項全過（含兩個本來就走預算路徑的 `site_action_elapsed_input_test`、`site_ship_journey_edge_test`）；PROCFAM1 121 項全過（13:10–14:01）：所有自己呼叫 `._process(` 的測試檔和繼承它們的測試，共 92 個檔在 FULL 清單裡的列，含三局長跑探針。擔心的是「對 live 時鐘的 Lab 一次餵很大的 delta、指望之後幾幀慢慢走完」的寫法（清單裡有 `lab._process(10.0)`、`lab._process(5.1)`），結果沒有一個受影響。
+- 進行中：SOAK1209B（四種人物各 45 日，三段各 15 日，`--flat-out --save-daily --health --fights-at-x1 --profile-daily --registry`，每段存到 `evidence/SOAK1209B/<role>_piece<n>`）。第一段 14:02 起跑；清單 `SOAK1209B_1/2/3.json`，後一段用 `--continue-from` 接前一段。跑完再跑 FULL_1209D_H（973 項）。
+- 更正上一段的一條：`site_audio_view:_playing_count` 佔 11% 是取樣的假象。`--hang-trace-total` 把引擎內建函式的時間記在最後進去的 GDScript 函式頭上，那個數字包含世界出生；不同的局次數相同就是啟動成本。
+- `--stack-of=terrain_data:index` 那一列量不了：世界出生時每個 Site 的地形建構就印了 240 萬列堆疊（`_preserve_connectivity`、`_connect_platforms`），兩分鐘還沒進到遊戲日，已中止。要看安靜日子裡誰在叫 `index`，得加「出生後才開始記」的開關。
+
+## 2026-12-09 09:25（台北）解圍第二版、帳本不再隨遊戲變長、劫掠打一場不算完（四筆已提交，FULL_1209C_H 進行中）
+- 解圍第二版（da349d7b）：07:25 那一段的第一版寫成「攻方沒有能打的人在場就解圍」。FULL_1209B_H 跑到 56 項時 `region_food_reinforcement_multi_approach_physical_test` 失敗（`NO_ORIGINAL_SIEGE`）：那個測試裡攻方只有一個人，被打昏的那段時間圍城就被結束，援軍到場找不到圍城。全套由我停掉。改成「攻方在場的兵或攻城組員全部離開、死亡或被俘才算解圍；被打昏躺在場上的不算」（`besieging` 的判斷：hp > 0、不是俘虜、沒離場、不是平民）。`site_bandit_raid_cold_test` 的說明和 `_fit_raiders` 跟著改。
+- 帳本兩處（69f8c35c）：
+  - 每小時評估事件：每個綁定的 Site 每遊戲小時排一筆 `evaluation:<owner>:<at>`，完成後從不移除（19 日那一局 692 筆事件裡 681 筆是它）。`validate_registry` 超過 65,536 筆就回 REGION_SCHEMA，夠長的遊戲會存不了檔；`pending_at`、`next_endpoint`、`player_barrier`、`clip_interval`、`queue_event`、`complete_event` 每個區域步都掃整份清單（第 21 日安靜的世界取樣，`pending_at` 佔 2.7%，新世界看不到）。
+  - 新增 `GameplayClock.prune_completed_evaluations(registry, before)`，`RegionSaveSlot._publish` 驗完 registry 後呼叫（`before` = 現在減 `FIRE_JOURNAL_EXACT_SECONDS` 兩日）。每個 owner 留下「不晚於他值勤戳記（`registry.evaluation["duties:" + site].last_game_time`）的最新一筆」和它之後的全部：正式重播（`TerrainLab._region_formal_duty_setup`）拿來源提交帳本裡該 owner 最早的一筆評估當每小時值勤檢查的起點，所以那一筆必須留在戳記之前。沒有戳記（或 -1）的 owner 全留。
+  - 時間日誌：`validate_fire_settlement` 對每個綁定的冷 Site、每一步都從日誌第一列走到水位那一列（x16 穩定時約 6,000 列）。列是連續有序的，改成對半查找。
+  - 量測：第 21 日的存檔（`head_day21_userdata`）接著跑三日，事件數 775、78、70，每日 44.9、42.1、40.4 秒，`shared_record` 5.38、4.24、3.84 秒。牆上時間的差別在機器雜訊以內，主要的意義是清單不再無上限成長。探針只在每日結束時發布一次，所以清理一日一次；正式遊戲每次自動存檔都會清。
+  - 新測試 `region_evaluation_prune_test`（18 項檢查），已加進 FULL 清單（972 項）。
+- 劫掠打一場不算完（93b814b5，行為改變，08:00 已告知 Nekki 可否決，到提交時沒有回覆）：
+  - c864df6f（11/25）起，被劫掠的 Site 上任何一場戰鬥收鐘，就把鐘裡每一方的劫掠都標成結束。戰鬥鐘在最後一擊後安靜 10 分鐘就收，不管分出勝負沒有。村長局 20 日裡玩家村被劫 5 次，每次都一樣：9 個土匪半夜到，外面 5 個守方被打昏 2 個，鐘收，劫掠 `done`、沒有結果，土匪空手回家。沒人在外面的村反而立刻被搬（12/02 的決定 A），等於「輸掉第一輪的守衛比牆還有用」。
+  - 新增 `SiteBanditAttacked.battle_closed(controller, battle, standing, owner)`：收鐘時只有分出勝負（土匪或 Site 的主人已經沒有站著的人，或 Site 沒有主人）才結束那一方的劫掠。雙方都還有人站著就留著，劫掠場下一次巡看（每遊戲分鐘）再下令、判勝負（守方半數倒下、外面沒人、土匪過半倒下）或兩日期滿回家。`SiteController._battle_effects` 改呼叫它。
+  - `site_bandit_raid_shelter_test`「打過就記」一段改用 `battle_closed`：雙方都站著時劫掠還開著、下一次巡看不判定；土匪沒人站著才結束。舊規則（`--patch` 換回 `.godot-temp/probe/old/site_bandit_attacked_every_close_ends.gd.txt`）在「a battle that closes with both sides on their feet leaves the raid open」變紅。證據在 `output/project_command_center/evidence/RAIDGOESON/`。
+- 長跑探針的選項另外提交（1ed5cc39）：`--continue-from`、`--keep`、`--profile-daily`、`--profile-keys=`、`--registry`（每日一行帳本大小）、`--drop-completed-evaluations`（實驗用）。
+- 測試：FIXQUICK1 8 項（7 過、舊規則對照 1 紅如預期）；FIXFAM1 141 項全過（圍城、增援、NPC 船、閒置釋放、土匪、劫掠、討伐、區域時鐘、日誌、評估、值勤、冷綁定、重播、戰鬥各家，加上新測試和第 21 日存檔的兩個量測）；SIEGELIFT2 第 19 日變慢的存檔接著跑兩日 55.3、38.7 秒（事件數 151、75；第一日 `shared_record` 15.4 秒是鄰村釋放前那六小時），`site_bandit_raid_cold_test` 換回舊的戰鬥規則如預期變紅；FULL_1209C_H（972 項，四筆都已提交）09:25 起跑，預計 12:40 左右跑完，結果補在下一段。
+- 還沒動、記著：
+  - 日誌裡有戰鬥時間的列永遠不合併（第 15 日一場場外戰鬥留下 1,336 列，約 0.3 MB，永久留在存檔裡；沒開過的 Site 水位在 sequence 0，所以前綴也剪不掉）。這碰到 12/03 的決定（日誌格式先不動），要動得先問 Nekki。
+  - `refresh_original_region_siege_battle` 在每個區域點都普查現場 Site，就算場上沒有別的勢力；已結束的圍城留在 `registry.battles`；`_region_formal_duty_due` 每次重播綁定都從 owner 留下的最早一筆評估逐小時走（清理以後最多兩日多）。
+  - 來訪土匪在原生端留下的墓碑列（每次劫掠 +9）。
+  - 新世界的取樣裡 `site_audio_view:_playing_count` 佔 11%（每幀數兩次播放器清單），第 21 日的世界裡沒出現，還沒查。（14:05 更正：是取樣的假象，見上一段。）
+
+## 2026-12-09 07:25（台北）附近第一次劫掠後快轉慢 4–5 倍：圍城紀錄永不結束（解圍的條件後來改成第二版，見上一段 09:25）
+- 現象：村長局（`--role=head`）第 1–15 日每個遊戲日 55 秒（約 5,500 幀、每幀 10 毫秒），第 16 日附近第一次劫掠起 190–320 秒（約 1,500 幀、每幀 150 毫秒），有沒有打仗都一樣。三次 19–20 日長跑都如此；隊長、領袖、酋長三局附近沒有劫掠，一直是 75 秒上下。
+- 原因：`RegionBattle.prepare_original_siege` 只有「聚落易主」會把圍城設成 finished。土匪到一個沒人看的村（冷綁定的聚落 Site）就開一筆 `siege:<site>:<center>:<seq>`，搶完回山寨後攻方 0 人，這筆紀錄永遠停在 phase "siege"：
+  - `idle_release_block` 回 REGION_BATTLE，那個 Site 永遠不釋放；讀檔後也因為這筆未結束的戰鬥被綁回來（探針 `--memory` 的 Labs 行現在會印 `kept by <理由>`）。
+  - `_finish_original_cold_region_points` 每個區域點對每個綁定的 Lab 呼叫 `refresh_original_region_siege_battle`；有未結束的圍城就重算整份快照（全村人身、建物、路徑，`_siege_persisted`／hash）、整個 registry `duplicate(true)` 再 `validate_registry`。一個遊戲日約 2,500 次、約 100 秒。
+  - `_region_first_player_siege_contact`、`_region_first_npc_siege_contact`：玩家或 NPC 隊伍陸路走進那個村、落腳格旁邊有守方的兵，就會被當成闖進圍城的接觸。
+- 量法（都留在 `output/project_command_center/evidence/SOAK1209A/`）：
+  - 讀第 19 日存檔再跑一日（`--continue-from=…/head_day19_userdata --profile-daily`）：160 秒，`process_total 156.5`、`shared_record 114.9`、`rec_formula_progress 20.2`、`rec_commit_progress 9.3`；平常日 `process_total 37.8`、`shared_record 3.7`。
+  - `scenario_food_log_probe --continue-from=… --hang-trace --hang-trace-total`：取樣最多的是 `site_region_checkpoint:wire`（22%）、`_siege_digest`、`_siege_order`、`validate_event`、`pending_at`。
+  - 同一個探針加 `--stack-of=region_save_slot:refresh_original_region_siege_battle,site_region_checkpoint:make,site_region_checkpoint:state_hash`：一日內 refresh 被呼叫約 4,370 次（冷 Lab 2,554、活躍 Site 1,813），`make`／`state_hash` 只在讀檔和綁定時出現。摘要工具 `<scratchpad>/functrace_summary.py <godot.log> [depth]`。
+- 修正（`scripts/region_lab/region_gameplay_battle.gd`，未提交）：已有圍城紀錄、攻方在場沒有任何 fit（活著、醒著、沒被俘、沒離場）的兵或攻城組員、空中也沒有攻方的投射物時，phase 設 "finished"。之後攻方回來或爬起來再打就另開一筆。舊存檔裡卡住的圍城在下一個區域點結束。
+- 結果：同一份第 19 日存檔，下一個遊戲日 66 秒（圍城在第一個點結束，鄰村閒置 6 小時後釋放），再下一日 45 秒、只剩玩家村一個 Lab。
+- 測試：`site_bandit_raid_cold_test` 加三個檢查（劫掠在場時 Region 有未結束的圍城；沒有 fit 的土匪後圍城結束；閒置釋放不再被戰鬥擋住）和 `--patch=`。SIEGELIFT1：新程式綠（21 checks）；舊規則（`--patch=res://scripts/region_lab/region_gameplay_battle.gd|.godot-temp/probe/old/region_gameplay_battle_before_siege_lift.gd.txt`）在 `with no fit raider left the village is no longer besieged` 失敗，`release block 'REGION_BATTLE'`。
+- 長跑探針新選項（未提交，同一批）：`--continue-from=<存檔的 user 資料夾>`（不出生，複製 region_lab 後像玩家讀檔一樣進世界）、`--keep=<資料夾>`（最後一次存檔後把 region_lab 複製出去），兩個合起來可以把 40、60 日的長跑拆成每段 20 日；`--profile-daily`（每個遊戲日印 Lab 和 slot 最大的 14 個階段計數再清零）。
+- 工作區未提交的檔案：`scripts/region_lab/region_gameplay_battle.gd`、`scripts/tests/site_bandit_raid_cold_test.gd`、`scripts/tests/scenario_existing_person_longrun_probe.gd`。提交訊息在 `<scratchpad>/msg_siege_lift.txt`。FULL_1209B_H（971 列，07:23 起，約 3.5 小時）全過就提交；先前的 FULL_1209A_H 跑了 30 分鐘（過 8 項、0 失敗）後由我停掉，讓出機器量這個問題。
+- 已告訴 Nekki（07:15），並說明這是規則補洞、想用別的結束條件可以改。
+- 順帶看到、還沒動（照影響排）：
+  - `registry.events` 的已完成事件從不清：19 日 692 筆裡 681 筆是完成的 evaluation（每個綁定的 Site 每小時一筆，一日約 36 筆）。`validate_registry`、`pending_at`、`next_endpoint`、`queue_event` 每次都掃全部；`raw.events.size() > 65536` 會讓 registry 不合法（約 5 個遊戲年）。平常日 `shared_record` 從第 1 日 3.6 秒到第 7 日 4.1 秒。evaluation 的 id 帶時間（`evaluation:<owner>:<at>`），過了時間不會重排，可以安全清舊的；`terrain_lab.gd:13733` 讀「最早的 evaluation」要一起看。
+  - 已結束的圍城紀錄也一直留在 `registry.battles`（一筆約 8 KB），`validate_registry` 每次都重驗每一筆的快照。要清得先確定沒有事件還引用它（`battle` 事件找不到戰鬥會回 NO_TARGET）。
+  - `refresh_original_region_siege_battle` 對活躍 Site 每個點也做一次全員清點才發現沒有敵對陣營（一日約 1,800 次）；先看隊伍陣營就能提早返回，估平常日省幾個百分點。
+  - 存檔的 `control.fire_clock.journal` 第 19 日 7,093 列、1.58 MB（已知，12/03 決定格式先不動；壓縮只合併 2 日前的安靜列）。
+  - 隱藏 Lab 的整套控制面板只佔記憶體的一小部分（80 MB 主要是地形和人群資料），不值得為記憶體動它。
+
+## 2026-12-09 06:25（台北）四種現成人物 20 日長跑全過；旅程專用的隱藏場景沒有釋放（記憶體成長）修正 b4ae2729
+- SOAK1209A（`scenario_existing_person_longrun_probe --role=head|captain|leader|chief --days=20 --save-daily --health --fights-at-x1`，03:12–03:40）：`FINAL total=4 parallel_pass=4`。村長那一局第 16、18 日各被劫掠一次，兩次都正常收尾（打約 17 遊戲分鐘，土匪一分鐘後回程，兩名昏迷村民 10 分鐘後被包紮、一小時後醒），沒有死亡；四局都沒有 CAPTURED／ESCAPED 事件。隊長、領袖、酋長三局沒有事件、記憶體持平。證據在 `output/project_command_center/evidence/SOAK1209A/`。
+- 長跑探針加 `--memory`：每個遊戲日印一行 `LONGRUN memory day N`（static MB、物件數、節點數、孤兒節點數、資源數；每個 Lab 的聚落與人數；本地隊伍數和其中已離開的、原生列數；主 Lab 各個 `_region_*` 字典的大小；和前一日相比數量有變的節點種類）。找記憶體成長先跑這個。
+- 量到的成長（村長局 19 日，修正前，MEMSOAK1209A）：第 15 日 1 個 Lab／20,600 物件／2442 MB，第 19 日 9 個 Lab／54,078 物件／2747 MB。原因：每一趟從已綁定聚落出發或抵達的 NPC 旅程都會替隊伍生一個隱藏的 restore-only TerrainLab（"travel:<token>" 畫面，`prepare_region_party_original_owner`），快取在存檔槽 meta `region_party_owner_labs`、掛在綁它的 Lab 底下；旅程結束（`commit_npc_region_arrival` 等）後沒有任何地方釋放。一個隱藏 Lab 約 3,600 個節點（整套控制面板：Button 273、PanelContainer 160…）、約 80 MB。
+- 修正：`RegionSaveSlot.release_ended_party_labs()`（每遊戲分鐘最多看一次）釋放隊伍階段已是 entered／joined、而且 `registry.modes` 已沒有 `travel:<token>` 的旅程 Lab。其他條件：是 restore-only 的 TerrainLab、不是任何聚落的 Lab（不在 `_region_original_labs`）、父節點是 TerrainLab、`terrain.site.id` 和 `_region_party_token` 都對得上、自己沒有再綁出子 Lab。先從父 Lab 的 `_region_party_bind_candidates` 拿掉再 `queue_free`。由主 Lab 的休息掛勾呼叫（`combat_left <= 0`，和閒置釋放同一處）。不存檔、不發布。
+- 修正後同一局：第 16 日 3 個 Lab、17 日 4、18 日 3、19 日 3 個 Lab／29,348 物件／2588 MB，`LONGRUN_PASS`。剩下的 3 個是玩家聚落和兩個還綁著的鄰近聚落。
+- 測試：`region_npc_arrival_resume_test` 加「旅程自己的 Lab 在隊伍進場後放掉」「目的地和兩名抵達者不變」。PARTYLAB1 綠；PARTYLAB1RED（暫存還原兩個產品檔）在 `the journey's own Lab is let go once the team has entered ["travel:wild_out"]` 失敗。PARTYFAM1（FULL 清單裡檔名含 region／travel／npc／party／caravan／tax／raid／bandit／sea_／journey／expedition／suppress／family／ship／fleet／longrun／scenario／trade_route／far_ 的 275 列，加上 19 日 `--memory` 長跑）：`FINAL total=276 parallel_pass=276 parallel_fail=0`（04:32–06:15），警告只有 `site_region_building_summary_test` 自己的 NaN。
+- 新小工具（scratchpad，下一任要用再重寫）：`estimate_batch.py <label> <上一次的 label> [workers]` 用上一輪各項耗時估這一輪還要多久（PARTYFAM1 估 06:13，實際 06:15）。
+- 還在的較小殘留，照大小排：
+  - `_region_owner_source_receipts`（主 Lab）：冷聚落每次重播綁定登記一份 TerrainData，只有玩家抵達那條路會清，所以每綁一次留一份（19 日 2→3→4）。修正 3dba66e6：閒置釋放聚落時把它的收據一起丟掉（`_region_forget_released_sources`；還綁在進行中抵達 `endpoint_event` 或綁定票上的留著）。`region_idle_release_test` 加兩個檢查；IDLEREL1209A 新程式綠，舊 terrain_lab.gd（`--patch=`）在 `released, the village leaves no source receipt behind 2` 失敗。
+  - 訪客的原生列：來過又走的人（每次劫掠 9 個土匪）在原生 blob 裡留下已釋放的空位（G6.4b 墓碑；原生沒有刪列，只有同一人回來時重用，`crowd_core.hpp:805`），`crowd_site.teams` 也留著 departed 名冊。村長局 12 人的村子兩次劫掠後原生 30 列。每步成本和存檔大小跟著列數走。要動就是原生加「清掉已釋放的列」，換 DLL 會讓舊存檔被拒，先記著，量到痛再排。
+  - 聚落 1171:13249（22 人）第 16 日綁上後到第 19 日都沒有被閒置釋放。原因還沒讀到；探針下一次會把 `idle_release_block` 的理由印在 Labs 那一行。
+  - 第 17 日起 143 個孤兒 Node2D（一次性的，不再增加）。
+  - 隱藏 Lab 會建整套控制面板（每個約 3,600 節點、80 MB）。冷綁定 2.2 秒裡面板佔多少還沒量；`SiteController.setup` 的 UI 被很多程式直接引用，跳過它是結構性改動，要先寫計畫。
+- 長跑觀察、沒有動：土匪 102 打贏一個沒有東西可搶的鄰村（`plundered: {}`，仍記一次被劫）；同一區四天內三股土匪出動；玩家村子的現場劫掠不留結果列；押著俘虜的土匪整隊走不了；討伐隊回家沒有帶昏迷同伴、留下被俘者兩條規則；民兵不俘虜倒地的土匪；2 倍、4 倍速下打鬥花 2–4 倍遊戲時間；export presets 是舊的。
+- 本機未推送：上一段清單加 11b34a42、b4ae2729 和本段文件提交。推送要 Nekki 本人說。
+- FULL_1209A_H 跑了 30 分鐘由我停掉（見上一段 07:25）；裡面那一局 19 日 `--memory` 長跑跑完了：收據數 2、3、2、2（釋放時跟著丟），鄰村 1171:13249 從第 16 日到第 19 日都 `kept by REGION_BATTLE`，山寨 `kept by MUSTER` 一日後釋放。記錄在 `evidence/SOAK1209A/head_memory_after_receipts.godot.log`，第 19 日的存檔在 `evidence/SOAK1209A/head_day19_userdata/`。
+
+## 2026-12-09 03:15（台北）FULL_1208D_H 970 項全過；土匪撤退兩個漏洞修正（至少一人站著才抬人、被俘的留下）b3111e6f
+- FULL_1208D_H（headless 970 項，含 18c16283、0317652d、f6a2270d；12/08 23:11–12/09 02:42）：`FINAL total=970 parallel_pass=966 parallel_fail=4 alone_pass=4 fail=0`。4 項平行失敗都是上一輪（FULL_1208C_H）留下的輸出資料夾：`crowd_c2_clear_transaction_test` 的 f8c127 restore、f8c128 barrier（`output/crowd_c2_c3_b_atlas_20261001/clear_transaction_f8c127_restore`、`…f8c128_barrier`），`crowd_sustain_query_parity_test`（`output/crowd_stage1/f8c132`），`site_civilian_atlas_admission_test --ca01-out res://output/ca01_hy_1208c`。這四列要求全新的輸出資料夾，重跑複製的 FULL 清單前先刪掉（`<scratchpad>/stale_crowd_outputs.py <manifest> "<上次開跑時間>" [--remove]` 會列出）。清掉後由 launcher 單獨重跑全過。
+- 警告掃描（只剩最新 100 個 run 還在）：唯一一種是 `site_region_building_summary_test.gd:92` 自己把 NAN 丟給 JSON.stringify（10 月就有的壞資料檢查），不是產品警告。
+- 讀程式找到的兩個漏洞，都在 f6a2270d「撤離時帶走昏迷的同伴」這條路上：
+  - 全員昏迷的隊伍會被整隊抬起、15 遊戲分鐘後回山寨（等於憑空消失）。現在 `_lift_fallen` 要求至少一個隊員站著而且可以出發，否則誰也不抬，隊伍躺在原地。
+  - 一個被俘的土匪讓整隊永遠走不了（俘虜過不了原生出場檢查，`departure_plan` 對整隊回 NOT_READY；村民在有土匪時不出門，和昏迷那次同一種僵局）。現在 `_leave_held` 把被俘的隊員各自分到同一股土匪的一人隊（`CrowdSite.detach_to_new_team(..., remember_origin=true, held=true)`：靜止中的俘虜，不在船上、不在押送任何一步，可以原地換名冊；俘虜紀錄和供糧歸屬不動）。被俘的是隊長時先補現任隊長（`SiteController.departure_captain(team_id, leave_held=true)`）。之後被放走而且站著，`away_teams` 會把他當成一隊送回家（看名冊的 `left_from_team_id`）；還被押著、倒地或死亡就不算。`go_home` 和劫掠現場的 home 列多回報 `left`。
+  - 被留下的動作在派遣被拒時不會收回（例如路線檢查不過）：俘虜已經在自己的一人隊，下一次再試時隊伍就沒有他。
+- 測試：`site_bandit_raid_shelter_test` 加「隊長也昏倒時不走」「第三個土匪昏倒＋隊長被俘：帶 1 留 1」「被俘者獨自一隊仍被押」「放走後自己回家」。SHELTER1209D 綠；SHELTER1209RED（`--patch=` 換回 `.godot-temp/probe/old/site_bandit_aftermath_before_standing.gd.txt`）在「a team with nobody on his feet stays where it fell」失敗（carried 2）。BANDITFAM4 36／36，沒有警告。提交 b3111e6f。
+- 測試佈置的兩個坑（都表現成派遣被拒 `CORRUPT_SAVE`）：把村民用 `join_team(..., true)` 併進別的勢力時，(1) 他的住宅登記要像 `SiteResidentExodus` 那樣先結束（`site.housing.erase(str(id))`），不然是「住宅與原住戶陣營不符」；(2) 不能挑聚落職位或繼承名單上的人，不然是「聚落首長須是同陣營原人物」。
+- 新工具 `tools/acceptance/unmangle_log_message.py <CODE> <stderr.log>`（f0b98a8a）：驗證日誌的中文經過 cp950 主控台變成亂碼，用殘留的漢字對回原始碼裡是哪一行訊息；同錯誤碼旁找不到時改比對 scripts/ 下所有含漢字的字串。上面兩個 CORRUPT_SAVE 都是靠它對出來的。
+- 等待方式：這一段開始，背景等待工作在回合結束時會先收到一次空的「completed」通知（工作其實還在跑），有一次還附了和實際不符的結果文字。一律以 `.detached.done` 和 `<label>.log` 的實際內容為準；現在改用前景 `until [ -f <label>.detached.done ]; do sleep 5; done`（單次最長約 9 分鐘）接著更新看板。
+- 沒做、記一筆：討伐隊回家（`SiteBanditSuppression.go_home`）沒有「帶走昏迷同伴」也沒有「留下被俘的人」，有成員被俘時一樣走不了；押著俘虜的土匪（俘虜者過不了出場檢查）整隊也走不了；民兵不會俘虜倒地的土匪；2 倍、4 倍速下打鬥花 2–4 倍遊戲時間。
+- 本機未推送：上一段清單加 8af83c10、b3111e6f、f0b98a8a 和本段文件提交。推送要 Nekki 本人說。
+- SOAK1209A 的結果在上一段（06:25）。
+
+## 2026-12-08 23:15（台北）村長夜裡流血身亡查到底：劫掠結束後土匪永遠走不了。三個修正（打過就記、讀檔後記得劫掠、撤離帶走昏迷同伴）
+- 有畫面 FULL_1208W（119 項，新 DLL）：118 過；1 項是駐營群眾測試自己把傷者設成「昏了很久」，被戰後收治先包紮。2e222e49 改成剛昏倒，單獨過。
+- 第二輪多日試玩 SOAK1208B（現成人物各 20 遊戲日，每日存檔）：沒有停住。head 那一份第 16 天夜裡村長被打昏後流血身亡，旁邊的村民都躲在屋裡，戰後收治沒有發生。存檔留在 `output/project_command_center/evidence/SOAK1208B_HEAD/`（`userdata_c66` 是出事前的 commit，`userdata_c74`、`userdata`、`combined.log`）。
+- SOAK1208C（head 重跑 20 天，`--health` 事故記錄；20:48–21:30）：LONGRUN_PASS。土匪 103 連續四晚劫同一個村（剛回家，午夜又記一筆新劫掠）；第四晚村民 3 被直接打死，村長剩 3.8 HP。另一個沒人看的 Site 上土匪 105 贏了之後 NOT_READY 卡約 15 遊戲小時。結束時靜態記憶體 3010 MB（沒有基準，探針現在每天印記憶體）。
+- 18c16283「打過就記」：現場劫掠不管怎麼結束（贏、輸、戰鬥自己關閉、期限到）都記進 `raided`，土匪休息 10 天、同一村 30 天不再去。屬 Nekki 12/02 A 的範圍。`site_bandit_raid_shelter_test` 加兩個情境；RAIDNOTE1 紅綠、BANDITFAM1 36／36。
+- 0317652d「讀檔後記得劫掠」：進行中的劫掠原本只放在存檔槽的執行期資料，讀檔就忘了（土匪站在村裡沒人下令）。`Bandit.raid_started` 把 `{site_id, day, done}` 寫進土匪表（`RegionFactionQuery.BANDIT_FIELDS` 加 `raid`，嚴格驗證），`Bandit.open_raids(slot)` 讀檔後補回。RAIDKEPT1 紅綠、BANDITFAM2 36／36。
+- 村長那一晚的重播（`.godot-temp/probe/raid_stay_diag.gd --continue-from=…/userdata_c66 --hours=14 --raid=103,16,done,99,50`；舊存檔沒有劫掠列，用 `--raid=` 補回）：修前 10.66 小時後村長身亡。原因一層一層是：
+  - 三個土匪倒在民兵崗哨腳邊，同伴過來包紮，醒來時就在民兵伸手可及的地方。隊長倒地的隊伍沒有指揮（原生 D48–D50：只能守位，`needs_attack_order` 自衛會先出手），民兵（下過攻擊再守位）不先出手，所以每次都是土匪先打、再被兩個民兵打倒。
+  - 有人倒地或起身中，`go_home` 就被拒 NOT_READY；能動的土匪站在離村長 3.6 格的地方，戰後收治要求傷者周圍 3×3 區塊沒有能動的敵人，村長沒人救。
+  - 原訂的「走回進村位置」從來沒走成：隊長倒地時原生把命令清成守位；隊長醒著時他自己正在交手，行軍遇敵暫停。原生不准沒崩潰的隊伍下「撤退」（NOT_ROUTED），伸手可及有敵人的成員一律站定交手，所以從腳本這一層沒有「脫離接觸」的辦法。
+- 修正「撤離時帶走昏迷的同伴」（f6a2270d）：`SiteBanditAftermath.go_home` 在全隊能動的人都能出發時，把昏迷和起身中的隊員設成可行動再出發（`_lift_fallen`），隊長是被抬的人時同一次呼叫裡補上現任指揮；被拒絕就原樣放回（`_lay_down`）。俘虜照舊擋住全隊。重播結果：土匪第一次檢查就全隊離開，村長立刻被包紮，一小時後醒來，14 小時後還活著（HP 49.1）。這是行為改變（土匪不再因同伴昏迷滯留或減員），22:47 已告訴 Nekki，可否決。
+- 測試：`site_bandit_raid_shelter_test` 加一段（打昏土匪兵、抬起、放回、帶著他回家；舊程式在「帶著他回家」失敗，CARRY3 紅綠）。
+- BANDITFAM3（36 項，22:54–23:09）：36 平行全過，輸出沒有產品警告。提交 f6a2270d。長跑探針另外提交 6369a934（事故記錄、每天印記憶體、`--fights-at-x1` 戰鬥時回到 1 倍速）。
+- 探針造成、不用決定（23:25 更正，已向 Nekki 撤回這題）：加速時戰鬥仍照實際秒數進行。`SiteRuntime.advance` 的脫戰倒數扣的是每幀實際秒數，原生戰鬥也用動作秒，所以 16 倍速（玩家睡覺、長跑探針）下「脫戰 10 秒」是 160 遊戲分鐘，30 秒的打鬥要 8 遊戲小時；這段期間昏迷和流血計時幾乎不動、不能戰後收治、土匪不能走。實際遊戲遇不到 16 倍打仗：按鍵最快 4 倍（`SIMULATION_SPEEDS` 0.5／1／2／4），8 和 16 倍只在睡覺時有，而現場一開打就驚醒回原速。4 倍時一場仗花 4 倍遊戲時間、脫戰 40 遊戲分鐘，維持現狀。長跑探針是全程強制 16 倍，夜裡的打鬥因此被拉長；之後的長跑一律加 `--fights-at-x1`。
+- 沒做、記一筆：討伐隊回家（`SiteBanditSuppression.go_home`）沒有加「帶走昏迷同伴」；民兵不會俘虜倒地的土匪（NPC 隊伍沒有開戰術 AI，自動俘虜只在 AI 隊伍守位時發生）。匯出檢查：`export_presets.cfg` 還是 10/09 的，列的是 `native/army_idle` 不是 crowd10k，`Image.load_from_file` 讀 res:// 的 PNG 在匯出版不能用。
+- 工具：`scenario_existing_person_longrun_probe.gd --health`（事故記錄、每天印記憶體）；`.godot-temp/probe/raid_stay_diag.gd`（`--raid=` 補劫掠列、`--captain-check=<隊>`、每 0.1 小時印脫戰倒數和原生戰鬥標記）；舊版原始碼在 `.godot-temp/probe/old/` 供紅燈對照。
+- 本機未推送：上一段清單加 1c29e795、d02e330f、2e222e49、18c16283、0317652d、f6a2270d、6369a934 和本段文件提交。推送要 Nekki 本人說。
+- FULL_1208D_H 的結果在上一段（12/09 03:15）。
+
+## 2026-12-08 19:00（台北）長跑找到的四個問題都修了，FULL_1208C_H 970 項全過：讀檔後停住、讀檔後編號變小數、昏迷沒人救（戰後收治 A）、離隊後軍官名單對錯人
+- 長跑 SOAK1208A（現成人物 captain／leader／head／chief 各 20 遊戲日、每日存檔，09:25–10:11，四個都跑完）：沒有停住或步錯，但從存下來的世界找到下面幾件。SOAK 的 run 資料夾已被保留規則輪掉，結論以提交訊息為準。
+- 418163f1：讀檔後群眾隊伍的編號是小數（JSON 讀回都是 float），`person_ids.has(<int>)` 一律答否，隊伍查人、離隊、併隊都失效。`SiteStore._normalize_state` 把隊伍欄位和名單轉回整數。之後普查（`.godot-temp/probe/float_ids_after_load.gd --continue-from=<user 資料夾>`，第 16 天的村莊檔）：名單型的編號已經沒有小數；剩下的是座標、顏色和名冊列的單一欄位，crowd_site 讀的時候都過 int()。
+- 14572149：NPC 隊伍剛抵達就存檔、再讀檔，世界停住。抵達提交把目的地存成未完成，讀檔後沒有人收尾。`_resolve_foreign_region_barrier` 在 registry 顯示該檔列出的事件都完成時，把 `region_dematerialize` 檔也收掉。新測試 `region_npc_arrival_resume_test`（25 項檢查，約 54 s）。
+- FULL_1208B_H（968 項，11:06–14:22）：968 平行全過，沒有重跑。含上面兩個提交。
+- registry 成長（離線讀第 16 天的 commit）：464 筆區域事件 95 KB（每遊戲日約 6 KB）、33 筆觀察（65,536 才修剪）。和已知的火災日誌（5,961 列 1.26 MB）比很小，不處理。
+- 昏迷沒人救：16 天長跑裡村長（一人隊）被土匪打昏，每遊戲小時流 25 HP 流到死，旁邊都是同勢力能動的村民；下一次劫掠又死兩個村民。原生救助只救同隊（同 formation、看得到、4 個動作秒）。另外找到一個錯：4 秒是用動作 dt 數的，不看這一步代表多少遊戲秒，x16（玩家睡覺的速度）包紮一次要 64 遊戲分鐘，流血卻照全速。
+- 11:10 問 Nekki 誰來救，11:26 Nekki 選「A」戰後收治。be25c503：(1) `rescue_stage` 改吃這一步代表的動作秒（遊戲秒／60），任何速度都是 4 遊戲分鐘。(2) 戰後收治：Site 沒有戰鬥、昏迷滿 10 遊戲分鐘（`AFTERCARE_GAME_SECONDS` 600）、不是俘虜、沒有人正在救、周圍 3×3 block 沒有能動的敵對者、同勢力（同一個原生 slot）在場有能動的人（在屋裡、駐營的也算），就包紮：昏迷時間降到救助後的一小時、bandaged、發 EV_RESCUED 但沒有救助者（不加醫術）。10 分鐘內隊友親手救的流程照舊、照樣加醫術。
+- 原生模組：新 DLL sha256 643dbf6e154efda1cc249a8e9837e7065e63f9a3203fa29b613359f81c28df7d（14:37 發佈），舊的 1b5ac96e…c8217 備份在 `output/project_command_center/evidence/RESCUE_AFTERCARE_native/previous/`，建置和原生測試記錄在同目錄 `build/20261208_143724_492`（C2/C3 13,548、scenario 59,476、convoy 27,302、fuzz 157,389 項檢查，0 失敗）。舊 DLL 做的存檔都讀不了（使用者資料夾裡只有測試世界）。
+- 相關家族 NATFAM_1208（100 項，新 DLL）：95 平行過；4 項是舊測試直接把人設成「昏了很久」再等隊友救，新規則先包紮了，改成剛昏倒（ko 14400）、K2／K3 改用 Site 自己的時鐘（`crowd.step(DT, DT * 60.0, 0.0)`），import guard 改成預期多一個收治事件，單跑都過；新的 `site_crowd_aftercare_test`（20 項檢查）修了兩處測試自己的寫法後單跑過。
+- 已知、不改：昏迷醒來起身固定 2.2 個動作秒，x16 下約 35 遊戲分鐘（起身時不流血）。中立的玩家站在傷者旁邊算威脅（原生的敵對是「沒有條約」，休息、補給也是這樣讀），會擋住收治；被操控的人被收治時畫面上沒有提示。這三點留給 Nekki 看要不要動。
+- 離隊後軍官名單對錯人（收治測試順帶抓到）：兩個幹部離開匪寨自組一隊後，每次職務 AI 人事檢討都警告「P1d crowd personnel commit refused: INVALID_ROLE」。群眾隊伍的 holder（帶官職和隊長索引的休眠 TerrainArmy）把索引當名冊列號讀，但它在綁定時自己留了一份列陣列；離隊、併隊、新人、分隊只改名冊那份，holder 就用舊列號叫到別人：軍官名單送進原生時變成往前兩列的人，其中有人已離隊就被拒絕（探針 12 次檢討拒絕 10 次），被拒絕前名冊的 officer_service 已經被寫成超出列數的索引；如果被叫到的人都還在隊裡，原生會收下錯的名單。讀檔會重建 holder，所以只在同一次遊玩裡、有人進出之後出現。
+- f6ae978c：`CrowdSite._align_holder_rows` 在人或順序不同時重新拿名冊的列，`team_holder` 和 `project_team_holder` 都先對齊，所以職務檢討、發餉、社會、逃兵、饑荒、文官升遷、軍團命令讀到的都是名冊上的人。新測試 `site_crowd_holder_rows_test`（32 項檢查）：修前失敗在「two gone: the holder's rows are the roster's rows」，修後過。家族 HOLDFAM_1208（隊伍人事相關 123 項）：123 平行全過（15:18–15:55）。
+- 工具：`.godot-temp/probe/float_ids_after_load.gd`（讀檔後小數編號普查）、`.godot-temp/probe/personnel_refuse_probe.gd`（鏡射人事檢討，把被拒絕的寫入攤開印）；scratchpad `godot_var.py`（離線解 commit 控制塊）、`native_rescue_publish.ps1`（建置、測試、發佈原生模組，Godot 在跑時拒絕發佈）。scratchpad 可能被清掉，要用再重寫。
+- FULL_1208C_H（headless 970 項：968 加兩個新測試；新 DLL，含 be25c503 與 f6ae978c；15:55–18:56）：970 平行全過，沒有重跑。跑的時候每隔幾分鐘把各測試 combined.log 裡的 WARNING／ERROR 行收起來（scratchpad `scan_batch_warnings.py <label>`，趕在保留規則輪掉之前）：970 個輸出只有 6 種警告，都是測試故意餵錯輸入（音效契約 4 種、音效設定存檔失敗 1 種、建築摘要測試自己把 NaN 丟進 JSON 1 種），沒有產品警告。visual 119 項這一輪還沒在新 DLL 下跑，要螢幕開著。
+- 本機未推送：上一段清單加 11172d2f、13c7fcea、2f923ba3、655f2a0d、1b615fa1、8227a285、672134ce、418163f1、14572149、be25c503、f6ae978c 和本段文件提交。推送要 Nekki 本人說。
+
+## 2026-12-08 09:30（台北）戰報測試平行偶發修好；visual 119／119；城鎮 24 fps 到小捷徑的底；自動存檔間隔 30→120 秒
+- `site_battle_log_live_test --band` 平行偶發（12/02、12/05、12/08）：用「每 41 幀停 3 秒」重現。落單幹部（hp 4）每次交換都贏，四個攻擊者全被打暈（stun 108，昏倒時不恢復），戰鬥安靜下來，他站一小時沒事。是測試假設（以為他一定會倒），不是遊戲問題。2f923ba3 把他的 stun 釘在 99、不恢復，平手也會倒；12 次卡頓重現加 3 種變化各 2 次平行都過。重現工具：scratchpad `make_band_diag.py`（`--hitch-ms N --hitch-every K`）。
+- visual FULL_1208V 119／119（07:38–08:45，單工，螢幕 60 fps），HEAD 含 O4／O6 和測試修正。連同 FULL_1208A_H 967 項，全套都過。
+- 城鎮（溪前鎮、leader、37 人、visual、1 倍速）：24.1 fps、p50 39.9 ms（11/29 是 21.8 fps）。模擬 32.7 ms／幀，每幀一個整步，所以城鎮裡時間約 0.83 倍。細目和選工作 98%–100% 與上一步相同的量測在 plan §3.9。答案相同的小捷徑到這裡拿完；再往下要動結構，寫在 plan §5 第 5 點，我的建議是先不追、轉去長跑找問題。
+- 自動存檔卡頓：城鎮每 30 秒一幀約 520 ms，存檔本身 470 ms（擷取與編碼 235、讀回驗證 162、邊界／發布／寫檔約 70），沒有重複可省。1b615fa1 把間隔改成 120 秒（`SiteController.AUTO_SAVE_SECONDS`）：直接相關的 5 項 headless、`crowd_c2_c3_test` visual 都過；城鎮 900 幀最長一幀 525→80 ms。這是行為改變，Nekki 可否決（還原 1b615fa1）。全套還沒跑，下一次 FULL 一起驗。
+- 工具：655f2a0d 城鎮擷取工具加 `--patch`、`--profile-top`；8227a285 加 `--hitch-top`（卡頓那一幀列出前 N 個階段）。存檔路徑的逐段剖析副本在 scratchpad `lr18/`。
+- 進行中：SOAK1208A（`scenario_existing_person_longrun_probe.gd` captain／leader／head／chief 各 20 遊戲日、`--save-daily`，3 平行，09:25 起）。12/03 之後沒有跑過多日長跑，M2、R、P、Q、O 之後要再看一次有沒有停住或步錯。跑完接 FULL headless（含自動存檔間隔）。
+- 本機未推送：上一段清單加 2f923ba3、655f2a0d、1b615fa1、8227a285 和本段文件提交。推送要 Nekki 本人說。
+
+## 2026-12-08 07:05（台北）O4、O6 提交（11172d2f）：補給點投影少算、住宅門口格按值保留，約 −3.1 s／遊戲日
+- 用 HEAD 重量現成人物 captain 一遊戲日：65.8 s，2,890 個開步窗口。前幾名：工作前綴 30.8、收工作 15.2、推戰鬥 16.4、身體前綴 6.9、共用記錄 6.3、補給點 4.8（細目在 plan §3.8）。
+- O4：建列時上界和下界碰到這列糧源的扣款一樣就沿用下界；建好立刻再驗不再重算下界。O6：住宅門口格清單按值保留，其他建築入口只收落在門口格上的。比對版一遊戲日 0 筆不同；同時段 A/B 三段合計約 −3.1 s。
+- 家族 FAM1208O4_H 151 項：148 平行過；`site_battle_log_live_test --band` 平行時失敗、單獨過；2 項是沿用舊輸出目錄被閘門拒絕，同批換新目錄的同一測試都過。
+- B（11/28 舊提案）量過：實際計畫等於預估計畫的只有 55% 的窗口，最多省約 2 s／遊戲日，建議不做（plan §4）。
+- 剖析到但不做：house_layout 整份指紋快取（約 1 s）、工作前綴 owner 的 O(N²) 重驗（約 0.5 s）、跨發布沿用住房人物資料（屬「每步準備＋步後全驗」結構）。每步固定成本剩下的都分散在 2% 以下。
+- 下一個：`site_battle_log_live_test --band` 平行偶發。12/02、12/05、12/08 三次都在約 93 s 失敗、都只在平行時，改動前就有；失敗時 hp 4、戰鬥倒數 0、時鐘 3809.99999999999。查是不是時鐘差一點點而停住。visual 119 項要螢幕開著再跑。
+- 本機未推送：上一段的清單加 11172d2f 和本段文件提交。推送要 Nekki 本人說。
+
+## 2026-12-08 05:35（台北）FULL_1208A_H 967 項全過（S1–Q2 合起來）；Q3 逐次相同但量不到差別，不提交
+- FULL_1207C_H（12/07 22:15 起）在 22:32 隨上一段工作階段結束一起停掉，只跑了 11 項（都過）；02:00 Nekki「繼續」後重跑。`launch_detached.ps1` 的批次不會活過工作階段結束，重開後要先查 FINAL 和 godot 程序。
+- FULL_1208A_H（headless 967 項，02:10–05:15）：967 平行全過，沒有重跑。工作區放的是 Q3 比對版，所以同時驗了 S1、P、Q1、Q2 合起來的回歸。
+- Q3（沿用陸路預覽前不先複製隊伍、建路線脈絡）：比對版 18 個程序約 59,500 次提早沿用，0 筆和完整路徑不同。同時段 A/B 援糧多路 308.5→309.0 s，分段約 −2.5 s 落在雜訊裡。多一條路徑卻量不到，不提交（plan §3.7）。
+- 在途陸路隊伍這條路到這裡收益遞減：每次沿用剩下的是比對鍵（隊伍、路線轉位元組）和快照準備，要再省得改成看物件身分，會有 P 那種晚一步的代價，每隊每遊戲日只省約 1.5 s，不值得拿來問。
+- 下一個：用現在的 HEAD 重量現成人物 captain 一遊戲日，看每步固定成本現在落在哪。visual 119 項要螢幕開著再跑。
+- 本機未推送：上一段的清單加本段。推送要 Nekki 本人說。
+
+## 2026-12-07 22:05（台北）P、Q1、Q2 都做完：在途隊伍每步的重複驗證與路線快照少一大截
+- 442ae4d2（P，Nekki 11:39「P做啊」）：同一區域步內同一支隊伍的原 owner 證明成功一次就沿用。SAVE1207P 211／211。兩艘船友好 416→383 s。
+- 731128bd（Q1，答案相同）：同一區域步內同輸入的陸路預覽只算一次，鍵是完整內容。逐次比對 40,374 次 0 筆不同；援糧多路 361→342 s；SAVE1207Q1 211／211。
+- 50421053（Q2，Nekki 13:49「做啊」）：活 Site 的路線快照鍵只雜湊會被讀的欄位（features、vehicles、changes、是否為空）。比對版家族 SAVE1207Q2V 每次沿用都重建比對：210／211，唯一失敗是快取測試本身的舊假設（已改成「沒人讀的欄位沿用、有人讀的欄位重建」，14 項檢查過）；唯一的位元組差別是車隊 facing 陣列換成有型別、數值相同，舊鍵同樣分不出。同時段 A/B 援糧多路 340.6→312.4 s。
+- 16:22–21:40 背景通知卡住，中間沒有在跑東西；21:40 起接續。
+- 詳見 reports/region-step-count-plan-20261207.md §3.6、§3.7。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a、a5c21d62、f37ff1f7、8b3331a7、330a7407、ca432826、3590e0dd、4717b6a3、fa31c4fb、4af3fb3f、4a3cb3ce、4ef7ec4f、041140f0、0b8cc568、fde08993、9bc35f53、3bc261c7、2153872d、701618be、63ba8ca8、daba42bd、178f068a、442ae4d2、731128bd、50421053 與本段。推送要 Nekki 本人說。
+
+## 2026-12-07 11:20（台北）S1 commit 檔一步驗一次（daba42bd，211／211）；P 實測 416→383 s，等 Nekki
+- 剖析兩艘 NPC 船（two_npc_sea 友好 457 s）：每個區域步做 14 次在途隊伍的原 owner 證明，每次都重開最新 commit 檔算 SHA-256（約 0.45 ms），加上整個隊伍轉位元組比對。
+- daba42bd（S1，答案相同）：同一區域步內同一份已知 commit 只驗一次檔，存檔槽自己寫新 commit 就重驗，步外照舊。友好 457→416 s；存檔家族 SAVE1207S1 211／211 過（敵對 382→332 s）。
+- P（提案，未進 repo）：同一步內同一支隊伍第一次證明成功後沿用結果，前提是隊伍物件、存檔世代、registry、兩個時鐘、原 Lab 與輸入雜湊、模式 revision 等都沒變。代價是步中就地改隊伍內容的錯誤晚一步才抓到。PROBE1207SEA6（--patch 載入候選版）：416→383 s，通過，檢查數 55,543 一樣；每支在途隊伍每步約 0.9 ms，交戰合併時約 7 ms。等 Nekki 決定，見 reports/region-step-count-plan-20261207.md §3.6、§5。
+- 下一個：援糧多路測試（464 s）剖析 PROBE1207FOOD1 跑中。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a、a5c21d62、f37ff1f7、8b3331a7、330a7407、ca432826、3590e0dd、4717b6a3、fa31c4fb、4af3fb3f、4a3cb3ce、4ef7ec4f、041140f0、0b8cc568、fde08993、9bc35f53、3bc261c7、2153872d、701618be、63ba8ca8、daba42bd 與本段。推送要 Nekki 本人說。
+
+## 2026-12-07 08:55（台北）visual 118／119（1 項測試假設已修）；同答案捷徑 O1–O3 約 −7 s／遊戲日
+- FULL_1207B_V（visual 119 項，單工，螢幕 60 fps）06:55–08:05：118 過，正式攻城 GPU 效能關卡單工也過。`site_barracks_types_training_crowd` 是同類測試假設（暖身 90 步跨過一個分鐘邊界，收掉的 1 秒留在欠帳）：2153872d 改成「Site 時鐘＋欠帳」，FAM1207O_V 重驗過。連同 headless，**FULL_1207B 1086 項全過**。
+- 701618be（O1–O3，答案相同）：住宅輸入同一次發布共用房子布局／人物資料／出席答案；工作人手可用檢查直接讀原生數值；返家先問目的格擋不擋，擋就不再淹整張圖。等價檢查探針 PROBE1207LRT 整個遊戲日逐次重算比對 0 筆不同；計數 A/B 出席判斷 −20%、布局重建 −34%；返家階段在返家多的那天 13.0→3.4 s。家族 FAM1207O_H 104／104、FAM1207O_V 17／17。
+- 剖析到但不動：供養點與身體前綴再檢查屬「每步準備＋步後全驗」本身，要先寫計畫；返家每半秒重搜整條路要改成沿用舊路線，屬行為改變。詳見 reports/region-step-count-plan-20261207.md §3.5。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a、a5c21d62、f37ff1f7、8b3331a7、330a7407、ca432826、3590e0dd、4717b6a3、fa31c4fb、4af3fb3f、4a3cb3ce、4ef7ec4f、041140f0、0b8cc568、fde08993、9bc35f53、3bc261c7、2153872d、701618be 與本段。推送要 Nekki 本人說。
+
+## 2026-12-07 07:15（台北）FULL_1207B_H 967 項全過（4 項測試假設修正後單跑過）；visual 跑中；下一輪剖析
+- FULL_1207B_H（headless 967 項）03:45–06:52：963 平行過；4 項沒過，全是測試寫死「一次 `_process`／`_advance_action_time` 付清整段輸入」。M2 之後和平時被分鐘（或移動結束）切短的整步收掉，沒付的尾巴（不到 1/30 秒）留到下一次輸入，產品行為不變。9bc35f53 改成照實際付掉的時間比對（輸入＋前欠帳−後欠帳），並檢查剩下不到一個整步：`crowd_c2_hunger_scene`、`site_battle_window`、`site_controlled_person_actions`、`site_sleep`；重試段 4／4 單跑過，fail=0。
+- 螢幕 60 fps（DISPLAY1207B），visual FULL_1207B_V（FULL_1206F_V 換標籤 1207b／f7b，119 項，單工）06:55 起跑。
+- PROBE1207LRO（captain 1 遊戲日）：73 s／日。剩下的大項：工作收集 16.1 s（工作選擇 6.6、跑者／恢復輸入 4.5、補給重試 2.4）、返家逐格尋路 5.6 s（每走一格重搜一次全路徑）、身體前綴再檢查 7.0 s、記錄 6.6 s。PROBE1207LRR 拆解跑者／恢復與工作選擇中。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a、a5c21d62、f37ff1f7、8b3331a7、330a7407、ca432826、3590e0dd、4717b6a3、fa31c4fb、4af3fb3f、4a3cb3ce、4ef7ec4f、041140f0、0b8cc568、fde08993、9bc35f53 與本段。推送要 Nekki 本人說。
+
+## 2026-12-07 03:50（台北）R 修正：重試剛好等到整分鐘、不當切步端點（0b8cc568）；FULL_1207B_H 跑中
+- FULL_1207A_H 第 26 項抓到 R 第一版的真問題：重試落在分鐘後 5e-9 秒又是切步端點，步停在分鐘剛過一點，分鐘時鐘捨掉尾數；被釋放的村子重綁補算時拒絕自己的紀錄（region_idle_release_test，REGION_OWNER_UNCLIPPED_ENDPOINT）。FULL_1207A_H 已停。
+- 0b8cc568：重試剛好等到整分鐘，`next_work_event_seconds`／`prepared_retry_endpoint` 跳過分鐘重試。RCLK1207C（時鐘＋工作家族＋閒置釋放）30／30。A/B 探針 PROBE1207LRQ：兩版重試次數相同，74 s／遊戲日，時鐘落差 0。
+- FULL_1207B_H（FULL_1206F_H 換標籤 1207b／f7b）03:45 起跑。
+- 本機未推送：上一段的清單，加 041140f0、0b8cc568 與本段。推送要 Nekki 本人說。
+
+## 2026-12-07 02:55（台北）區域每遊戲日成本減半：148→72 秒（M2＋R，本機，FULL_1207A_H 跑中）
+- 長跑探針（現成人物 captain、16 倍速、1 遊戲日）：每個區域步固定約 25 ms，不管多寬；成本就是步數。理想 2,700 步，實際 5,880 步：1/30 秒的整步被分鐘邊界（1,440 次）和工作重試（30 秒後，1,800 次）切開後，尾巴再跑一步。
+- 4af3fb3f：路徑搜尋每次只讀一次固定阻擋，prison_blocked 4.07→1.99 s／遊戲日（FAM1207A 50／50）。住宿出席預判、共用 layouts 答案相同但沒變快，已還原。
+- 4a3cb3ce（M2）：一步的開頭和結尾都不在戰鬥時間時，被端點切短就收掉這個整步，尾巴留在時間欠帳；冷補算同規則。5,880→4,170 步，148→108 s。時鐘家族 CLK1207B 13／13（第一輪抓到「戰鬥轉和平那步」不該收，已改）。
+- 4ef7ec4f（R）：工人找不到工作，改成等到下一個整分鐘（+5e-9 秒，落在工作容差內，不會在邊界前留下近零步）。4,170→2,900 步，108→72 s；1 遊戲日牆鐘 153→75 s。工作家族 RETRY1207A 19／19。行為差別：閒著的工人最慢晚 30 秒發現新工作，平均等待不變。Nekki 不要的話還原 4ef7ec4f 即可。
+- 計畫與數字：reports/region-step-count-plan-20261207.md。B（11/28 重用第一次檢查）維持不做。
+- FULL_1207A_H（FULL_1206F_H 換標籤 1207a／f7a，967 項）02:50 起跑。visual 119 項要螢幕開著再跑。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a、a5c21d62、f37ff1f7、8b3331a7、330a7407、ca432826、3590e0dd、4717b6a3、fa31c4fb、4af3fb3f、4a3cb3ce、4ef7ec4f 與本段。推送要 Nekki 本人說。
+
+## 2026-12-07 00:55（台北）FULL_1206F 1086 項全過
+- FULL_1206F（FULL_1206E 換標籤 1206f／f6f，加 `site_loot_lifecycle` 群眾與 `--grid`、`site_building_economy_ui`、`site_building_occlusion_recheck`、`site_siege_formal_gpu_performance`）：visual 119 項 20:24–20:58（118 平行過，正式攻城 GPU 平行沒過、單獨重跑過；`site_military_building_visual` 平行 72 秒就過）；headless 967 項 20:59–00:54 **967／967 平行全過**。
+- 下一輪全套：FULL_1206F.json 換標籤（1206f→1206g、f6f→f6g）。`site_siege_formal_gpu_performance` 平行常不過，看單獨重跑結果。
+- 下一步：長跑探針 `--profile` 量 Region 每遊戲日成本（全套最慢：現成人物 head 10 日 1128 秒、captain 5 日 949 秒；Region 稅隊 7 項各約 210 秒）。
+
+## 2026-12-06 20:25（台北）兩項效能修正：大建築施工每幀少 1 ms、正式攻城 GPU 效能關卡通過
+- `site_military_building_visual` 平行超時：生態檢查在每個施工片段掃整個占地（50×50 兵營每片段 1.39 ms，實際遊玩每幀都付）。ca432826 改成答案相同的快速掃描，片段 1.49→0.47 ms，測試單跑 88→62 秒；VERIFY1206AX 8 項全過。
+- `site_siege_formal_gpu_performance`：弩箭／衝車每次掃描都取樣全場約 100 人的姿勢。3590e0dd 先用既有 256 像素身體範圍粗篩，p50 39→27 ms、p95 74→44 ms，單跑通過；VERIFY1206AY 攻城 41 項全過。餘裕約 6 ms，FULL 裡靠單獨重跑判定。
+- 下一輪 FULL 要加：`site_loot_lifecycle`（群眾、`--grid`）、`site_building_economy_ui`、`site_building_occlusion_recheck`、`site_siege_formal_gpu_performance`；id 和群眾輸出標籤要換新。
+- 還開著：`site_siege_direction_calibration_visual`（攻城梯朝下圖著地點寬 3 像素，美術校正）。
+- 下一步：剖析剩下的攻城每幀成本（原生開步準備約 10 ms／幀，100 人）。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a、a5c21d62、f37ff1f7、8b3331a7、330a7407、ca432826、3590e0dd 與本段。推送要 Nekki 本人說。
+
+## 2026-12-06 19:45（台北）FULL_1206E 1081 項全過；Nekki 19:06「都照建議」，§4 三件都套用
+- FULL1206EV（visual 116 項，螢幕 60 fps）19:01–19:31：115 平行過，`site_military_building_visual` 平行時超過自己的時限、單跑過。連同 headless 965，**FULL_1206E 1081 項全過**。
+- §4.1（8b3331a7）：刪 14 支；`site_army_equipment_formal_visual`、`site_siege_work_original_gpu` 只當父類別。§4.2（同提交）：14 支工具第 2 行加「工具，不是驗收測試」，以後清掃要跳過這個標記。
+- §4.3 A（本段提交）：民用建築受損時畫原圖變暗，牆倒照舊切成地面瓦礫，只有屋頂燒掉、牆還站著時才分部件畫；倉庫不變。VERIFY1206AW 58 項全過（建築／火攻／資源畫面 56 項＋`site_building_economy_ui`、`site_building_occlusion_recheck`）。
+- 下一輪 FULL 要加：`site_loot_lifecycle`（群眾、`--grid`）、`site_building_economy_ui`、`site_building_occlusion_recheck`；組新 FULL 時 id 要換。
+- 還開著：`site_siege_direction_calibration_visual`（攻城梯朝下圖著地點寬 3 像素，要動圖的比例或著地點，屬美術校正）；`site_siege_formal_gpu_performance` 畫面時間沒達標；`site_military_building_visual` 平行時常超時（單跑過）。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a、a5c21d62、f37ff1f7、8b3331a7 與本段。推送要 Nekki 本人說。
+
+## 2026-12-06 19:05（台北）FULL_1206E headless 965／965；擊倒醒來卡死是產品問題，已修
+- FULL1206EH（headless 965 項，3 路平行）15:24–18:13 **965／965 全過**。visual 116 項（FULL_1206E_V）等螢幕開著再跑。
+- 產品修正（本段提交）：`site_loot_lifecycle` 戰鬥中叫醒卡住，逐步探針 PROBE1206LOOTA 看到每步只走剩下的 1/60（600 步走 0.001 秒）。`_region_owner_action_limit` 用 ÷60（`action_for_game`）換算擊倒醒來的切點，但擊倒在戰鬥中用戰術時鐘 1:1 倒數（TCM M2）。正式遊戲在「擊倒剛好在另一場戰鬥中結束」時世界會幾乎停住。新增 `TerrainLab._action_for_tactical`（`SiteRuntime.tactical_seconds` 的反算），戰鬥外結果不變。
+- 驗證：VERIFY1206AU 探針一步就醒、loot 群眾與 `--grid` 都過；VERIFY1206AV 擊倒／步進時鐘／冷熱重播相關 81 項全過。loot 兩種模式下一輪 FULL 加入（新 FULL 要換 id）。
+- 還開著：`site_siege_direction_calibration_visual`（攻城梯朝下圖著地點寬 3 像素，校正本來就是 GPU 待驗，要動圖的比例或著地點）；`site_siege_formal_gpu_performance` 畫面時間沒達標。
+- 等 Nekki：§4.1（刪 14 支、2 支只當父類別）、§4.2（工具 14 支加註）、§4.3（房屋受損畫法，建議 A，改法已備好未套用）。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a、a5c21d62 與本段。推送要 Nekki 本人說。
+
+## 2026-12-06 15:30（台北）F04 工藝門檻時好時壞查清：技能 K1b，測試門檻沒跟上；FULL_1206E 1081 項跑中
+- 報告 §5.2。逐點探針 PROBE1206F04A（3 次重現 1 次）：替補工碰到每日技能結算，工藝 50.001，生產每點快 1.00001 倍；收據記實際工時（K1b 設計就是不乘倍率），所以 720 秒的批次 719.9994 秒完成。不是工時漏記，產品沒錯。
+- 測試修正（本段提交）：收據下限改成「週期 ÷ 參與工人最快的技能倍率」，`_k1b_work_floor`（production_base），g06 門檻底座和固定加工底座兩處一起改；沒放寬容許值。VERIFY1206AT 8 支全過（F04 門檻 ×3、F06 門檻、固定 F04／F06、F04／F06 生產）。
+- FULL_1206E＝FULL_1206D 換 id＋10 支 visual 補過＋F04 門檻＝1081 項（_H 965、_V 116）。15:24 起 headless 965 項 3 路平行（標籤 FULL1206EH），約 3.5 小時；visual 116 項之後螢幕開著再跑。
+- 待查（FULL 跑完、有空檔再跑單支）：`site_loot_lifecycle` 戰鬥中叫醒卡住；攻城梯朝下圖寬 3 像素。
+- 15:55 套用前 grep 修正 §4.1：`site_army_equipment_formal_visual`（`western_iron_army_atlas` 繼承）和 `site_siege_work_original_gpu`（FULL 裡的 `site_siege_crew_asset_prep_visual` 繼承）不刪，改成只當父類別；變成刪 14 支＋2 支父類別。§4.1／§4.2 套用腳本已備好（暫存區 apply_report_s4.py，乾跑通過）。
+- 等 Nekki：§4.1（刪 14 支、2 支只當父類別）、§4.2（工具 14 支加註）、§4.3（房屋受損畫法，建議 A，改法已備好未套用）。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4、7d05574e、76ffc56a 與本段。推送要 Nekki 本人說。
+
+## 2026-12-06 15:10（台北）剩下的 visual：再修好 7 支、退役 3 支，3 支改建議退役，3 支待查或待決定
+- 報告 §6.5。螢幕開著（60 fps）重驗 VERIFY1206AJ～AS。
+- 通過並提交：83608af4（6 支）＋本段（`site_resource_visual`：沒有預設 NPC、鏡頭改用可用範圍、房屋 3×3／農田 2×2 地基）。換參數就過：`site_prison_ui --grid`、`mingguang_low_pose male baseline`；`site_military_building_visual` 螢幕開著就過。
+- 依規則退役：`site_ranged_realtime`（11/14 A，GD 200 射手 7.9 fps）、`site_combat_weapon_matrix`＋`weapon_refresh_gameplay`（10/28 舊輪廓碰撞不維護）。
+- 改建議退役（§4.1 加 3 支，共 16）：`site_terrain_brush_batch_visual`、`site_terrain_cliff_batch_visual`、`site_resource_retained_rows`，都是拿 9 月舊版程式快照比畫面。
+- 待查：`site_loot_lifecycle` 計時改遊戲秒後過了原斷言，但「戰鬥中把被擊倒的人叫醒再一次推 1.6 動作秒」卡到逾時（群眾、網格都會），追蹤器看是整套步進一直重跑；M2 A 後正式遊戲不會戰鬥中醒來，先記著。`site_siege_direction_calibration_visual`：攻城梯朝下圖著地點寬 3 像素（校正本來就是 GPU 待驗）。
+- 等 Nekki：§4.1（刪 16 支）、§4.2（工具 14 支加註）、§4.3（房屋受損畫法，建議 A，改法已備好未套用）。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5、83608af4 與本段。推送要 Nekki 本人說。
+
+## 2026-12-06 14:25（台北）FULL_1206D 1070 項全綠；剩下的 visual 失敗先改 7 支，VERIFY1206AJ 跑中
+- FULL1206DH（headless 964 項，3 路平行）10:58–14:15 **964／964 全過**。visual 106 項今天早上螢幕開著時已全過（VISUAL1206A＋VERIFY1206AG～AI）。
+- 等待期間讀完 §5.2 剩下的 visual 失敗，改了 7 支測試（報告 §6.4）：建物摘要夾具要存第二次才算「去過」（P5C-S4）、新局沒有預設 GD NPC、人物編輯器選單有材質分組標題、資源來源 key 改「種類:格子」、方向鍵是按住取樣、`PANEL_SPACE` 改浮動視窗、資源展示層多建築地面。
+- 新的決定事項：報告 §4.3 房屋一受損就改畫成色塊（10/09 多部件火攻布局起）。建議 A：部件都在時畫原圖變暗，牆倒照舊切成地面瓦礫，只有屋頂燒掉時才分部件畫。改法已寫好在指揮中心暫存區（apply_fire_option_a.py），沒套用。
+- 14:17 螢幕開著（display_fps_probe 60 fps），VERIFY1206AJ（21 項 visual）跑中，keep_display_on 撐到批次結束。
+- 等 Nekki：§4.1、§4.2、§4.3（見上一段）。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6、98f453a5 與本段。推送要 Nekki 本人說。
+
+## 2026-12-06 11:05（台北）螢幕開著補跑 visual：FULL visual 96／96，修好 8 項，退役 GD 4 支；FULL_1206D 1070 項跑中
+- 報告：reports/old-test-sweep-20261206c.md §6。
+- VISUAL1206A（09:55–10:33，螢幕開著 60 fps）：FULL 的 visual 96 項全過；19 項補跑 7 項直接過。單獨重跑階段我停掉了，因為失敗都已知原因，改成直接修測試再重驗（VERIFY1206AE～AH）。
+- 產品修正 3281b8a7：工具視窗含標題列一律在頂部橫幅下方（`_tool_window_top`）。原本「功能」視窗的標題列蓋住橫幅右端，FPS 也被蓋到。用到工具視窗的 FULL visual 12 項重跑（VERIFY1206AI）全過。
+- 測試修正 197b67a6：`crowd_c2_ui`（要 `--site-test-ui`、開部署頁，5,000 人過）、`site_wildlife_capture_ui`（8 個模式；牧場最小 3×3、育馬場 4×4）、`site_natural_resource_art` 兩組（存檔前做生態對齊；展示層多了建築節點）、`site_ui_window_contract` 兩組（R1b 代理隊長要是在任軍官）、`site_housing_crowd`（要 `--grid`；11/26 起原生端存走路中的人）、`site_mount_fatigue_visual`（要 `--grid`）。
+- 依 11/14 A 退役：`site_tactical_ai_formal_visual` 和 2 支診斷、`site_three_armies_visual`、`site_support_main`、`site_mixed_equipment_live`。
+- 還開著：`site_siege_formal_gpu_performance` 時鐘守恆修好了，但畫面時間沒達標（p50 39 ms、p95 74 ms，標準 33／50），不放寬、不入 FULL。F04 工藝門檻時好時壞，同上一段。
+- 下一輪全套：FULL_1206D.json（1070＝1206C 換 id 1206d／f6d＋本輪 15 項 f6d101–）。headless 部分 FULL_1206D_H（964 項）10:58 起 3 路平行（標籤 FULL1206DH）；visual 部分 106 項今天都已在螢幕開著時跑過。
+- 等 Nekki：§4 兩組（4.1 建議刪 13 支；4.2 工具 14 支加註）。
+- 本機未推送：8aa086f6、8ab4f968、e088019e、a8fc7933、3281b8a7、197b67a6 與本段。推送要 Nekki 本人說。
+
+## 2026-12-06 09:50（台北）舊測試第三輪：2 個存檔被拒的產品修正，退役 22 支，FULL_1206C 1055 項
+- 報告：reports/old-test-sweep-20261206c.md（§4 有兩組要 Nekki 決定）。
+- 產品修正 8ab4f968（本機未推送）：
+  - 攻城器殘骸清掉、移除或取消建造時，指向那台車的軍餉來源、稅收來源和國庫綁定一起解除（SiteRuntime.release_finance_vehicle）。以前 NPC 財政 AI 綁了衝車，衝車清掉後整個 Site 每次存檔都被拒。
+  - 跨 Site 旅行轉換編號時，攻城器的繳獲來源 technology_capture 當成歷史紀錄不轉換。以前目的地 Site 每次存檔都被拒（CORRUPT_SAVE 攻城繳獲來源）。
+- 測試修正與退役 e088019e：compound stop／ko、殘骸 native_flight、B 移交（剪網格段）、染色契約、morph 數量（CIV-A1 多 36 面）、12 支 visual 入口改直載 TerrainLab；依 11/14 A 規則刪 22 支、5 支加註只當父類。8aa086f6：8 支收尾。
+- 下一輪全套：FULL_1206C.json（1055＝FULL_1206B 換 id 1206c＋本輪 159 項，新 id f6c001–f6c159）。還沒跑過。
+- 環境發現：螢幕關掉時（今天 07:31 起），本機所有垂直同步視窗只剩約 6 fps，靠幀數推進的 visual 測試慢 3 倍或逾時。visual 批次前先跑 res://scripts/tools/display_fps_probe.gd（visual，低於 30 fps 會 exit 1）。CONTINUOUS_SWITCH/keep_display_on.ps1 只能讓開著的螢幕不睡，叫不醒已關的螢幕。
+- 待辦：VERIFY1206W（visual 13 項，含 `--grid --site-test-ui` 5 支）等螢幕開著再跑；F04 工藝門檻時好時壞（收據工時偶爾少 0.0006 秒，7 次失敗 4 次），查清前不入 FULL；§5.2 其餘 visual 失敗。
+- 本機未推送：8aa086f6、8ab4f968、e088019e 與本段。推送要 Nekki 本人說。
+
+## 2026-12-06 06:05（台北）FULL_1206A 895／895；退役已套用；群眾 Site 死亡許可修好
+- FULL_1206A 02:20–05:43 **895／895 平行全過**。
+- 退役（Nekki 03:15「批准」）已套用 46e462ca：刪 61 支連同 .uid，20 支父類檔頭加註。父類使用者重跑全過（VERIFY1206R）。
+- a012871f：活的群眾 Site 上，受控人物因 Region 事件死亡時拿得到倒地許可了（以前只收 backend gd，世界會停住）。Site 收 native，但要和綁定 Lab 的 region_backend_expected() 一致；旅隊仍只收 gd。新測試 region_crowd_controlled_death（`--crowd --crowd-test <id>`）沒修正時重現卡死，修正後 855 項全過；相關 Region 回歸 18＋4 支全過。
+- region_controlled_death_restriction 原本要刪，但有 4 支 FULL 測試繼承它，改成只加註當父類。
+- 下一輪全套：FULL_1206B.json（896＝1206A 換 id 1206b＋新死亡測試）。1206b 跑過一次就要再換。
+- 本機未推送：c8d3cace..a012871f 與本段。推送要 Nekki 本人說。報告：reports/old-test-sweep-20261206.md §6。
+
+## 2026-12-06 02:25（台北）舊測試第二輪清掃完成，FULL_1206A 開跑
+- 報告：reports/old-test-sweep-20261206.md（修好清單、帶參數清單、退役名單、要移植的一支）。
+- 測試端修正 20 支已提交（c8d3cace..acfe4b99，本機未推送；遊戲碼沒動）。重點：TCM 分鐘鐘（knockout_recovery、resource_contract、ship_build、fire_exposure_shared_step、building_surface、fire_clock_journal）、收尾 release_contact_source、夾具補欄位（batch_pixels／retained_batch／buffer_pack 要 army.data 與 hp／_fire_visual）。
+- 帶參數就過：`--grid` 8 支、`--grid --site-test-ui` 3 支（camp_faction_ui、trial_roles、three_armies；格子試戰 UI 本身，還能跑就保留）、`--grid --crowd-test <id>` 1 支（building_longplay）、畫面模式 27 支。
+- FULL_1206A.json（895＝FULL_1205D 836＋本輪 59；id 全換 1206a）02:20 起 3 路平行，預計 05:50 前後結束。下一輪全套要再換 id（1206a 已用）。
+- 等 Nekki：退役名單（刪 61 支，另 20 支只停跑留作父類）。批准後等 FULL 跑完才刪檔，刪完跑 actor_loop_prepare、army_cape_query、wagon_cloth、terrain_army_recipe_bake_plan 確認父類使用者沒壞。
+- 要移植不退役：region_controlled_death_restriction（中立一人隊後 Travel 找不到 `player` actor）。改寫成群眾版時，順便補「活群眾 Site 上 Region 事件死亡許可只收 gd」那個缺口的測試。
+
+## 2026-12-06 00:45（台北）暫停交接（Nekki「要更新了，等等先暫停」）
+- 新指揮中心串 cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。背景工作已全部停止（SWEEP1206A 批次與其 Godot 用 taskkill 結束，沒有其他 Godot 在跑）。
+- 已提交（本機未推送）：c8d3cace site_equipment_preparation_jobs 夾具補 site_controller（單獨跑過）。本機比 PR #3 多 12 筆。
+- 未提交、未驗證的測試修改（只動 scripts/tests，遊戲碼沒動）：site_knockout_recovery（KO 走 tactical_seconds）、site_resource_contract（戰鬥 2 秒＝2 分鐘）、site_ship_build（2 秒＝2 遊戲分鐘）、site_fire_exposure_shared_step（日曆走 Runtime.game_seconds）、site_move_encounter（收尾 release_contact_source＋等一幀）、site_fire_transport_persistence 與 site_t6_analysis_public_ui（只加診斷訊息）。接手後逐支單獨跑，過了再提交並加進全套。
+- SWEEP1206A（output/project_command_center/CONTINUOUS_SWITCH/SWEEP1206A.json，116 支：舊測試掃描裡還沒結論的 assertion／stale-api／無訊息）停在 71／116：只有 site_morale_retreat_resolution 過（未在全套，要加）。結果在 SWEEP1206A.w0–w2.log；剩下的 45 支要用新標籤重跑（建議 SWEEP1206B，只放還沒跑到的）。顯示模式 12 支 SWEEP1206V.json 還沒跑（逐支）。
+- 初步分類（待全部跑完再問 Nekki）：用格子試戰介面（StartMeleeTrial／trial_roles）的 site_logistics_ai_acceptance、site_work_ai_main、site_third_team_runtime、site_trial_roles、site_roster_ui 等＝12/05 A 同類，可列退役；GRID_SIMULATION_RETIRED 的 gd_contact_controlled_f11、movement_input_clock、tactical_ai_retreat、ranged_orders、vehicle_takeover 等；9 月的軍隊外觀／morph 測試多半斷言失敗。注意：site_actor_preview_rotation、site_actor_cloth_batch、site_army_exact_seek 等是別支的 extends 基底，退役前先查繼承。
+- 腳本：scratchpad 的 run1.ps1（單支經 canonical verifier）、why.py（印最新一次的第一個錯誤與堆疊）、make_sweep1206.py、sweep_left.py（舊掃描裡還沒結論的清單）；scratchpad 在 C:\Users\Nekki\AppData\Local\Temp\claude\80bb01eb7bf01cea\33cf059a-cc58-448b-a5e2-1cec21bd2e44\scratchpad。
+
+## 2026-12-06 00:15（台北）交接（本指揮中心串 context 將滿）
+- HEAD 在本機 master，比 PR #3（c5403f36）多 10 筆：7c1e5110 開步 bound 沿用、9f3f6276／05e15927／bae47b97 舊測試修正、e1272c76 退役 6 支、看板若干。全部經 FULL_1205D 836／836。推送要 Nekki 本人說；PR 說明照 scratchpad pr3_edit5.py 的方式在 Summary／Verification 前插段。
+- 沒有等 Nekki 決定的事項（群眾音效 A 已完成；兩批退役都已照 A 做完）。
+- 下一輪全套：FULL_1205D.json 換標籤（見上段）。腳步聲、近戰音效、54 個群眾情境（每次要新的 fcc 前綴）都在清單裡。
+- 可接的工作：(1) 舊測試 sweep 剩 9 月的格子演員／軍隊外觀測試（GD 時代，多半要退役，需 Nekki 一句話）與 600–900 秒逾時的效能測試；(2) 溪前鎮效能：剩下每項 2–4%，要再快得動「每幀準備＋步後全驗」的結構，先寫計畫給 Nekki；(3) 倒地許可的 Site 分支（backend 要 gd）目前群眾下碰不到，需要時再補測試後放寬。
+- 工具：longrun probe `--patch=<res>|<file>` 換上計時版腳本剖析（scratchpad make_*_prof.py）；`--profile` 印每遊戲日各段秒數。
+
+## 2026-12-05 23:32（台北）FULL_1205D 836／836
+- FULL_1205D（836，HEAD 63547dd6 一帶：開步 bound 沿用、攻城工作隊與工作流程測試入套）20:10–23:32 **836／836 平行全過**。下一輪全套換標籤後沿用 FULL_1205D（hy1205dg／hy1205dn／cc198_hy_1205d＋ca01_hy_1205d、cvf1205d_*、fcc1205d_* 已用過）。
+- 本機未推送：7c1e5110..（bound 沿用、3 支舊測試修正、6 支退役 e1272c76、看板）。
+
+## 2026-12-05 19:10（台北）現況（給接手者）
+- 推送：PR #3 到 c5403f36（15:30 Nekki「Push」）。本機未推送：7c1e5110（開步 bound 沿用）、7f64c024、9f3f6276、bae47b97、05e15927、814bb6d6 與本段。推送要 Nekki 本人說；PR 說明用 scratchpad 的 pr3_edit*.py 模式（Summary／Verification 前插入一段）。
+- 6 支格子時代試戰介面測試：Nekki 21:00「A」→ e1272c76 退役。
+- 下一輪全套：FULL_1205D.json（836；換標籤 hy1205dg／hy1205dn／cc198_hy_1205d＋ca01_hy_1205d、cvf1205d_*、fcc1205d_* 已寫在清單裡，跑過一次就要再換）。上次全過：FULL_1205C 834／834。
+- 群眾音效（Nekki 12/05 A）已完成並推送：原生投射 52765429（DLL 1b5ac96e…，舊 741eb44a… 在 evidence/AUDIO_native）、腳步聲與近戰音效測試在全套。
+- 效能：溪前鎮剖析與可做清單在 12/05 09:40、19:00 兩段；計時版腳本用 longrun probe 的 --patch（scratchpad make_*_prof.py）。
+- 舊測試：sweep 報告 reports/old-test-sweep-20261203.md；今天處理到群眾時代的部分，剩下多是 9 月的格子演員／軍隊外觀測試（GD 時代）與 600–900 秒逾時的效能測試。
+
+## 2026-12-05 19:00（台北）舊測試續修；群眾輸入剖析
+- 修好：site_siege_native_workteam（NativeFixture 補計時欄位；KW21 起攻城步驟／組合進行中可存檔，契約改成期待有存檔，其餘拒絕不變，9f3f6276）、site_workflow（窯在戰鬥中走分鐘制，05e15927）、site_fire_shared_step 的 TM-01（bae47b97；後段 GD 弓隊仍撞格子退役，留在全套外）。前兩支加進 FULL_1205D（836）。
+- 已問 Nekki 6 支格子時代試戰介面測試退役（npc_navigation_acceptance、combat_character_assets、controlled_food_delivery、fire_native_admission、equipment_matrix_live_roundtrip、ranged_deployment）。
+- 群眾輸入剖析（隊長 2、一天，--patch 計時版 crowd_site.gd／site_housing.gd）：crowd_inputs 8 秒＝住宅出席 5.8（attendance_input 每天約 21 萬人次，6.3 萬人在家走完整 _attends 33 µs；_person 17 µs）、住宅恢復倍率 2.0、船舷配對 0.4。attendance_input 每窗口算兩次（恢復輸入預檢一次、步進一次）。可做：在 _person 之前先用 _index_by_id 判斷不在場、_attends 內 formation_state 每次呼叫建字典可在同一輪快取。19:40 試做兩項並量一天：crowd_inputs 8.33 → 8.11 秒（雜訊內），已撤回；成本在 _attends 其餘的逐人檢查（就緒、監禁、工作、車船），不是查人或隊形。
+
+## 2026-12-05 17:00（台北）FULL_1205C 834／834；bound 沿用提交 7c1e5110
+- FULL_1205C（834）13:50–16:59 **834／834 平行全過**（含 bound 沿用、近戰音效測試）。提交 7c1e5110（本機未推送）。下一輪全套換標籤後沿用 FULL_1205C（hy1205cg／hy1205cn／cc198_hy_1205c＋ca01_hy_1205c、cvf1205c_*、fcc1205c_* 已用過）。
+
+## 2026-12-05 15:31（台北）推送；開步窗口 bound 沿用（全套中）
+- 15:30 Nekki「Push」→ 340abe16..c5403f36（5 筆）推到 PR #3，說明已補。
+- 優化（terrain_lab.gd，未提交）：_prepare_native_begin_shared_window_body 的最後一次 _native_begin_bound 在「窗口＝未切的 maximum、射擊預覽與前面算過的相同」時沿用 without／with_pulse（純函數同參數）。隊長 2 一天：nb_bound 13 → 6.4 秒、沿用 5470 次。FULL_1205C（834）13:50 起驗證，過了再提交。
+
+## 2026-12-05 13:10（台北）FULL_1205B 833／833；群眾近戰音效測試
+- FULL_1205B（833，HEAD 57887642＋e0ce08e8 退役）09:50–13:00 **833／833 平行全過**（含 54 個群眾情境、site_audio_contract）。
+- site_crowd_melee_audio_test（新，fd6be418）：真的群眾近戰 contact／hurt／shield／down 都由原生投射播出、靜音無聲；兩次跑都過（一次 cadre 4 人倒、他自己沒倒，另一次他倒下 down 有響）。
+- 下一輪全套：FULL_1205C.json（834＝1205B＋近戰音效；標籤 hy1205cg／hy1205cn／cc198_hy_1205c＋ca01_hy_1205c、cvf1205c_*、fcc1205c_*）。
+- 本機未推送：340abe16..fd6be418（看板、群眾情境夾具、13 支退役、近戰音效測試）。
+
+## 2026-12-05 09:40（台北）現成人物 10 日放置 6 身分全過；溪前鎮無畫面剖析
+- SOAK1205（每天存檔、10 天）：領袖 0／3、匪首 0／2、族長 1、隊長 2 全過，沒有停住、存檔被拒；世界與 Site 時鐘差 ≤ 3.2e-8 秒（c1ea35e6 生效）。隊長 2、領袖 0（都在 1169:13251）每遊戲日 150–190 秒，其他 60–100 秒。
+- 隊長 2 單獨 --profile 2 天（每遊戲日 145 秒、約 2300 幀、每幀 63 ms）：process_total 145；pmi_work 74（原生開步窗口在聯合預覽裡準備：nb_collect_work 36〔工作隊請求 16、跑者與恢復 7.6、補給重試 5、擁有者請求 3、預檢 3〕、nb_bound 13、nb_sustain 9.5、nbb_plan 7.7、nb_capture_prefixes 6.8、nb_ammo 3.7）；advance_combat 35（crowd_site_step 10.6、crowd_inputs 7.7、crowd_ranged_profile 3.4）；life_body_prefixes 15（_finish_native_checked_body_prefixes）；shared_record 12。
+- 用 --patch 換上加計時點的 site_work_team.gd 往下拆（不改檔）：工作隊請求 16 秒裡 _advance_selected 11（約 25 個工人，每幀 4 ms；最大單項是 unavailable 回呼 3.4 秒，_native_siege_work_person_unavailable 每人查 siege_original_person 等），_ladder_context 掃全部設施（約 70）很小。單項收益都在 2% 以下，沒動。真要再快，得處理「每幀把整個開步窗口重準備、步後再全驗」的結構（11/27 已做過預覽沿用、讀取記憶），留給下一輪有目標的效能工作。
+- 計時版腳本：scratchpad/site_work_team_prof.gd（make_wt_prof*.py 產生）。
+
+## 2026-12-05 08:15（台北）群眾時代舊測試補進全套
+- CROWDCASES_1205：騎兵 15、裝備命令 5、平時命令 5、平時日結 14、勸降 13、投降、隊伍改名 = 54 情境（每個要新的 --crowd-test id；全套裡用 fcc1205b_* 前綴，下次換）。51 直接過；日結的 duty_review_peace／duty_review_combat_skips／saveload_duty_review 失敗：試驗隊的軍官（隊長＋2 幹部）都被 P1f 自動入座，沒有可任命的人，隊長只把空缺職務併給現任（assign），夾具補一個晉升為軍官的第四人後過（a0435c38）。
+- FULL_1205B.json（833＝FULL_1205A＋54 情境＋site_audio_contract；標籤 hy1205bg／hy1205bn／cc198_hy_1205b＋ca01_hy_1205b、cvf1205b_*、fcc1205b_*）備好，下個里程碑再跑。
+- OLDCROWD_1205（17 支群眾時代舊測試，預設參數）全失敗，原因：格子模擬已退役 2（opened_loot、encirclement_save）、舊 API 欄位 4（npc_navigation 'friendly'、combat_character_assets '_body_index'、controlled_food_delivery 'fatigue'、siege_native_workteam NativeFixture 缺 combat_profile_enabled）、分鐘制斷言 2（workflow「Production ignored combat rate」、fire_shared_step TM-01）、存讀後多出 act_t（siege_store_roundtrip，群眾投影補的欄位）、GD 試戰夾具（fire_native_admission）、夾具假設（equipment_matrix_live、ranged_deployment）、兵營 crowd 4 支 assertion（230 秒）、building_longplay 要參數。
+- 13 支 GRID_SIMULATION_RETIRED 舊測試：Nekki 10:44「A」→ e0ce08e8 退役；site_siege_crew_movement、site_work_team_clock 有活測試繼承，保留。
+
+## 2026-12-05 07:30（台北）推送
+- 07:28 Nekki「Push」→ c773bd96..340abe16（15 筆，含 66fc8ab7 旅隊重開／旅途倒地、52765429 群眾音效原生、340abe16 天氣音效 PCM）推到 PR #3，PR 說明已補。
+- 進行中：CROWDCASES_1205（群眾時代多情境舊測試 54 個情境，從沒進全套）。
+
+## 2026-12-05 07:28（台北）FULL_1205A 777＋1
+- FULL_1205A（778，HEAD 4d25c127，音效 DLL 1b5ac96e）04:35–07:27：777 平行過；site_battle_log_live --band 平行時失敗（94 秒：匪徒削到 4 血後戰鬥先結束、沒再挨打），單獨重跑 44 秒過。看戰鬥機率／負載，之後若再犯就印出戰鬥結束的原因（逃走、士氣、脫離）。
+- 下一輪全套沿用 FULL_1205A.json，換標籤（hy1205ag／hy1205an／cc198_hy_1205a＋ca01_hy_1205a、cvf1205a_* 已用過）。
+
+## 2026-12-05 04:35（台北）音效投射上線、全套 FULL_1205A 起跑
+- FULL_1204D（773，HEAD 3f6fa516 舊 DLL）00:14–04:24 **773／773 平行全過**。
+- Nekki 01:30「A」（補原生音效）。全套後：audio_pin_edit.py 套上（音效版 hpp＋雜湊釘 91cc2767…）、從 D 樹重編（evidence/AUDIO_native/build/20261205_042425_509，原生測試全過）、發佈 DLL：舊 741eb44a…（備份 evidence/AUDIO_native/previous.crowd10k.windows.x86_64.dll）→ 新 1b5ac96e…。site_crowd_footstep_audio_test 15 項過（走 3 格 3 聲；站著、放開後、靜音都 0；取消靜音又響）。提交 52765429。
+- 4 支 teardown-material 舊測試補收尾（release_contact_source＋等一幀），單獨跑全過無錯誤：4d25c127。
+- FULL_1205A.json（778＝FULL_1204D＋腳步聲＋4 支收尾；標籤 hy1205ag／hy1205an／cc198_hy_1205a＋ca01_hy_1205a、cvf1205a_*）04:35 起。若 CA-01 因 DLL 變了而不過，看是否只是基準 DLL 比對（模擬應不變；音效只在音效面板開著時運作）。
+- 本機未推送：686091f0..4d25c127（含遊戲碼 66fc8ab7、52765429 原生）。推送要 Nekki 本人說。PR #3 說明草稿：scratchpad/pr3_edit4.py（參數填 FULL_1205A 結果）。
+- 倒地許可的 Site 分支（mode backend 要 gd，群眾 Site 是 native）：只有旅隊帶著未結的玩家倒地事件抵達時才會用到（_region_arrival_queue_mapping 改寫 destination_site）；但有玩家事件時出發／抵達先被 PENDING_EVENT 擋，且旅途那支修好後倒地計時幾秒就結，群眾下實際碰不到 → 不改，沒有測試前不放寬。
+
+## 2026-12-05 00:30（台北）群眾模式沒有人物音效：補原生音效投射
+- 23:50–00:10 舊契約測試收尾：66fc8ab7（旅隊重開＋旅途倒地，SAVE1204B 211／211）、8ce1fe6f（Nekki 23:18「A」退役 2 支）、e0885709（residue／ballista／elapsed_input 跟上分鐘制與共用步進）、3f6fa516（site_audio_actual_party_flow 依 11/14 A 規則退役：格子單格步伐＋GD audio_step_sink 前提）。
+- 寫群眾腳步聲新測試 site_crowd_footstep_audio_test（新世界、玩家是群眾 host、按住方向鍵走 3 格）時，音效面板 offered 0：crowd10k DLL 根本沒有 configure_audio_projection／audio_metadata／audio_geometry／audio_step_invalidations。9f5cad5e（10/10）從 epoch 搬音效只搬了 GDScript 半邊（CrowdSite._audio_native_prepare/_snapshot/_deliver 都用 has_method 守著，靜默跳過），C++ 半邊從沒存在（本機兩個 checkout、clones 都沒有）。→ 11/02 群眾成預設後，人物腳步、近戰碰撞、盾、受傷、倒地都不響；弓弩（host 代管的出手走 Lab 的 shot:<id>）與 P3 工作聲仍有。
+- 已在串上給 Nekki A／B（A 建議：補原生），先照 A 做：World 加 configure_audio／audio_emit／audio_steps 與讀取（只表現，不存檔不雜湊）；腳步每走 1 格一聲（時長＝1 格／速度，flags 1＋跑 2＋騎 4），交換：每對一聲 contact（中點、無本人）＋失血方 hurt＋單次格擋有盾 shield；push_event 的 KO／DEATH → down（被看守的腳步候選人倒下 → invalidation）；非代管射擊 → bow／crossbow；原生箭落空 → impact。64 筆上限，玩家本人 +100。新 C++ 情境測試 [audio]（scenario_tests 57782 項 0 失敗），C2/C3、車隊、fuzz 全過。DLL 在 evidence/AUDIO_native/build/20261205_002310_852（暫存樹建置：全套跑時 crowd_core.hpp 先還原，免得 site_shared_step_replay 的雜湊釘失敗）。
+- 全套跑完後：套 scratchpad/audio_pin_edit.py（換回音效版 hpp＋更新雜湊釘）、發佈 DLL（舊的備份到 evidence）、跑 site_crowd_footstep_audio＋群眾家族＋CA-01（模擬不變應過）。
+
+## 2026-12-04 22:40（台北）旅隊重開與旅途倒地：兩個真問題（遊戲碼，未提交，回歸中）
+- region_party_life_original 整圖重開 COMMITTED_UNBOUND 的根因：旅隊的 domain view 幫每個群眾隊補一列「尚未開火」的火攻指令佔位（RegionPartyTravel._crowd_fire_placeholder），彈藥模式抄目的地已有的列；沒有列時是空字串，火攻驗證（mode 只收 NORMAL／FIRE_ARROW）回 CORRUPT_FIRE_ORDER → 准入不可信 → _region_bind_original_terrain 的 fire_event_guard 失敗後直接 return（不顯示），畫面留在原地圖。修：預設 NORMAL（活 owner 的預設），抄來的值不合法也不採用。
+- 修完往下走到旅途倒地：玩家帶隊旅行因補給不足倒下（region_travel.gd 1191 的 supply_damage 死亡，真遊戲會發生），_region_player_down_settlement 拒絕「群眾啟動中」（10/09 群眾化以前的規則），沒有許可 → 每步都 PLAYER_BARRIER、倒地計時永遠 2.875 秒 → 世界永遠停住（探針實測 40 步不動）。修：拿掉群眾拒絕；_region_player_committed_close_action 遇到群眾 owner 回 0（倒地的人沒有 GD 格步要收尾）。整支 50 項通過。
+- 沒動：Site 分支（玩家在 Site 上因區域事件死亡）還要求 mode backend 是 gd，群眾 Site 的 backend 是 native → 同樣會被拒絕；沒有活測試覆蓋，先記下，之後用 region_controlled_death_restriction 的基底寫群眾版再放寬。
+- 同族回歸 SAVE1204B（SAVE1204 的 210 支＋party_life）22:35 起三路平行。
+
+## 2026-12-04 21:15（台北）舊契約測試逐支看（STALE1204A）
+- region_slot_control_lossless_codec：已修（2f011171，抓到真問題）。
+- region_controlled_death_restriction：自身 _run 用玩家單人旅行抽出（team_id 0、actor_key player），11/03 S4 起群眾 actor 不能單獨出發 → 單獨跑必失敗；但它是 4 支活測試的基底（region_live_family_handover、region_n08_civil_original_ui、region_siege_center_original、site_ecology_region_owner），保留。
+- region_joint_departure_cold_checkpoint：期望出發被「冷 Site 欠帳」拒絕（UNSETTLED_SITE），現在更早被「群眾中 actor 出發未支援」拒絕（UNSUPPORTED）；契約要整隊出發才測得到，屬設計已變。
+- site_barracks_types_legacy_crowd：要求「上一版正式 DLL」的歷史驗收，已無意義。
+- region_party_life_original：兩步檢查原本要求人物查詢的 owner 是夾具的 GD 軍隊；群眾下是原生 owner 拿著同一列 → 改成接受（提交）。之後卡在整圖重開「COMMITTED_UNBOUND（選定的原隊伍圖仍是唯一可續的本體）」：bind_selected_region_party 內 bind_terrain 之後，receipt 仍是場景初始化那份（backend gd、generation 0、ok），所以是 terrain／_region_bound_data 沒換成派對資料或 generation 變了；隊伍資料帶群眾區段，_region_party_crowd_admission 走 prepare_crowd_load，懷疑在新場景裡沒同步綁上。再印後：綁完 resumed.terrain 仍是場景原本的 Site（site-…，不是 travel:<token>）、群眾未啟動、沒有拒絕訊息、控制器訊息是預設「地圖已就緒」→ bind_terrain 收到群眾准入後沒有同步綁上派對資料（群眾載入可能要等幀／先回 PENDING），測試卻立刻檢查。屬群眾化後的夾具流程差異，要改成等綁定完成；先停在這裡。
+- 待看：region_owner_source_residue（CC154 戰鬥 ACTION 換算殘差，分鐘制改過）、site_action_elapsed_input（即時幀預算／小數 tick）。
+- region_joint_departure_cold_checkpoint、site_barracks_types_legacy_crowd 退役：Nekki 23:18「A」→ 8ce1fe6f 退役（沒有活測試繼承、不在任何清單）。
+
+## 2026-12-04 20:30（台北）時鐘落差來源查清
+- 長跑探針加 --gap-trace（每幀落差變動超過 10 微秒就印出那一幀做了什麼）。舊版（不含 c1ea35e6）再跑 6 次：2 次在「慢的那一天」（170／150 秒）累積到 6.4e-5 秒，之後就留著；一次都沒有單幀跳超過 10 微秒 → 不是某個事件一次改掉時鐘，而是那一天裡大量很小的步進窗口，各自在 SiteRuntime.advance 結尾被 1e-8 分鐘的地板丟掉零頭（每次最多 6e-7 秒），累積起來。慢的日子有很多 NPC 綁定與原生窗口切割，窗口特別碎。前一次的 2.1e-4 秒同理。
+- 結論：c1ea35e6 每點對齊世界時鐘就是對症的解（每點最多丟幾個零頭就被收回）；不再追。11/28 試過「每個窗口都計入」會留下吃不掉的碎片而撤回，所以不動地板本身。
+
+## 2026-12-04 20:19（台北）推送
+- 20:18 Nekki「push」→ c043ceb3..c773bd96（8 筆，含 2f011171）推到 PR #3，PR 說明已補。
+
+## 2026-12-04 15:10 – 16:53（台北）存檔槽重用已知提交要先比對 sha256（遊戲碼 2f011171）
+- region_slot_control_lossless_codec_test（全套外）抓到：2ce2e0db 之後，存檔槽重用「自己剛寫的提交」只看檔案存在、沒有下一份，磁碟上被改寫的提交會被執行中的 live recovery 當成有效（重新開檔仍會拒絕）。2f011171：已知提交帶著檔案 sha256（寫完或讀完時取），重用前比對（約 10 毫秒／4 MB），不符就照舊整份讀檔驗證。測試的時鐘夾具改成分鐘制（1/60 行動秒 → 遊戲 1.0）。該測試 357 項、22 個損壞案例全過；存檔／區域／重播／冷 Site／旅行／山賊家族 SAVE1204 210 支：209 平行過＋剿匪全程單獨過（它的戰鬥看機率）。
+- 想放寬「執行中 recovery 要拒絕損壞」那條斷言被權限檢查擋下（削弱安全檢查），所以改成修遊戲碼，這也是對的做法。
+- FULL_1204C.json（769 項＝FULL_1204B＋codec 測試；輸出標籤 hy1204dg／hy1204dn／cc198_hy_1204d＋ca01_hy_1204d、群眾顯示 id cvf1204d_*）16:55–19:59：**769／769 平行全過**（HEAD 464ea395，含 2f011171）。下一輪換標籤後沿用此清單。
+- 下一批要看的舊契約測試（STALE1204A，都早於分鐘制／群眾化）：region_party_life_original（兩步共用 World sequence 檢查）、region_controlled_death_restriction（夾具 Travel 拿不到對象 NO_TARGET）、site_action_elapsed_input（共同時鐘的小數 tick 剩餘）、region_joint_departure_cold_checkpoint（群眾中 actor 出發 UNSUPPORTED）、region_owner_source_residue（CC154 戰鬥 ACTION 換算殘差）。codec 那支證明這類測試可能抓到真問題，逐支看。
+
+## 2026-12-04 15:08（台北）FULL_1204B 768／768
+- FULL_1204B（768 項，HEAD 14ee2e9a：時鐘修正、天氣音效收尾、10 支帶參數的群眾顯示測試）12:01–15:08 **平行全過**。下一輪全套用 FULL_1204B，記得換輸出標籤（hy1204cg／hy1204cn／cc198_hy_1204c＋ca01_hy_1204c 已用過）與那 10 支的 --crowd-test id（cvf1204c_*）。
+
+## 2026-12-04 12:05（台北）現況（給接手者）
+- 推送：PR #3 到 c043ceb3（10:50 Nekki「Push」）；之後本機 fc1008e4（看板）、4f8ebeab（掃描報告併入重跑）、本段看板。推送要 Nekki 本人說。
+- 下一輪全套：FULL_1204B.json（768 項，含 10 支帶參數的群眾顯示測試；輸出標籤已換 hy1204cg／hy1204cn／cc198_hy_1204c＋ca01_hy_1204c，下次再換）。程式碼與 FULL_1204A（757／758）相同，只多天氣音效收尾修正，沒急著跑。
+- 時鐘落差根因（未定）：加儀器的舊版長跑 3 次中 1 次在第 8 天（又是慢的一天，246 秒）出現 2.127e-4 秒落差，但每點結束時的檢查（GAPDIAG，在 consume_region_point 清點前比較 game_end 與 Site 時鐘）一次都沒印 → 落差不是在點內步進產生，而是點與點之間世界時鐘或 Site 時鐘被別的路徑改動（懷疑：重綁／存檔時 Site 的 minute／phase 從存檔重設，或世界時鐘不經玩家 Site 的點前進）。下一步：在 probe 每幀比較時記下第一次跳動前後的 controller 事件（綁定、存檔、region event），或在 Site 的 minute／phase 寫入處加檢查。
+- 舊測試清單：reports/old-test-sweep-20261203.md（重跑後：assertion 44、grid-retired 13、timeout 12、needs-visual 12、stale-api 6、teardown-material 4、無訊息 97）。可再退役的格子測試要先確認沒有活測試繼承（這次 5 支就是基底）。
+
+## 2026-12-04 00:05 – 05:40（台北）FULL_1203E 744＋1；世界在分鐘邊界停住（遊戲碼 c1ea35e6）
+- FULL_1203E（745）：744 平行過；scenario_existing_person_longrun_probe --role=head --index=5 --days=10 --save-daily 平行時第 8 天停住（3600 秒逾時），單獨重跑 1053 秒過。
+- 原因：玩家 Site 的分鐘時鐘在第 6 天（慢的一天、很多綁定）突然落後世界 2.13e-4 遊戲秒並一直留著；它的步驟於是結束在世界分鐘之後，冷 Site 重播那段日誌區間（687632 → 687660.000214）時以 REGION_OWNER_UNCLIPPED_ENDPOINT 拒絕、每幀重試，世界永遠停住。冷 Site 本來就在每個原生 frame 把時鐘對齊區間終點。從存下的世界（evidence/LONGRUN_STALL_1204）續跑 7 分鐘內重現；用 --patch（不改檔）印出 _region_owner_action_limit 各項，確認是分鐘相位上限（phase 0.5333 → 28 秒，區間 28.000214 秒）。
+- c1ea35e6：每完成一個區域點，若玩家 Site 時鐘落後世界不到 1 毫秒且沒跨分鐘，就讀世界的點終點（分鐘事件不跳過，跨分鐘的留給下一點）。同條件 10 天每日存檔對照：HEAD 第 6 天 2.13e-4、第 8 天停住；修後最大差 1.1e-8 秒，916 秒跑完。長跑探針現在每天印出點與點之間的最大時鐘差，並支援 --patch=。
+- 根因未明：落差是某一時刻一次跳出來（不是 1e-8 分鐘地板慢慢累積：6 天無存檔與加儀器的 7 天都只到 1e-7），且因實際幀時間不同而不一定出現。儀器補丁產生器（make_gap_diag.py：每點報告差的跳動、SiteRuntime.advance 跳過／被拒／地板丟棄）放在 evidence/LONGRUN_STALL_1204，下次出現時可用。
+- 區域／重播／冷 Site／旅行／山賊等 209 支回歸（CLOCK1204，c1ea35e6 上）：**209／209 平行全過**（05:14–07:33）。
+- 加儀器的長跑再試 4 次（GAP1204A／B）：一次在第 8 天出現 6.4e-5 秒的點間落差，其餘 ≤1.2e-7；儀器的 GAPDIAG 沒印出（可能是 live Lab 的 restore_only 條件擋掉，或落差出現在點與點之間、下一點前又消失），根因仍未定。
+- 顯示模式舊測試 45 支（SWEEP1204_VISUAL，逐支）：13 過（已加入全套）；不過的多半是要 --crowd-test 等參數的群眾顯示測試（約 230 秒才失敗）、4 支 GPU 攻城測試要新輸出資料夾、2 支逾時。
+- FULL_1204A（758 項＝FULL_1203E＋13 支顯示；輸出標籤 hy1204bg／hy1204bn／cc198_hy_1204b＋ca01_hy_1204b）07:34 開跑。
+- 10:50 Nekki「Push」→ 7adda2aa..c043ceb3（7 筆）推到 PR #3，PR 說明已補。
+- 掃描裡要參數的群眾顯示測試（--grid --crowd-test <新 id> --crowd-atlas-root res://output/site_siege_close_20261004/equipment_atlas_runtime，顯示模式、逐支）：12 支裡 10 支過（garrison_crowd、bridge_crowd、building_crowd_integration、garrison_captivity_crowd、escort_crowd_prefix_regression、prison_crowd_corridor、barracks_types_crowd、barracks_dense_garrison_crowd、barracks_dense_captivity_crowd、barracks_types_training_crowd），已加進下一輪全套 FULL_1204B（768 項；輸出標籤換 hy1204cg／hy1204cn／cc198_hy_1204c＋ca01_hy_1204c）。不過：site_housing_crowd（273 秒斷言，待查）、site_barracks_types_legacy_crowd（要「上一版正式 DLL」的歷史驗收，已無意義）。site_three_faction_presenter_capacity 加 --site-test-ui 仍 10 秒失敗，待查。
+- **FULL_1204A（758）：757 平行過**（07:34–10:32，HEAD 694f5fcd 含時鐘修正）；唯一不過 site_weather_audio_tc5_test：七項檢查都過、結束時約每兩次一次「2 resources still in use at exit」（--verbose 下從不出現），單獨重跑也會。a46be237：放掉串流與夾具資料並等 0.25 秒真實時間讓音效執行緒釋放播放，6／6 過。
+- 08:33 Nekki「A」（triage-C 退役格子舊測試）：退役 22 支只建在格子軍隊上、也沒有活測試繼承的：site_fire_acceptance_completion、fire_body_save、fire_geometry、fire_hazard_navigation、fire_jobs_persistence、fire_motion_diagnostic、fire_multi_work_navigation、fire_navigation_debounce_corridor、fire_navigation_persistence、fire_p4_ignite_interrupt、fire_suppress_navigation、fire_suppression_person、food_delivery、gd_contact_controlled_f12、gd_contact_supply_f11、gd_contact_supply_f12、gd_delivery_mesh_contact、gd_delivery_prefix_owner、gd_typed_loot_mesh、guard_group、fatigue_zero_fast、fire_load_guard。保留 5 支（單獨跑仍撞退役格子，但是活測試的基底或 preload）：site_fire_exposure_test（fire_body_presentation）、site_fire_exposure_surface_death_test（fire_building_parts、fire_shooting_policy）、site_fire_projectile_pipeline_test（fire_owner_restore、projectile_id_boundary、transport_paused、work_multi 等）、site_garrison_test（garrison_governed／recruit、barracks_types_contract 等）、site_gd_shiprepair_point_test（gd_shiprepair_mesh）。
+- 舊測試：site_exchange_readiness_render、site_morale_retreat_resolution 補收尾後過（727a2c11）；site_camp_faction_ui 加 --site-test-ui 過；site_equipment_preparation_jobs、site_fatigue_zero_fast、site_fire_load_guard 改後仍不過，待查。
+
+## 2026-12-03 22:11 – 12-04 00:05（台北）N03／N09 群眾版（Nekki「依建議」A，e14a88ac）；舊測試第 2 段
+- 22:30 Nekki「依建議」→ A：site_n03_aid_ui_earned_test／site_n09_tax_ui_earned_test（GD 軍隊）退役，改 site_nation_shares_ui_crowd_base＋site_n03_aid_ui_crowd_test／site_n09_tax_ui_crowd_test。開局背景沿用舊夾具（三人隊、隊長歷史死亡、玩家接任），之後轉群眾；死亡結算、後勤命令、倉庫實物轉移、300 秒行政（含取消再開）、冷存讀全在群眾上。無頭 PASS（各約 70 秒，1208／1221 檢查）。舊的 GD 基底保留（新基底繼承它）。
+- SWEEP1203_PLAIN（387 支，22:11–23:58）：242 過、145 不過。兩批合計 533 支：322 過（已全部加進全套），分類報告 reports/old-test-sweep-20261203.md：assertion 16、grid-retired 25、timeout 12、needs-visual 2、teardown-material 2、stale-api 2、無訊息 152（verifier 沒寫 FAILURE 行且 result.json 已被保留規則清掉，要重跑才知道）。顯示模式 45 支（SWEEP1203_VISUAL）、要參數 3 支（SWEEP1203_ARGS）未跑。
+- FULL_1203E（745 項＝FULL_1203D＋第 2 段新過的 242 支＋N03／N09 群眾版；輸出標籤 hy1204ag／hy1204an／cc198_hy_1204a＋ca01_hy_1204a）12/04 00:03 開跑。
+- 12/04 00:05 Nekki「推送」→ f02bf636..7adda2aa（13 筆）推到 PR #3（claude/project-thread-r6d8n4），PR 說明已補這批。
+- **FULL_1203E 抓到世界停住（間歇）**：scenario_existing_person_longrun_probe --role=head --index=5 --days=10 --save-daily 在第 8 天停住到 3600 秒逾時（12/03 兩輪全套各 1082／1148 秒都過；遊戲碼與 FULL_1203D 相同）。停住時：玩家所在 Site earth_tw_tm2_121_v1:1173:13253 的區域點待決，refused REGION_OWNER_UNCLIPPED_ENDPOINT，site phase 0.999996425（離分鐘邊界 2.1e-4 遊戲秒，遠大於 PHASE_BOUNDARY_TOLERANCE 涵蓋的 1e-10 漂移），前一行「crowd10k: civilian activity set refused; dropping the refused people」；第 6 天也慢到 477 秒。使用者資料夾存到 evidence/LONGRUN_STALL_1204/userdata_at_stall（53 MB）＋combined.log。全套跑完後用 scenario_food_log_probe --continue-from＋--beat／--replay-trace 重現。
+
+## 2026-12-03 17:40 – 19:55（台北）N10 修好（遊戲碼 1342752b）；N07 群眾版（61804825）；舊測試第 1 批
+- N10 原因：玩家本人站在格子西緣（x 21.007，有另一具身體同格擠著），300 秒行政做到 204 秒時 x 變成 20.99999、被讀成隔壁格，原規則「格子變了＝移動」就中斷；地面位置其實沒變。1342752b：兩個行政作業的 context 允許「沒在走（無移動目標、未達走速）且只滑到相鄰可通的格」；走路、更遠、受擊、換身體仍中斷。先試過「行政作業者原格就位」（native siege 步），但同格有人時 native 拒絕，且全面就位讓 N02 勞役做不完，已撤回。國家科技家族 26／26（ADMIN1203D），N10 34 秒過。
+- N07：site_n07_funded_lesson_terminal_point_test（GD 軍隊＋GD 接觸工作前綴）退役，改群眾版 site_n07_funded_course_crowd_test：津貼規則要老師站在儲備倉庫門口、門口緊鄰營地（開局營地設在倉庫門旁，同舊夾具）；上完課的學生讓位給下一座；餐食會吃倉庫糧，所以只檢查糧不增、其他不變。PASS（約 30 秒）。
+- N03／N09（顯示模式）：整支建在 GD 軍隊（部署、隊長戰死接替、格子步進），存檔被拒「供糧庫存的原隊伍身分不可重新使用」並撞退役步進。triage-C：群眾版沒有經國家視窗賺得 N03／N09 的測試，已在串上問 Nekki A（改寫群眾版）／B（退役），等回覆。
+- 全套外舊測試第 1 批（SWEEP1203_1，146 支，無頭預設參數）：80 過、66 不過。不過的大多是 9 月 V0.4x 的 GD 角色／軍隊外觀測試（要顯示卡）、6 支跑滿 900 秒逾時；另有一批 region／site 契約測試是規則後來改了（分鐘時鐘、1/60 時鐘、格子退役）。剩下 435 支靜態分類：可無頭 387（SWEEP1203_PLAIN，逾時上限 600）、要顯示 45（SWEEP1203_VISUAL）、要參數 3（SWEEP1203_ARGS）。
+- FULL_1203D（501 項＝FULL_1203C＋N10、N07 群眾、military contract、N05 顯示＋第 1 批新過的 80 支；輸出標籤 hy1203eg／hy1203en／cc198_hy_1203e＋ca01_hy_1203e）19:53–22:11：**501／501 平行全過**（HEAD 8d3df4cb）。下一輪全套用 FULL_1203D，記得再換這三個輸出標籤。之後接著跑 SWEEP1203_PLAIN。
+
+## 2026-12-03 14:58 – 17:40（台北）全套 FULL_1203C 414／417；科技節點餘項
+- FULL_1203C（417 項＝FULL_1203B＋F04、F06）：414 過。沒過的 3 項都是我沿用上一輪的輸出標籤被拒（site_siege_crew_asset_prep_visual 兩種「fresh GPU output folder」、site_civilian_atlas_admission「output never reused」），不是遊戲問題；新標籤 hy1203dg／hy1203dn／cc198_hy_1203d＋ca01_hy_1203d 重跑。下一輪全套前記得換這三個標籤。
+- site_military_building_contract：子類別 _run 沒照基底在收尾釋放接觸來源，關機印「material is null」；補 release_contact_source＋一幀，PASS。
+- N07 付費課程終點測試（site_n07_funded_lesson_terminal_point_test）整支是 GD 軍隊＋GD 接觸工作前綴（gd_contact_job_prefix），全 Lab 步進撞已退役的格子交換；照 triage-C 改寫群眾版 site_n07_funded_course_crowd_test（兩名額、真全 Lab 步進、每座 2 糧、首座賺得 N07、冷存）。第一次跑課程 4000 點都沒結束，加診斷重跑中。
+- N10：重新開始的 300 秒行政工作在 204 秒時被 INTERRUPTED（執行者＝玩家本人，身體／受擊／位置三者之一變了；命令仍有效、職位版本沒變）。加了中斷前後的人物狀態診斷重跑中。
+- N05、N03、N09 本來就要顯示模式（e5bb08f2 等），排在佇列用顯示模式跑。
+- 全套外未掃 581 支（OUTSIDE1203 扣掉已跑的），已分 SWEEP1203_1..4（各約 145 支）待跑。
+
+## 2026-12-03 14:30 – 15:00（台北）新指揮中心接手；F04／F06 課程修好（本機 5f63d63e，未推送）
+- 新指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/03 14:28 起）。
+- 交接的推論更正：玩家本人學會的科技沒有被丟掉，是課程在 0.5 秒就中斷、根本沒上完（LESSON1203E 的診斷本身有存取錯誤，什麼都沒印出；修好後才看到）。
+- 中斷原因（F04×4、F06×2 全部一樣）：NO_CONSENT，同隊 3 個閒置隊員在課程第一個半秒開始走回隊形位置；上課的同意要求全隊站定。夾具用 set_soldier_fields 直接「放」人，下一個原生步之前全隊看起來都是靜止的，所以「站定」判斷在沒跑任何一步時就通過了。改法：放人之後至少跑一步再判斷站定（_placed_unsettled）。
+- 接著 F06 在開課時被拒 OFFICE_PAUSED（team.work 職位暫停）：閒置隊員停在營地南邊 8 格以上，營地上的人超出隊伍參考成員的 8 格指揮半徑。改成停在倉庫南邊 4 格起。F04、F06 都通過（平行 2 次），學會的科技存檔讀回都在。失敗時的明細改印拒絕代碼、每項同意條件與誰在走，不再常駐印 LESSON_DIAG。
+- 只改測試檔，遊戲碼沒動。CrowdPersonOwner._cold_set 對不在 actors／records 的 index 仍是靜默丟棄，這次不是原因，先記著。
+- 14:58 起跑全套 FULL_1203C（FULL_1203B 415 項＋F04、F06＝417 項）。
+
+## 2026-12-03 15:00 交接（context 將滿，換新的指揮中心）
+### 進行中：上課學會的科技讀檔後消失（F04/F06 固定世界科技節點）
+- 現象：site_f04_fixed_first_earned_test、site_f06_fixed_first_earned_test 穩定卡在第 275 行「Cold saved true student learns…」。學生＝玩家本人（commander＝control＝2 號，控制中的群眾名冊成員，不是群眾 actor）。上完課時測試在第 224 行拿到的 `student` 字典有學會的科技，但上課完成後立刻讀 `crowd_site._records[2].technology`、`f.team.combat_units[...].technology`、`lab.character.technology` 都是空的，存檔讀回當然也沒有。
+- 推論：上課完成 `_publish_technology_lesson_completion` → `_body_set(prepared.student, "technology", …)` → 群眾 owner 的 `combat_hot_set` → `CrowdPersonOwner._cold_set(index)`；它在 actors 和 records 都找不到這個 index 時「靜默丟棄」寫入（沒有 else）。玩家本人（host 控制）那個 index 可能不在 owner.records，寫入就消失。最後一個診斷跑 LESSON1203E（印 `LESSON_DIAG person: owner/unit/records.has/actors.has`）結果還沒看：`grep LESSON_DIAG` 該次 godot_verify 的 stdout.log。
+- 若確認：讓玩家本人的冷欄位寫進名冊那一列（或 `_cold_set` 找不到時報錯不要靜默），補一個「玩家本人上課學會 → 存檔 → 讀回仍學會」的測試；再跑 F04、F06、家族 first_earned 系列與全套。這也可能影響玩家本人其他冷欄位（cargo、work_task…）的寫入，要一併檢查。
+- 測試檔 site_f04_f06_fixed_first_earned_base.gd 目前有診斷輸出（LESSON_DIAG、失敗明細），修好後可留明細、拿掉 LESSON_DIAG 的 print。
+- site_person_actions 的課程中斷訊息已拆成受擊／移動／身分來源三種（同一個 INTERRUPTED 代碼）。之前有一次課程 0.5 秒就中斷，之後 7 次都沒再出現。
+
+### 本機未推送（PR #3 目前到 f02bf636）
+- 78b5b0e9 看板：外觀資源結案；7155338b 單人隊存檔被拒修正（＋site_fatigue_test 照 TCM 更新）；6fcb3036 看板：全套外測試掃一輪；以及本筆交接（含課程訊息拆分與測試診斷）。推送要 Nekki 說。
+
+### 待辦清單
+- 下一輪全套用 output/project_command_center/CONTINUOUS_SWITCH/FULL_1203B.json（415 項，含今天新加的 100 項全套外測試與 3 項 v8 勢力快取測試）；跑前換新的 run id 與新標籤（標籤不可重用，見記憶）。
+- 科技節點其他失敗：N10 指令工作量（300 秒只得第一段，之後 UNKNOWN_TECHNOLOGY）、N05 軍械發放外觀流程、N03／N09 需顯示模式、N07 付費課程與戰鬥視窗部署撞到已退役格子軍隊（照 triage-C 規則可退役）、F11 製作目錄已退役；site_military_building_contract 收尾「material is null」。
+- 等 Nekki：圖集 MD5 快取（A）跟重畫圖集一起做；存檔日誌改格式建議先不做。
+- 全套外還有約 600 個舊測試沒掃（多為格子時代、外觀匯入、地圖編輯器），可分批掃。
+
+## 2026-12-03 12:30 – 14:20（台北）全套沒涵蓋的測試掃一輪；單人隊存檔被拒（本機 7155338b，未推送）
+- 1201 個測試檔裡全套只跑 295 個。先跑最近一個月改過、不在全套的 87 個（技能 K1–K5、學校 E1–E4、軍餉稅收、氣候、職位、監獄等）：預設參數 72 過；失敗的 15 個裡 9 個要特定參數（群眾、案例名）或顯示卡，用正確參數重跑 17 項 14 過（技能 K2、圍城原生、存檔 P5/P6、疲勞、和平時期工作 9 案例）；2 個是格子軍隊已退役、1 個是 11/27 已知的浮點殘差（region_cold_original_matrix）。
+- site_fatigue_test 還在檢查分鐘制（TCM）以前的世界時鐘公式，改成同時檢查現行 game_seconds（120）與 tactical_seconds（90.5）。
+- 科技節點（F/N）不在全套的 26 個：16 過。真 bug 一個 → 7155338b：單人群眾隊（繼承人接手控制、測試裡的控制角色）在有供餐的聚落（11/27 起玩家建的聚落也供餐）會被配給口糧，但存檔檢查只認得軍隊名冊裡的隊，於是每次存檔都被拒「已移除隊伍仍供養人物」。檢查改成也認群眾區段裡的單人隊；N02、N11 與存檔供養、繼承交接、家族延續、糧倉等測試都過。拒絕訊息現在寫出隊伍與人。
+- 其餘科技節點失敗（未修，記錄）：F04／F06 一次課程在 0.5 秒就中斷、沒學會（兩次跑一次中斷一次沒中斷，像是時序相關），課程完成後冷讀檢查「學生已學會且沒重發工匠」也不過；N10 指令工作量（300 秒只得第一段）＋之後 UNKNOWN_TECHNOLOGY；N05 軍械發放的外觀流程；N03／N09 需顯示模式；N07 付費課程與戰鬥視窗部署撞到已退役的格子軍隊；F11 製作目錄 11/12 已退役。site_military_building_contract 結束時「material is null」（無頭測試收尾規則）。
+- 新通過的 100 項加進下一輪全套清單 FULL_1203B（415 項）。
+
+## 2026-12-03 11:50 – 12:30（台北）存檔改動實戰驗證；顯示模式記憶體（12:15 推送 ab92d600..f02bf636）
+- 12:15 Nekki「Push」：存檔加速 3 筆＋看板 2 筆推到 PR #3，PR 說明已補。
+- 新世界村長、山寨頭目各 15 天（存檔加速之後）：無錯誤、沒停住、沒有超過 1 秒的幀；存檔資料夾第 15 天 43 MB（只留最近 10 份提交）；從村長世界第 15 天的存檔讀回再跑也正常。
+- 11/01 的舊疑點「每個情境的群眾外觀資源沒釋放」：市鎮隊長世界第 15 天起用顯示模式跑 3 天、每天記錄（probe 新開關 `--mem`）：貼圖 1121.4 MB、物件約 3.25 萬、節點約 1.48 萬、資源 239、孤兒節點 0、Lab 1 個，三天都不漲；超過 1 秒的幀 6 個（1.09–1.18 秒，存檔）。一般遊玩沒有漏，結案；當時是測試夾具連開多個情境。
+- 另記：顯示模式的市鎮用了約 3.8 GB 顯示記憶體（貼圖 1.1 GB），顯示卡記憶體小的電腦可能吃緊，之後重畫圖集時可一起考慮。
+
+## 2026-12-03 07:25 – 10:55（台北）圖集等重畫；存檔快約 4 成（本機 2ce2e0db、27b9eeef、e4fd13b1，未推送）
+- 07:25 Nekki：重烘圖集「幾個小時」太久、考慮重畫圖集 → 外觀核對的 MD5 快取（A）等重畫時一起做、只烘一次；我的「幾個小時」是沒量過的估計。07:53「Push」：24ab997d..ab92d600（8 筆）推到 PR #3。
+- 存檔日誌：07:55 Nekki 先選 A（日誌分開存、只追加，舊存檔不讀）；量測後日誌只佔一次存檔約 0.21 秒，我更正先前「快最多」的說法，08:15 Nekki 改選 A2：先拆細、先做不改格式的。
+- 拆細（第 30 天、--journal-bench --perf-trace，用 --patch 換上加了計時點的存檔槽，不改檔案）：一次 1.15 秒＝擷取並寫出 Site 0.24、讀回檢查 0.16、隊伍檢查點 0.06、**重讀自己剛寫的上一份提交 0.36**、日誌相關約 0.21、清舊提交 0.09、其他。日誌 8969 列（2 天內 8291 列），整份檢查 46 ms、合併舊列 17 ms。
+- 2ce2e0db：存檔後把自己剛寫、已逐字讀回的提交記為已知最新，下次存檔不再整份重讀、重驗 Site 檔、重掃勢力；別處寫了新提交、換了範圍、或記錄在 RAM 被改過時照舊讀檔。region_faction_f1a_v3_test 原本寫死「寫入者不得預先記錄」，照新規則改。FULL_1203A 312 項全過（08:20–10:15）。
+- 27b9eeef：寫檔用的記錄改淺複製（原本為了換掉 control 先深複製整份 3 MB）。e4fd13b1：上面那份已知記錄改淺複製（深複製約 40 ms）。存讀檔相關 21 項全過（含不在全套裡的 3 項 v8 勢力快取測試，已加進下一輪全套清單）。
+- 結果：第 30 天一次存檔 1.08–1.26 秒 → 0.69–0.79 秒。剩下大塊是 Site 快照的走訪雜湊與編碼（約 3 成，已在 ffc97cdb 優化過一次）和寫提交檔（約 1 成）；日誌改格式的收益已不大，建議先不做。
+- 工具：probe `--journal-bench`、`--commit-bench-count=N`；commit bench 自成一幀，`--hang-trace-slow` 可剖析。
+- 11:40–11:50：剖析 20 次 Site 快照擷取（`--snapshot-bench-count=20`，自成一幀）：每次約 0.24 秒，參照索引 0.03 秒，其餘是快照格式本身（每個值編成型別＋位元組、整份 wire），要省得改快照格式，先停。市鎮世界接著跑 1 天驗證：每 8 遊戲小時的存檔幀 1.4–1.8 秒 → 1.04–1.09 秒，一天超過 1 秒的幀只剩 3 個。
+
+## 2026-12-03 03:50 – 05:40（台北）三種開局身份各掛機 30 天（只驗證，沒改遊戲碼）
+- 新世界、今晚的規則；每段 15 天（驗證器單次上限 3600 秒），第二段從第 15 天的存檔接著跑；存檔與紀錄在 evidence/LONG1203。
+- 山寨頭目（2×15 分鐘）：無錯誤，最長一幀 1.86 秒；其他山寨照常劫掠、沒人挨餓。玩家自己的山寨不會自動出手（raid_ai 關），第 29 天斷糧餓死 4 人，是玩家不動作的結果。
+- 市鎮隊長（47＋54 分鐘）、勢力首領（46＋46 分鐘）：無錯誤、沒停住；市鎮 37 人全在、沒人挨餓，營地存糧 309 → 603（隊長）、252 → 534（首領）；15 個山寨 30 天沒有挨餓的，劫掠 15–16 次。
+- 超過 1 秒的幀：每段 19–28 個，最長 1.8–1.9 秒；市鎮裡每 8 遊戲小時（0、8、16 點）一次，剖析是定期存檔（讀寫存檔文件、檢查點雜湊），跟上面「一次提交約 1.1 秒」同一件。
+- 市鎮一般幀的整段剖析（新開關 `--hang-trace-total`，隊長世界第 15 天起 1 天）：沒有單一大頭，最高的是 terrain_data.index 9%、contains 3.6%、_exchange_rest_threat 3.5%（11/27 已優化過）、vehicle records 2.8%、controlled_person_id 2.5%、fire_hazard_snapshot 2.3%；這種「最後進入的函式」計法會把呼叫端的內建迴圈算到小函式上，要再快得換成逐段計時，先不動。
+
+## 2026-12-03 02:25 – 03:00（台北）長跑世界的卡頓剖析（只量測，沒改遊戲碼）
+- 新工具：scenario_food_log_probe `--hang-trace-slow=<毫秒>`（tests/hang_trace.gd）：每個超過門檻的幀印出它自己最常出現的函式（HANGSLOW）；搭配 `--stack-of=` 看呼叫者。
+- 從第 30 天的存檔接著跑：卡頓的幀都是存檔。每個 NPC 隊伍出發或到達各存兩次（先存所在 Site 的檢查點，再存出發／到達），每次發布綁定候選都會重建群眾載入（prepare_load）。
+- 最大的一塊：每次群眾載入都重新認可外觀（admit_crowd_appearances），每次都把兩個角色包（男 264 MB、女 268 MB）各算一次 MD5（群眾指紋 0.4 秒），平民圖集指紋又算一次（0.8 秒），再檢查平民頁面像素，一次約 1.5 秒；無頭模式一個載入做兩次。實測腳本量到 1.48–1.77 秒／次。
+- 要省這段，乾淨的做法是在指紋程式裡依「路徑＋大小＋修改時間」快取 MD5，但那幾個檔本身就在士兵／平民圖集的指紋清單裡，一改就要全部重烘圖集；另一種是在 crowd_site 跳過重複的認可，但會削弱「每個載入邊界都重新核對來源」的設計。已在串裡問 Nekki。
+- 其他熱點（量到、沒動）：檢查點雜湊（_plain_hash、_hash_canonical）、勢力快取比對（_faction_cache_context）、讀寫存檔文件；無頭模式下換日時還在重建按鈕（site_controller._button／_options）。
+- 一次提交本身（不含群眾載入）：第 30 天的存檔，連續 12 次登錄提交 1.08–1.26 秒（儀器化前後差不多，代表時間不在 GDScript 函式裡）。提交檔每份 4.1 MB，其中 control 佔 4.14 MB（godot_var 以 base64 存），大部分是火場時鐘日誌；每次提交都整份重寫。要省就得把日誌改成分開、只追加的存法，屬於存檔格式的設計，先記著，之後跟 Nekki 討論。
+- 試做「無頭模式一次載入只認可一次外觀」（測試與無頭跑每次載入可省約 1.5 秒）：會動到 crowd_site 的外觀認可流程，屬於圖集範圍，被權限擋下、也應先問，已併入圖集 A／B／C 那題，沒改。
+- 用今晚的規則（Y、補位、卸貨容量、A）開新的示範劇本世界，村長身份掛機 15 天（02:39–03:00，WORLD30C1）：第 0–4 天沒有山寨出手；第一次劫掠依序落在第 5、6、6、8、8、9 天（山寨 101–106），107–109 到第 15 天還沒出手；15 個山寨沒人挨餓、沒人餓死；村子 12 人全在，公糧 84 → 169；沒有腳本錯誤；超過 1 秒的幀 14 個，最長 1.96 秒。
+
+## 2026-12-02 20:20 – 12-03 02:25（台北）全套回歸 312/312 兩次；山寨首次出手錯開（Nekki「A」，079c1c87；12/03 02:18 推送）
+- FULL_FQ 312 項（20:25–22:22，HEAD e30c538a，含新的 site_field_captain_test）：平行 312 項全過。
+- 21:51 Nekki「A」→ 079c1c87：沒有劫掠紀錄的山寨當作剛搶過，第一次出手在第 3＋（編號除以 10 的餘數）天，即第 3–12 天，固定不靠亂數；之後照舊每 10 天；餓的山寨不受限。RegionBandit.hold_first_raids（預設開）讓從第 1 天開始測劫掠機制的測試關掉；公式劫掠測試另外檢查首次出手日、餓的不受限、搶過之後只看 10 天。
+- 山賊相關 35 項：33 過；公式劫掠測試照新規則改後通過。遠征劫掠實戰測試（site_bandit_raid_cold_test）今晚平行跑 3 次是劫匪打輸撤退（5 人打 2 兵 10 民，先被打倒過半就收手、帶隊回家，沒搶到），單獨 2 次與對照組（同時跑有 A、關 A 各一組）3 次都贏：是戰鬥機率，不是 A。這個測試要求「一定搶到」，之後可以改成派多一點人或挑弱一點的村，讓它不靠運氣。
+- FULL_1202N 312 項（23:35–02:17，HEAD 24ab997d，含 A；機器這輪慢約一倍）：平行 312 項全過。
+- 12/03 00:05 Nekki「跑完沒失敗就push」→ 02:18 推送 44a092eb..24ab997d（7 筆）到 PR #3，PR 說明加上這一批。
+- 7044b6b9（本機）：遠征劫掠實戰測試接受「打輸、撤退回家、囤糧不變」也是正確結果，印出是哪一種；改後同時跑 3 次：1 次打輸撤退、2 次搶到，都通過。
+
+## 2026-12-02 16:30 – 20:20（台北）山賊在外吃囤糧（Y）；隊長戰死後回不了家；卸貨不看倉庫容量（0b3c9f96、c74fa32c、9e9f9bab，12/03 02:18 推送）
+- 16:44 Nekki「依建議」= Y → 0b3c9f96：離寨在外的山賊（路上、別的 Site 的隊伍、存檔裡的 Site）每天也從山寨囤糧吃掉錯過的飯；囤糧不夠才按缺的比例變餓，人在外本身不會讓山寨變餓；只有在山寨的人會餓死。測試：吃飯、公式、遠征劫掠各加案例，全過。
+- FULL_FP 311 項（16:37–18:30，HEAD 44a092eb）：310 過；site_bandit_suppression_e2e_test --repeat=3 兩次失敗，各是一個真問題：
+  - 原生的接任只把隊長交給「有職位的軍官」；遠征隊、搶劫隊通常只有隊長一個軍官，隊長戰死後永遠沒有隊長，收兵回家、回山寨、遠征劫掠全被拒（遠征隊 5 人剩 2 人停在攻下的山寨）。
+  - 收兵回家要求至少 2 人活著，只剩 1 人的遠征隊永遠不走。
+- c74fa32c 臨陣補位：隊伍要離開時（收兵回家、山賊回寨、遠征劫掠）沒有隊長，就由在場能行動的軍人補位（軍官優先、再看威望、再看編號），士兵先升軍官再接隊長，並照原生的在場判定標為在場（否則同一刻出發會被拒「沒有指揮官」）；戰鬥中、平民隊、玩家勢力的隊、玩家所在的隊不動。收兵回家改為 1 人也走。我自己決定的規則，已在串裡說明，Nekki 可改。
+- 測試：新的 site_field_captain_test；剿匪現場測試的回家隊伍先讓隊長陣亡、剩下的士兵補位帶隊回家；山賊相關 35 項 33 過（另 2 項是新測試本身寫錯：玩家的隊也算在外、直接設血量 0 不會觸發遺物結算，已改），補位相關 4 項與剿匪全程 3 種隨機情況重跑全過。
+- 19:25–20:20 追「設施資源與實物合計超過容量」：重現後逐幀監看所有開著的 Site 的倉庫，是隔壁村的倉庫在商隊回家卸貨那一幀從 89 變 149（容量 120，劇本開局就放到八成）。商隊卸貨、剿匪帶回的山寨物資、稅隊入國庫都不看容量，之後那個 Site 每次存檔都被拒。9e9f9bab：卸貨只放得下的部分，其餘留在隊員或車上（商隊另發通知）；商隊來回測試改成回來前倉庫只剩 2 格，回來後剛好放滿。商隊、稅隊、剿匪相關 26 項全過（2 項是測試本身的預期與探針，已改／刪）。
+- 未推送清單（PR #3 目前到 44a092eb）：0b3c9f96、c74fa32c、afb952ac、9e9f9bab 與本筆看板；等 Nekki 說推送。
+
+## 2026-12-02 08:30 – 12:55（台北）換日卡頓、防重放檢查、舊存檔點（本機 178477a0、93b33cf5、1e1fe66e，未推送）
+- 08:47 Nekki「push」：4f8cce1b..0e3b7733 共 9 筆推到 PR #3。
+- 178477a0 每 10 天山寨熱度降溫只存一次：SiteBanditDay 原本每個山寨各提交一次（每次是完整存檔），15 個山寨同一幀存 15 次，30 天紀錄裡第 20 天 16.7 秒、第 30 天 42 秒。RegionBandit.cool_all 一個候選、存一次。第 30 天存檔上第 40 天那一次：13.8 秒、26 個版本 → 0.8 秒、2 個，熱度完全相同（探針 `--cool-bench`）。
+- 93b33cf5 防重放檢查（_was_committed／_was_cancelled：地面跨界、出航每一步）原本每次把所有提交檔整份讀一遍：第 30 天 187 份，一次 13 秒、出航 26 秒。改為每份只讀一次並以路徑＋大小＋時間記住，自己寫的提交直接記下：之後 0.07 秒（探針 `--token-bench`）。
+- 30 天的存檔資料夾 669 MB，其中 659 MB 是從不刪除的提交檔（184 份，每份約 3.6 MB；control 3.1 MB，其中戰鬥時鐘日誌 2.5 MB）。11:17 Nekki「A」：只留最近 10 份。
+- 1e1fe66e：每次提交後刪掉最近 10 份以外的提交檔，但保留第 1 份（建檔證據）和各 Site 目前內容由哪一份寫的那幾份（沒開過的 Site 補算時要讀它的 region_gameplay，刪掉世界會停住）；被刪的提交若帶旅程記號，先寫到 pruned_tokens/<世代>.json（同一記號只寫一次），防重放檢查照樣找得到；寫不進去就不刪。第 30 天的世界存一次後：12 份、56 MB；讀檔後第一次防重放檢查 0.8 秒。新測試 region_commit_prune_test（33 項）；存讀檔、旅程、地圖編輯器建檔家族 29/29。
+- FULL_FN 310 項（10:41–12:35，HEAD 93b33cf5，含新的山賊躲避測試）：全部並行通過。
+- 未推送清單（PR #3 目前到 0e3b7733）：178477a0、93b33cf5、1e1fe66e 與本筆看板；等 Nekki 說推送。
+- 量過但沒動：一次提交約 1.1 秒，其中約兩成是每次存檔重算外觀圖集指紋；相關檔案本身在平民圖集指紋裡，一改就要重烘，先不動。
+## 2026-12-02 01:55 – 07:15（台北）A＋B 的全世界 30 天；山賊賴在村裡不走；讀檔後補算停住（本機 4f2bb6f9、1903de07、97410664，未推送）
+- 02:31 Nekki「push」：9f803ea8..4f8cce1b 共 10 筆推到 PR #3。
+- A＋B 全世界掛機 30 天（村長身份，分兩段各 15 天，共 38 分鐘，紀錄與第 30 天的世界在 evidence/WORLD30_AB）：沒有停住；15 個山寨沒有人餓死。6 人的山寨囤糧沒動；7–8 人的每天吃 1–2 份；112、115（7 人）第 21、22 天吃完，餓一天就去搶，各搶回約 100 糧。強的 7 個第 1 天各搶一次（6 勝 1 敗），第 11 天 3 個再去（1 個搶到、1 個輸掉折 5 人、1 個沒搶到什麼），另有 1 個真的派人走進玩家的村。
+- 4f2bb6f9 山賊回寨前先守位：山賊進玩家的村後，村民聽到警報躲進屋（SiteResidentSchedule），沒人可打，劫掠既不算贏也不算輸，「進攻」軍令一直掛著；RAID_DAYS 過後每天要回山寨，Travel 只收守位中的隊伍（BUSY 隊伍須先停在守位），每天被拒絕、沒有任何訊息。9 個山賊從第 12 天站到第 30 天，村民不下田，公糧 147 → 0。SiteBanditAftermath.go_home 先下令守位再出發（同 11/26 的官方剿匪回程）。site_bandit_aftermath_test 先讓隊伍掛著軍令：沒修時失敗、訊息與長跑相同（evidence/BAND_HOME_HOLD）。
+- 1903de07 沒有 owner 持有的 Site，長時間缺席照沒開過的 Site 快速結算：到站前的補算要求該 Site 的紀錄是「本代啟用完成的 cold_exact」，沒開過的 Site（沒有紀錄）11/25 起例外。讀檔後所有啟用紀錄會清空（只當歷史），所以上一次遊戲綁過的 Site 一律被拒（COLD_FORMAL_MODE_REQUIRED），整段缺席逐步重算；山寨離開 17 天那次重算 96 秒後某一步被拒（REGION_OWNER_UNCLIPPED_ENDPOINT），整個重來，世界停在「目的地原 owner 尚未完整 bind」。現在「本行程沒有 owner 持有、紀錄是冷 owner」的 Site 也准用快速結算；有 owner 持有的照舊。第 30 天的世界上，山寨補算約 1 秒（快速 404 步＋逐步 351 步）。COMMITTED_UNBOUND 現在帶上 owner 自己的拒絕碼與訊息。
+- FULL_FL 309 項（03:10–04:55，帶這兩筆）：平行 308 過；site_battle_log_live_test --band 平行時失敗（剩 4 點血的人 9,000 幀內沒再被打到），單獨重跑通過。
+- 97410664 回歸測試與一個腳本錯誤：region_idle_release_test 讓村子第二次被釋放後存檔、讀檔、再綁定；用沒修的 TerrainLab（`-- --patch=`）在讀檔後那次綁定失敗（COLD_FORMAL_MODE_REQUIRED、逐步 872 步），修正後是 3 個小時步＋尾段。也因此確認只有讀檔後的世界受影響：同一次遊戲裡被釋放的 Site 啟用紀錄還在，本來就准（1903de07 的說明寫錯，已更正）。快速結算走到舊格子協調器的佔位重建時，群眾隊伍沒有格子資料，TerrainArmy.get_active_members_occupancy 讀 cells[i] 越界（腳本錯誤、補算照常完成）；沒有格子身體的名冊現在不佔格。TerrainLab.last_cold_replay 留下最後一次補算的收據與改走逐步的原因，給測試用。
+- FULL_FM 309 項（05:20–07:10，HEAD 97410664）：平行 308 過；region_bandit_formula_test 失敗、單獨重跑通過。原因是我在 091243e7 加的吃飯檢查挑「山寨裡人最多的」並要求超過 6 人，但前面公式劫掠輸掉的人會扣掉，而勝負由世界自己的編號擲骰；那一輪每個山寨都輸過、最大的剩 5 人。d87688d3 改成按山寨檔案裡的人數挑、把折損的人補回去（連跑 3 次都過，每次都是 102 號 10 人）。
+- 等 Nekki 決定（03:12 提出）：山賊進村、村民全躲進屋之後。A 直接搬公倉（每人 20 份、糧食優先、種子農具不拿）搬完就走，不論有沒有搬到 30 天內不再來同一個村（我的建議）；B 維持（圍 3 天空手回去，隔天可再來）；C 村民不躲。現況是 B：修好之後山賊 3 天後離開，但隔天又來，玩家的村第 31 天起全村挨餓。
+- 另外看到、還沒處理：離寨在外的山賊完全不吃東西（吃飯只算在山寨裡的人）；30 天的存檔資料夾 669 MB；第 30 天換日那一幀 42 秒、第 20 天 16.7 秒；強的山寨第 1 天就全部出動。
+- 07:29 Nekki「A」→ 51b11639：村民全躲進屋時（原生「在家」），劫掠現場判定把他們算在「半數倒下」的分母裡、但不能被攻擊；外面沒人能打時山賊當場獲勝、照一般劫掠搬公倉（每人 20、糧食優先、種子農具不拿）並撤走；空手獲勝也記錄為劫掠過，30 天內不再來同一個村（以前空手獲勝不留紀錄，隔天可再集結）。新測試 site_bandit_raid_shelter_test（綁定最近的村、把民兵變成外地山賊、世界靜止下直接呼叫現場判定）25 項通過，用改動前的程式在「全躲就搬」失敗；山賊家族 32/32。
+- 未推送清單（PR #3 目前到 4f8cce1b）：4f2bb6f9、1903de07、bbbe41f4、97410664、d87688d3、92d54f7c、e9cf460e、51b11639 與本筆看板；等 Nekki 說推送。
+
+## 2026-12-01 20:50 – 23:10（台北）全世界 30 天掛機：世界停住、選現成人物不能續玩、檢查點變慢、小山寨餓死（本機 41ca619c、c4b1c4e1、ffc97cdb、091243e7，未推送）
+- 起因：3A 之後想看 15 個山寨整體怎麼過，用村長身份掛機 30 天（探針每天印每個山寨的囤糧、飢餓、折損、劫掠）。第 11 天世界停住（之後 55 分鐘時鐘不動，每一幀 2.4 秒、一直讀檔不寫檔），跑滿 60 分鐘被中止。停住前的存檔留在 evidence/WORLD30_STALL/userdata_at_stall（217 MB，不進版本庫）。
+- 41ca619c 選現成人物開的世界可以續玩：這種開局的「選了誰」只在新遊戲那次請求裡，之後每次開檔都拿劇本預設開局去比對建檔紀錄，一律 INITIAL_PIN_CONFLICT 退回主選單（11/27 做完後就一直如此，測試只驗「存檔讀得回來」，沒驗從選單續玩）。RegionSaveSlot.open_map 在開啟者沒給時改用建檔紀錄裡的 scenario_person 開局；劇本身分、Site、格子、姓名照舊比對。scenario_existing_person_test 加上「照選單的繼續鍵重開」，首長與頭目通過。
+- c4b1c4e1 世界停住：別處有隊伍到達沒開過的聚落時，要連同玩家所在的 Site 一起發布檢查點；那一刻玩家的 Site 還在自己的 Region point 裡，未結清的端點留著這一步的檢查結果，其中工作隊的每筆排程帶一個只活這一步的 lambda（occupied），檢查點不能存（UNBOUND_REGION_REFERENCE），而且在看火況之前就拒絕。沒有人去結清那個 point，到達每一幀重試。住戶的田間工作夜裡也掛在工作隊上，所以只要玩家在有居民種田的聚落就會中；程式是 10/09 的底就有。prepare_npc_region_arrival 原本只在 INVALID_FIRE_BARRIER 時先結清玩家 Site 與冷 owner 的 point 再發布（11/24，有氣候的世界每次到達都走這條），現在 UNBOUND_REGION_REFERENCE 也走同一條。
+  - 新測試 region_npc_arrival_work_point_test（-- --replay-trace）：小劇本世界以村長出生，派自己聚落一支不種田的隊伍去最近的聚落；途中確實遇到被拒絕的那次存檔，隊伍進入對方 Site，之後再過 10 遊戲分鐘。約 165 秒。`--patch=` 可在同一個測試裡換回沒修的 RegionSaveSlot：世界停住、測試失敗（467 秒，證據同一資料夾）。
+  - 停住前的存檔接著跑：過了卡住的點，一路到隔天。
+- ffc97cdb 檢查點擷取不再隨資料量平方成長：owner snapshot 要認出「見過的容器」（別名、環、已登記的參照），GDScript 的容器沒有身分雜湊，原本每個容器都把之前見過的全部比一遍，編碼時每個容器再把全部參照比一遍。村子第 1 天參照表 889 筆 20 毫秒、整次擷取 0.2 秒；第 11 天 2,754 筆 210 毫秒、1.0 秒（Site 本體 2,296 個容器裡有 1,396 個是留在本體內的上一份快照）。改成只在「同樣外形」（種類、大小、前幾個純值）的容器裡找；參照按外形分組、組內保持登記順序，所以先登記的鍵照樣優先；路徑文字邊往下走邊接。
+  - 實測（第 11 天存檔）：參照表 210 → 28 毫秒，一次擷取 1.0 → 0.25 秒，隊伍到達那一幀 44 → 26 秒，之後週期性的長幀 5–8 秒 → 約 2 秒；舊寫法存的快照照常綁定。
+  - 新測試 site_region_owner_snapshot_parity_test：測試檔保留原寫法，逐鍵、逐節點、逐位元比對（別名、環、空容器、各種鍵型別、配送別名欄位、深度上限、劇本包的 Site 檔、兩種登記順序、未登記的參照、6,000 個容器的隨機樹）。隨機樹上登記 1,288 → 113 毫秒，編碼 5,212 → 270 毫秒。
+- 小山寨的處境（Nekki 22:51「AB都做」，091243e7）：示範劇本 15 個山寨有 8 個只有 6–8 人，附近的村防守 6–7，劫掠要 1.2 倍才出手，永遠搶不了；只有 3A 時它們一週吃完囤糧、第 11 天起餓死、約第 15 天全滅。
+  - B 靠山吃山：山寨周圍每天養活 6 人（SiteBanditFood.FORAGE_PEOPLE），第 7 人起才吃囤糧；6 人以下永遠不餓；人多又斷糧的只按沒飯吃的比例變餓（8 人一天 6 小時），餓死到剩 6 人就恢復。開啟與否、玩家當頭目的山寨都一樣。
+  - A 餓了就硬搶：挨餓的山寨對聚落不看強弱（may_raid），先挑最弱再挑最近（pick_raid），公式劫掠只去有糧的地方；路上的隊伍仍要 1.2 倍；沒餓的照舊。
+  - 細節是我在她的決定裡補的，23:06 已回報。強的 7 個山寨第 1 天就各搶一次、之後每 10 天再搶，跟存糧無關：「被盯上的村第 2、3 天就被夜襲」是另一個還沒處理的問題。
+- 工具（scenario_food_log_probe 與 tests/hang_trace.gd）：`--continue-from=<存檔的 user 資料夾>` 從長跑走到的那一刻接著跑（約 2 分鐘重現停住，不必重跑 11 天）；`--beat` 印出超過 1 秒的幀、時鐘不動、開檔在等什麼；`--hang-trace` 在行程內替 terrain_lab／region_lab 的每個函式加記號，另一條執行緒取樣，10 秒內不到 20 幀就印出最常見的函式；`--stack-of=腳本:函式` 印出呼叫者；`--snapshot-bench` 量檢查點成本；`--band-why` 每個山寨為什麼不搶；`--patch=<腳本>|<檔案>` 行程內換一份原始碼（不寫磁碟）。
+- 還沒做：一次到達仍是 26 秒的一幀（補算、綁定、預檢各建一個場景）；Site 本體裡的上一份快照也被走訪登記；劫掠強度；用 A＋B 重跑全世界 30 天。
+- 測試：快速組 14 項全過（山賊 11 項、對照、到達、選現成人物）。全套回歸 FULL_FK 309 項（23:05–01:54，HEAD 091243e7）：平行 309 過、0 失敗；這一輪機器比傍晚慢（無關的測試也慢 1.3–2 倍），但村長 10 天每日存檔從 2,020 秒降到 1,285 秒、P4 冷研究從 1,375 秒降到 734 秒。相關家族 FAM_ARRIVE 在 22:56 停掉併入全套，停之前長的 8 項都通過（村長 10 天與隊長 5 天每日存檔、剿匪全程三次、移民到達、即時剿匪、兩支 NPC 船隊）。
+- 12/02 02:31 Nekki「push」：以上連同看板共 10 筆（到 4f8cce1b）已推到 PR #3。
+
+## 2026-12-01 10:00 – 13:50（台北）城鎮餓死的三層原因；Nekki「1B 2B 3A」（a8e2791、80eb684、aaa27a6、e5a6f17、2af9f29，12/01 14:10 推送）
+- 起因：Nekki「村長可吃公糧，也幫我想一下其他身份的情況」。四種身份掛機 15 天：村長沒事；領主、隊長所在的城鎮（溪前鎮 37 人）公糧第 8–10 天歸零、第 12 天起全鎮挨餓；山寨頭目完全不會餓。整理成文件 https://claude.ai/artifact/6m8rghkAexRjdZyuXskTtR ，Nekki 11:31 回「1B 2B 3A」。
+- a8e2791 進屋的人不再佔格：原生 occupancy_mask 沒跳過 absent，而且每個人佔半徑 0.65 的方框（置中時 3×3 格）。居民進屋後仍封住自家門口周圍，先回家的把鄰居的門封死，每晚 4–7 人回不了家。DLL a0299fd0（舊 12e807f1 留存 evidence/HOMEMASK_native）。
+- 80eb684（1B）聚落的田留種：供養居民的聚落，自己的糧食田走一般耕作時每批 7 糧＋1 種子（SiteRuntime.settlement_field_output），不需要技術；公式補算（daily_production）與面板同一套。11/26 的 _choose_recipes 拿掉：它把田改成留種後，沒學過 F02 的居民不會做，整天站在田裡。
+- aaa27a6（2B）走路不擋疲勞恢復：原生 fatigue_busy（打鬥、瞄準、救人、俘虜、被擊退或擊倒、押送俘虜、攻城步進才擋；回家和走去車旁算走路）。同一筆含「從站著的人旁邊走過去」：原生 standing_mask、CrowdSite.stands_in_cell、SitePersonActions.walk_route（先找保守路線，找不到再走沒人站的格子）。DLL 741eb44a（舊 a0299fd0 留存 evidence/WALKREST_native）。
+- e5a6f17（3A）山賊吃山寨囤糧：RegionBanditFormula.day 每天替每個山寨（開啟與否都一樣）從囤糧扣每人一份（SiteBanditFood.eat），表內記 hunger（小時）與 fed_day；餓著的山賊不受十天休息限制；148 小時起每天折損三分之一（fallen）。第一版替山賊隊伍開糧食帳，世界第一幀就存檔並打亂兩支銷贓測試的站位，當天改掉。
+- 量測：同一城鎮掛機 12 天，隊長身份公糧 90→301、領主 90→227，種子穩定 23，每晚 17–19／19 人回家，疲勞白天 24 以下、夜裡歸零，無人挨餓。頭目身份 8 天：10 人 51 糧，第 7 天吃完，第 8 天餓 46 小時。
+- 測試：原生 57,348／27,302／157,389 項 0 失敗；門口 14/14、種子 10/10、山賊 32/32；新測試 site_settlement_field_seed_test、region_bandit_food_test；全套回歸 FULL_FH 307 項 13:41 起跑。
+- 工具：驗證器單次上限 3600 秒，城鎮長跑改 12 天；scenario_food_log_probe 增加 --work-dump（工作、疲勞池、夜裡誰在外面與被誰擋、周圍地圖）、--grant=<技術>、山寨囤糧與飢餓。
+- Nekki 13:56「也留，可push」：聚落的纖維田每批 5→4＋1 種子、飼料田 10→9＋1 種子（2af9f29，SiteRuntime.FIELD_SEED_FROM；種子相關測試 10/10）。a11f918..2af9f29 推送到 PR #3（claude/project-thread-r6d8n4）。先前起跑的 FULL_FH 停掉，改在最終版重跑。
+- FULL_FI（307 項，14:07–16:41）：平行 303 過，單獨重跑再過 2（路線等價是負載偶發；存檔格式守門測試更新 crowd_core.hpp 雜湊鎖定後通過），剩 2 項是測試要跟著 2B 更新，705a4bd 處理：CA-01 換新對照 output/ca01_reference_20261201（用不含 render_set_activity 綁定的對照版 DLL 重做，evidence/CA01_BASELINE_1201；之後的全套清單 --ca01-reference 要指到新對照）；P4 冷站研究的弩砲工時檢查補乘工藝熟練度（進度乘熟練度、研究帳不乘；2B 讓建造跨過每日技能結算，10799.92 秒 × 1.00001）。705a4bd 未推送。
+- b395ee09 走不到的工作點只搜尋一次：path_between 的 exhausted 紀錄＋TerrainData.flood_reached，choose_task 的各次 _reachable_work 共用。等價測試兩支通過；600×600 地圖 30 個走不到的工作點 9,041 → 306 毫秒；相關測試 16/16。未推送。
+- FULL_FJ（307 項，17:51–20:09，HEAD 5245d00）：平行 307 過、0 失敗（--ca01-reference 已指到 output/ca01_reference_20261201）。
+- 00d13535 山賊斷糧通知：玩家當頭目時不在山寨也收得到；通知改在當日結算完成後才寫（寫入被拒、一小時後重試時不重複）。山賊相關測試 31/31。未推送。
+- 未推送清單（PR #3 目前到 9f803ea）：705a4bd、b395ee0、5245d00、00d13535 與本筆看板；等 Nekki 說推送。
+- 待辦：劇本駐軍出生位置避開門口（溪前鎮 12 人隊伍站在 9 號屋門口；走路修正後已不致命）；被山賊盯上的村子 15 天死 5 人（劫掠強度，未動）。
+## 2026-11-29 19:15 – 12-01 05:35（台北）長跑驗證：四個世界停住／步驟錯誤（本機 b68c9c8、bf81b98，未推送）
+- 推送後換 Site 長跑：第 8 位隊長 10 天、第 4 位首長 10 天通過；第 6 位村長（1173:13253）15 天幾乎每次都在第 3–9 天失敗。把腳本換回 a2ea60e 對照，3 次都在第 4 天同樣失敗 → 原本就有，不是 11/29 加速造成（全套回歸只跑這個村 3 天）。11/29 21:55 用量上限中斷 28 小時，當時工作目錄停在 a2ea60e 腳本，12/01 02:05 已原樣還原。
+- 修正 1：供養預算（_native_sustain_point_projection）遇到比帳本時鐘刻度還小的一段（2.6e-11 秒）當作不動，不再 INVALID_TIME。
+- 修正 2：旅途供養（RegionTravel.advance_upkeep）不到容許值（1e-7 秒）的尾數只移動隊伍時鐘；原本 4.3e-8 秒的共同區間讓土匪隊伍時鐘落後世界，CLOCK_CONTRACT。
+- 修正 3（最大的一個）：缺糧的人餓到 48 小時邊界時，上一步切在邊界會留下飢餓值 47.99999999999999（差一個最小刻度），下一步上限 2.6e-11 遊戲秒＝0 動作時間，群眾 Site 每步都被切成 0、世界永遠停住。SiteController.starvation_limit：離邊界不到 1e-9 秒當作已到。任何群眾 Site 只要有人餓滿 48 小時約一半機率會卡死。
+- 修正 4：NPC 隊伍從群眾 Site 出發（crowd_npc_dispatch_origin）只釋放活人，漏了「遺物已結算、隨隊帶走的陣亡者」；陣亡者留在離隊陣列的原生編制裡，隊伍回村時原生拒絕重新啟用陣列（NATIVE_REFUSED）。村子每天進出的 9 人隊第一次有人死後就中。
+- 診斷：這些路徑上沒有數值的拒絕都補上數值（CLOCK_CONTRACT、INVALID_TIME、REGION_ZERO_ENDPOINT_REQUIRED 指出是哪個上限、UNBOUND_REGION_REFERENCE 指出路徑、陣列重用拒絕列出編制）。探針：受控人物死亡算正常結束並回報怎麼吃的、拒絕訊息另印十六進位、`--roster-trace`。
+- 測試：site_starvation_limit_test、site_sustain_projection_residue_test、region_gameplay_travel_test 新增 4 項、region_crowd_npc_dead_dispatch_test（各自在修正前失敗）。帶四個修正的村長 15／14／13 天三次都沒有引擎錯誤（13 天全程；第 7 天村長被殺；第 13 天村長餓死，遊戲照設計等玩家）。
+- 全套回歸 FULL_FF 300 項全部並行通過（05:26–07:45，含 4 個新測試、村長 10 天每日存檔）。
+- 07:46 Nekki：「村長可吃公糧，也幫我想一下其他身份的情況」。查程式：首長／村長（自成一人隊、保留房子）與隊長的隊伍都已由配給日從公倉補到 3 天份；村長餓死是公倉空了。新探針 scenario_food_log_probe（四種身份每日飢餓、存糧、公倉、挨餓人數）量測中，量完給表與建議，Nekki 看過前不改吃飯規則。
+- 待 Nekki 決定：放著不動的村長第 13 天餓死（自己的一人隊只吃自家房子存糧 3 份穀）；是否該自動吃村子公糧。首長第 8 天遇過一次 UNBOUND_REGION_REFERENCE，未重現，已補上位置訊息。
+
+## 2026-11-29 12:40–19:05（台北）鎮上管線：三處尋路加速與預覽沿用（51d80c7、3bc113b、7681c79、7cbcc0f，已推送）
+- Nekki 12:30 前「好了就push」已推 d301ee4..a2ea60e。之後在隊長溪前鎮（16 倍無畫面）分段：戰鬥推進裡的住宅工作 13–16、居民作息 10–12 秒／遊戲日，幾乎都是返家尋路；收集工作裡的工作隊選工在有工作到不了的那天約 64–80 秒（一天約 1.2 萬次選工、352 次尋路只找到 17 條，每次走遍約 9,000 格、約 180 毫秒）。
+- 51d80c7：返家、車旁、出監、押送的尋路（prison_route_blocker）一次搜尋只讀一次人群占位遮罩、車輛占格、群眾外隊伍（原本每格都重讀整張遮罩，每條路約 1,000–1,900 格）。每格約快 5 倍，作息尋路約少一半。
+- 3bc113b：工作隊選工與工作路線（_search_occupied）一次搜尋只準備一次車輛占格、圍城占位遮罩、部署租約、群眾外角色與隊伍；敵人威脅照舊逐格呼叫。整張地圖每格 15 → 7 微秒，一條路約快 45%。
+- 7681c79：path_between 在原版 TerrainData 上直接讀地形陣列（同樣的 can_step 規則、同樣走訪順序、callable 呼叫順序不變）；子類別（測試覆寫 can_step）走原本的搜尋。100×100 繞路 34 → 8 毫秒。
+- 新測試：scenario_route_blocker_parity_test（真實鎮上居民與工人逐格、逐路、選工結果新舊比對）、terrain_path_fast_parity_test（120 張隨機地圖 7,200 次尋路，路線與呼叫順序全同）。住宅／押送／居民 22 項、工作 22 項家族回歸：其餘失敗都是 HEAD 也失敗的舊網格測試或需要 --grid／GPU 的測試。
+- FULL_FD 296 項全部並行通過（14:34–16:42，含兩個新比對測試）。之後再量：住宅檢查（Housing.context 每步每個返家工作 ~0.4 毫秒）、原生開步視窗重複準備、敵人威脅檢查（每格約 5 微秒）。
+- 7cbcc0f：平時（沒有戰鬥、只限這個活群眾 Site、沒有未用的預覽）先用工作隊下次重試時間切共同區間，再預覽原生開步視窗；2,135 次被切短的預覽中 2,006 次是這個原因。步裡重新準備 30.8 → 4.5 秒／遊戲日，這次隊長鎮一天 193 → 177 秒。FULL_FE 296 項全部並行通過。
+- Nekki 19:02「Push」：a2ea60e..7cbcc0f 推到 PR #3，說明已補。
+
+## 2026-11-29 08:00–09:50（台北）Region 層：路線快照快取（本機 27a7b66，未推送）
+- 第 6 位村長的村子慢在「NPC 隊伍與玩家路線接觸」：路線快照快取只放 32 個 Site（劇本 A 46 個＋活 Site），要全部 Site 的快照時把檔案擠掉又重讀、重解析（每遊戲日 1,447 次）。先試「同一步只算一次 Site 雜湊」沒有效果（已撤）。
+- 27a7b66：快取放得下全部 Site＋16，滿了先丟活 Site。路線接觸 81.5 → 0.7 秒／遊戲日；這個村第 2 天 364 → 160–188 秒、第 3 天 355 → 97 秒，每遊戲日總計約 250 → 117 秒；記憶體 2,588 → 2,589–2,630 MB。路線／旅行／隊伍／船／抵達／冷 Site 48 項並行全過。
+- 遠征劫掠現場監看在快取修好後只剩 6.6 秒／遊戲日（原本 26–59 秒，大多是送回家時準備路線重讀檔案）。剩下最大的是原生開步預覽 25.6、收集工作 14.8、戰鬥推進 14.4 秒／遊戲日。
+- 待推送 5 個本機 commit（3d2ed37、27ef9f2、1bc9161、27a7b66、本看板），等 Nekki 說。
+
+## 2026-11-28 21:20 – 11-29 07:40（台北）推送 PR #3；時鐘尾數總整理（本機 3d2ed37、27ef9f2，未推送）
+- Nekki 21:16「這個完成可以push了」：ad5861e..d301ee4 推到 PR #3，說明已補。
+- 第 6 位村長（1173:13253）分段：慢在 Region 層——NPC 隊伍與玩家路線接觸 108 秒／遊戲日（其中 105 秒準備路線導航快照）、遠征劫掠現場監看 26–59 秒。優化尚未動手。
+- 這個村約 1/4 的長跑在第 1 天 06:00 世界停住：送回家的土匪隊伍在 Region 時鐘 107999.999999999 時，路線預覽停在 2 小時天氣時段結束 108000（沒有容許值），1e-9 秒低於一步最小單位 → 聯合區間每步切成 0（REGION_ZERO_ENDPOINT_REQUIRED），之後整幀卡死。27ef9f2：離時段結束 RegionTravel.EPS（1e-7 秒）內就算下一段。舊版約 25 次 6 次停住，新版 12 次 0 次。
+- 追查時發現 11/28 的分鐘時鐘改動（190d3fd 計入每個視窗、d086f8d 只在結束時收尾）讓冷 Site 重播看到一步內的分鐘邊界（region_journal_saves_test 並行 10 次 3 次失敗）。3d2ed37：分鐘時鐘改回原本規則（不到 1e-8 分不計、1e-8 分內提早收尾，兩者吸收 Region 時鐘換算尾數）；「供養時鐘超前 Site」改由每幀對齊（5e-6 秒內、不跨餐點）處理；保留依速度的分鐘越界容許、快照極小數處理、預覽前切區間的 0 上限保護。
+- FULL_FB 300 項全部並行通過（含隊長 5 天每日存檔、漂移 124 小時每小時 0、首長 8 天、第 6 位村長 3×2 天、journal 3 次）。
+- 下一步：路線導航快照快取（同一步只算一次 Site 雜湊）、遠征劫掠現場監看。
+
+## 2026-11-28 17:30–20:25（台北）換 Site 長跑：一人隊職位紀錄（本機 8a1cc10，未推送）
+- 探針加 `--index=N`（選該身分第 N 個人，換 Site）。第 8 位隊長 10 天過；第 4 位首長第 1 天、第 6 位村長第 1–5 天都撞到腳本錯誤 site_duty_ai.gd:470（`team_offices(true).duty_ai` 讀到 {}），遊戲停在暫停；村長那次隨後 CLOCK_CONTRACT。
+- 原因：離隊自成一人隊（CrowdSite.detach_to_new_team）、拆隊出發（split_army_snapshot）、旅途幹部單飛（RegionTravel._detach_row）建立的隊伍職位把首長本人存進「首長」職位；隊伍規則是首長由正式隊長推出、不存（validate team stored_head_holder false），紀錄被判無效。
+- 8a1cc10：三處改成不存首長；職責 AI 與戰鬥位階讀到無效紀錄就跳過。新探針 scenario_team_offices_probe（40 遊戲小時 0 無效，修前第 26 小時 1 筆）。相關 9 測試過；FULL_FX 295 項全部並行通過（含第 4 位首長 10 天、第 5 位寨主 15 天每日存檔）。
+- 接著：新版重跑第 6 位村長 15 天，另跑第 9 位寨主、第 11 位村長。
+
+## 2026-11-28 12:50–17:10（台北）長跑再抓到兩個（本機 d086f8d、0a3f112，未推送）
+- 長跑：寨主 20 天、隊長 8 天過；首長（溪前鎮）6–10 天三種問題，都是早上 190d3fd 的後續：
+  1. 存檔被拒 UNSTABLE_REGION_SNAPSHOT_JSON：Site 分鐘相位剩 1.59e-9 這種小尾數，Godot 的 JSON 對部分小於 1e-7 的數字寫讀永遠不穩（1e-12～1e-8 取樣 1–8%）。0a3f112：快照寫入在最後兩次讀回於 12 位有效數字（_hash_canonical，重讀檢查本來的精度）相同時接受，其他差異照拒，拒絕訊息指出位置。新測試 site_region_snapshot_tiny_float_test。
+  2. 世界停住（INVALID_INTERVAL 每幀被拒）：分鐘在離結束 1e-8 分內就提早收尾（Site 時鐘偷跑），原本被「丟掉極短視窗」抵銷；190d3fd 後沒有抵銷，Site 跑到 Region 格線前 9.9e-7 秒，對齊格線的步就超過共同 point 的 6e-7 秒容許。d086f8d：分鐘只在真正走到結束（1e-12）或超過存檔上限 0.999999999 時收尾；容許值改成和 _region_owner_action_limit 一樣（16 倍 9.6e-6 秒）。
+- 探針：scenario_existing_person_longrun_probe 加 `--save-daily`、自動存檔被拒就停、世界停 300 幀印出在等什麼。
+- FULL_FV 296 項全部並行通過（含首長 10 天每日存檔×3、隊長 124 小時漂移每小時 0）。
+- 待推送 15 個本機 commit（082e95d..本次看板），等 Nekki 說。
+
+## 2026-11-28 10:20–12:45（台北）鎮上加速 C 與預覽重用（本機 1f93193、a24efbc，未推送）
+- Nekki 10:21「C」（B 先不做）：共同工作預檢第一輪，工位／用水／環境自選工作後沒變、也還沒移除工作時，沿用選工作時的 work_preflight 答案（人、命令、威脅、工作區、倉庫可達檢查照做）。暫時比對碼：村長、首長、隊長各 1 遊戲日，84,398 次沿用、0 次不同（已移除）。
+- 1f93193：Region 聯合區間在預覽群眾 Site 原生開步之前，先按分鐘、佔領、隊伍停靠這些已知上限切好區間（沒有 GD original 時），步裡就能沿用預覽。隊長溪前鎮 16 倍無畫面：每遊戲日 223 → 186 秒（步裡重算 46 → 26 秒）。
+- FULL_FR 291 項：291 並行全過（含剿匪全程 3 種）。
+- 有畫面首長溪前鎮穩定狀態（STEADY）：21.8 fps，p50 43.7 ms，Lab 36.8 ms（前次 37.9），工作預檢 1.1 ms。
+- 待推送本機 commit，等 Nekki 說。
+
+## 2026-11-28 05:30–10:20（台北）長跑抓到存檔被拒（本機 190d3fd、369840a，未推送）
+- 新探針 scenario_existing_person_longrun_probe（`--role=head|chief|captain|leader --days=N [--profile]`）：選現成人物開局、16 倍放著跑、每遊戲日一行、最後存檔。村長、寨主 5 天過；**隊長（溪前鎮）第 5 天存檔被拒「供養時鐘超前 Site」**（隊伍 1 快 4.6e-5 秒），自動存檔約第 2 天起每 30 秒都被拒。
+- 原因（scenario_supply_clock_drift_probe 逐幀比對 + 暫時印出原生開步每個上限）：`SiteRuntime.advance` 的分鐘迴圈遇到不到 1e-8 分（6e-7 遊戲秒）的視窗就不計，供養帳照算；到交換查詢邊界剩 2.4e-10 動作秒（16 倍＝2.3e-7 遊戲秒）的視窗被丟掉後，分鐘相位落到格線下，下一步的上限都短一點、殘量再被切成極短視窗——約 40 幀 Site 時鐘完全不動，帳越跑越前。11/24、11/27 兩次同一族（記在 memory run-band-window-stall）。
+- 修正：分鐘迴圈改成還有時間就計；每幀結束（沒有待處理的點時）供養帳和 Site 時鐘差 1e-6 秒內就讀 Site 時鐘，不跨餐點（meal_until 仍在之後、在下一餐內、同一餐段）。存檔檢查不放寬。新單元測試 site_clock_short_window_test（14 項）。
+- 驗證：隊長 5 天存檔過；5 天漂移每小時 0（只修第一項時 5 天累到 1.5e-7）；時鐘相關 7 項過；FULL_FP 291 項：286 並行過，剿匪全程 2 項單獨過，3 項要全新輸出資料夾的測試名稱和凌晨撞到，換 fq 重跑過。
+- 剿匪全程時好時壞（凌晨 FULL_FN 修正前就有）：Site 自己每小時的巡查（suppress_home_wait）先把官兵送回營，測試再手動問就沒有隊伍（NONE）。遊戲行為對，測試改成接受 suppress_home_ 隊伍並照查到家；另戰報成長檢查放寬 1 毫秒（每日結算捨掉 1 微秒）。3 個並行全過。
+- 下一步：隊長在鎮上無畫面時每遊戲日 3–6 分鐘（村長 1.5 分），分段計時中。
+
+## 2026-11-27 16:00（台北）快轉走路、選現成人物、土匪不搬種子、剿匪回程（Nekki 18:25「Push 然後繼續做」：到 050cce3 已推送 PR #3）
+### 快轉走路（A）
+- 原生 `World::step_body`：不在戰鬥中、遊戲時間快於 1 倍（×2–×16）的一步，移動做 N 次（N＝倍數，最多 16），每次就是 1 倍的移動；計時器、救援、流血只做一次。1 倍和戰鬥中完全不變。新原生測試：×16 一步走得和 ×1 十六步一樣遠。
+- DLL 12e807f1…（build 2a643cb6…）；舊 0a38a4d5… 備份在 output/project_command_center/evidence/FASTWALK_native。舊 DLL 存的檔會被拒絕（Nekki 沒有存檔）。
+- 實測：×16 睡 6 小時 13.3 → 13.5 秒（同時段對照，不變慢）；鎮上開著跑一天，上午收成 0 批 → 2 批（穀 75 → 111）。
+- 路上修掉兩個舊問題：
+  1. 睡到時間醒來那一步改速度，原生工作窗對不上 → CLOCK_NOT_READY、世界停住。改成那一步走完（finish_tick）才醒。
+  2. `_native_begin_bound`：「可能跑步的人」那份上界計畫的疲勞邊界，在 30 前 0.0001 秒反覆切步（原生實際只累積 0.5%），步越切越小（6e-7 遊戲秒）；Site 時鐘略過這麼小的步、供餐帳照算 → 存檔被拒（供養時鐘超前 Site）→ 午夜停住。上界計畫的邊界改成和跑者規則一樣，近於 NATIVE_RUN_BAND_FLOOR（0.25 遊戲秒）不切。
+### 選現成人物 v1（規劃文件 https://claude.ai/artifact/AchZNwLwaXLgyQ6c9TuxFK，Nekki 第六節「1.開放 2.依建議 3.清單加地圖」）
+- 新遊戲地圖頁「選現成人物（劇本）」：清單（勢力首領 15、村長 15、寨主 15、隊長與軍官 33）加地圖；可改名字和外觀，能力與關係照劇本。
+- 開局在他的 Site，不另生玩家與幹部；村長分出成一人隊（保留房子、職位、首領身分）；寨主與隊長接手原隊。他當首領的勢力不再由電腦外交、剿匪派兵（`SiteController.player_led_faction`，也補上自建勢力被電腦代為外交的漏洞）。
+- 測試：scenario_existing_person_test（四種身分）、main_menu_existing_test、截圖 main_menu_existing_capture（output/main_menu_existing_1127）。做法見 memory existing-person-start-v1。
+### 其他
+- 劇本 A 出貨包 16 倍 15 遊戲日觀察（scenario_raid_30day_observe `--package=`）：905 秒、0 錯誤、存檔成功；第 1、11 天兩波公式劫掠 11 次（10 勝）。
+### 土匪與剿匪（5ce1cda）
+- Nekki 13:37「土匪搬種子依建議」：搶劫（公式與現場）不搬種子和農具；只剩這兩樣的村不算值得搶。
+- Nekki 13:39「剿匪把寨打下附近沒看到敵人就搬物資回程」＋14:00「A」：寨未打下（這次遠征後土匪還沒被官方打過）照舊追打整個 Site；打下後只打 25 格內看得到的，每遊戲小時重新找目標；看不到就回家。從土匪「現在的」寨，官兵把存糧背在身上（每人 20，先糧食），用商隊任務（spoils、phase back）到家卸進自家聚落倉庫；路上被打散就算商隊覆沒、東西留在原地。
+- 起因：快轉走路後剿匪全程測試失敗（全 Site 最後一名土匪不倒，遠征隊永遠不回家）。
+- 三個「舊失敗測試」（initial_world_transaction、person_allocator_lab、r7f2_contest_departure）bfab6c9 之後都已通過。
+- 回歸：FULL_FW（290 項：11/27 全套＋選單測試＋新測試，3 個並行）287 過；另 3 項（剿匪全程、共同步進重播釘住的標頭雜湊、範本選單測試的「尚未開放」）已在上面三個 commit 修好並重跑通過；土匪、商隊、剿匪、選單相關 FIX_SUP2 38／39 並行過（第 39 項單獨過），剿匪 5 項 SUP3 並行全過。
+- 推送等 Nekki 說。
+### 待辦
+- 有畫面開局已確認（scenario_existing_person_capture，output/scenario_existing_capture_1127：寨主、首領）。
+### 鎮上畫面（3e13ee5，Nekki 16:06「A」）
+- 溪前鎮（37 人）有畫面每幀 93 ms：原生開步窗口每幀準備兩次（聯合區間預覽 24 ms＋真的 20 ms）。改成真的開步沿用預覽（_native_begin_preview_ticket），對不上照舊重算：每幀 93 → 71 ms（10.6 → 13.9 fps），Lab 63 → 43 ms。完整回歸 FULL_FW2 290 項：288 並行過，剿匪全程 --repeat=3 與冷山寨劫掠兩項單獨過（負載）。
+- 收集共同工作（40ed312，本機未推送）：每幀 13.0 → 9.0 ms，整幀 Lab 42.7 → 36.7 ms（14.1 → 15.5 fps）。答案都不變，只是少讀：四周沒有別勢力的人就直接答「無威脅」（原本每個工人逐格查 145 格）；住宅出席先看人在不在家門格、不給列的人（非群眾、在屋裡）先跳過、同一輪同一間房的佈局只算一次；房屋佈局只掃一次其他建築的門（原本每個門格都掃全部建築）；Site 沒有船就直接答沒上船。
+- 回歸 33 項（住宅、居民、工作隊、船、攻城、選現成人物、共同步進重播）：29 過；site_work_team_clock（已退役格子模擬）、site_fatigue_threat_fast（舊非交換路徑）、site_housing_crowd（要求房屋步進中原生存檔要拒絕，11/26 已改成可存）三項在沒有這次改動的版本上一樣失敗；site_housing_crowd 要 `--grid --crowd-test <新 id> --crowd-atlas-root res://output/site_siege_close_20261004/equipment_atlas_runtime`、visual。
+- 聚落佔領取樣（405c2a9）：群眾 Site 上若沒有任何「別勢力、敵對、不是土匪」的隊伍，直接答沒有攻方（原本每幀讀每個人和佔領圈）：1.4 → 0.1 ms。佔領／攻城／土匪／居民 23 項全過。
+- 唯讀補給上限（6196a31）：`_native_sustain_limit_rows` 只讀狀態和需要的人的血量，不再整份深複製補給來源：1.2 → 0.3 ms。補給／用餐／俘虜／群眾補給時鐘 15 項全過。
+- 畫面每幀整張重建（5b2af05）：每次發布工作前綴都把 environment_revision 加一，資源畫面看到就把每一列的節點全部拆掉重建（每次 6.7 ms，繪圖另計）。只動進度／產量計數（沒付款、沒修理、沒改階段）的那種另外記在 `environment_quiet_revision`，畫面只看到這種就不重建；其他讀 environment_revision 的快取照舊。Site tick 6.1 → 0.3 ms，每幀 p50 62 → 48.8 ms，15.3 → 19.1 fps（今天起點 10.6 fps）。
+- 畫面相關舊測試（不在完整回歸裡）site_resource_visual、site_natural_resource_art、site_ecology_contract、site_building_economy_ui、site_audio_contract、site_building_close_visual 在沒有這些改動的版本上一樣失敗，是舊問題。
+- 完整回歸 FULL_FQ（290 項，3 個並行，20:15–22:05）：287 過；剿匪全程 --repeat=3 單獨過（跟上一輪一樣只在並行時失敗）；居民外觀圖集測試只是輸出資料夾名沒換，換名後過；冷 Site 土匪測試 region_cold_band 單獨也失敗（STALE_SUPPLY_OWNER）。
+- region_cold_band 的原因（d34daa7）：沒人看的村，居民 19 人全移進駐軍隊（土匪在旁），居民隊空了但還留著「各戶存糧」（version 3）補給紀錄；原本只在隊伍有人時才找得到它的隊伍資料，每次建補給列都整步拒絕，冷 Site 和世界時鐘停住。改成沒人可放的隊伍用自己的群眾隊伍讀（空的）存糧位置。今天 7 次失敗 4 次（先前兩輪完整回歸都剛好過；每幀時間決定那一步會不會碰上空隊）→ 修後 6／6 過（3 並行），民兵、居民警報、圖集測試也過。
+- Nekki 22:43「好了就push」：050cce3..20aa9e2 已推送 PR #3（說明已補）。推送後重量同一場景：19.6 fps，p50 47.4 ms，Lab 31.2 ms；最大的剩收集共同工作 10 ms（工作隊 4.3、跑者與恢復 2.6）、原生開步界限 2.7、補給 nb_sustain 2.0＋收集裡的補給 1.3、戰鬥前後生命結算各 2.4。
+### 鎮上畫面第二輪量測（d87c5f8 量測工具，本機）
+- 量久一點才看得到真相：鎮開起來後，背景一直在烘「俘虜卸裝」外觀圖集（每種居民外觀預先準備被俘時的樣子，存 user://equipment_atlas）。測試用隔離的空 user 資料夾，所以每次都重烘：超過 5 分鐘、每幀約多 15 ms，烘完釋放約 2,600 個節點時卡 5–6 秒。真玩家只有第一次或出現新外觀時會碰到。
+- 烘完之後鎮上的穩定幀：47.6 ms（約 21 fps），其中 Lab 模擬 40 ms（收集共同工作 13.3、生命結算兩段各約 4、共同窗口 3.6、原生開步界限 3.2、前綴擷取 3.0、工作預檢 2.9）。
+- 自動存檔每 30 秒（真實時間）一次，卡 0.6–1.0 秒，幾乎全是寫 Site 檔（530–750 ms）。
+- 圖集：Nekki 00:11「圖集不能在開遊戲前就處理嗎？」→ 00:13「好」。2817bb1：劇本 A 全部 46 Site、545 人，去掉武器盾牌只有 4 種被俘外觀，2 種要烘（男、女輕皮甲）。打包時用 `bake_captivity_appearances.gd --seed-out` 烘好存成種子（assets/characters/terrain_lab_army/captive_seed/v1，19 MB；GitHub LFS 額度已用完，Nekki 01:28 選 C：種子不進 git，只留在這台機器，資料夾內 .gitignore 擋住；重新 clone 的機器第一次會暫停烘一次），TerrainLab 開啟時 `CaptiveAtlasSeed.seed()` 原樣複製進 user:// 快取；圖集讀取程式（女弓手指紋）沒動。鎮上 900 幀：不再背景烘、不再卡 5–6 秒，15.4 → 21.9 fps，p95 78 → 52.5 ms。人物美術或圖集程式改了，種子自動不算數、遊戲退回現場烘；要重做種子：先跑 `scenario_captive_looks_probe.gd` 列外觀，再有畫面跑烘焙工具 `--appearances res://output/captive_looks/demo_a.json --seed-out`。
+- 遊戲中換裝出現新組合時仍要現場烘那一種：Nekki 00:41「那就讓他卡好了，發生時遊戲暫停寫圖集烘焙中，烘好再繼續遊戲」→ 本機 commit（TerrainLab `_atlas_bake_pause`）：有圖集在烘就按遊戲自己的暫停、中央顯示「圖集烘焙中…新外觀第一次出現，烘好後自動繼續遊戲」，烘完自動繼續（玩家自己按的暫停不解）。實測不放種子：烘 85 秒、Site 時鐘不動、烘完自動繼續；有畫面相關 17 項全過。量測工具 `--no-seed --pause-check`。crowd_c2_atlas_visual_test 在沒有種子掛勾時一樣失敗（凍結的發佈 namespace 已和現在的來源不同，舊問題）。
+- 426dacc（本機）：工作隊兩個「重新檢查載具／船廠工作」先讀本人那一列、沒事就不建人物資料；住宅出席不重複查同一人。Lab 31.2 → 29.6 ms，p50 47.4 → 45.8 ms（同時段前 300 幀）。工作隊／住宅／居民／船／攻城／共同步進重播 27 項全過。
+- 11/28 02:00–02:40（本機）：082e95d 戰報成長驗收（Nekki「還是要記戰報啊，不然成長怎麼算」：戰報 11/24 已接上；有人看的一場 5 名參戰軍官、沒人看的山寨 5 名遠征軍官打完都長了 70 小時武器路線＋武力；士兵照 Q5 A 不記）。e1c3b68 工作預檢同一次檢查不再找兩次操作者：Lab 39.9 → 39.2 ms（科技／生產／農作 40 項全過）。工作預檢內部量測（每幀）：批次資格 2.5、找操作者 2.1、用水 0.85、工位切分 0.77、科技政策 0.48 ms。
+- 11/28 02:50–05:05（本機）：852e342 工作預檢按田的格子記住工位切分（Lab 39.2 → 38.1 ms）、31cb373 用水需求只在缺值時才算（→ 37.9 ms）。夜間完整回歸 FULL_FN（290 項，3 個並行，03:05–05:03）：289 過，剿匪全程 --repeat=2 只在並行時失敗、單獨重跑過。鎮的穩定期（第 690 幀後）每幀 p50 約 44.7 ms（21–22 fps），模擬 37.9 ms。
+- 等 Nekki：提案 B（同一幀沒變就不做第二次檢查，預估省 3–4 ms）；自動存檔卡頓（區域檢查點那條路，未拆細）。
+- 平穩期剩下的大頭（工作預檢 2.9、前綴擷取 3.0、生命結算約 4、開步窗口 3.6）多半是刻意的「先純檢查、再實際做」雙重檢查；再大幅變快要改設計（例如同一幀內沒變就不檢第二次），要先給 Nekki 提案。自動存檔約 0.5 秒多半是寫完整份讀回驗證，保留。
+- 還能做的：每幀補給結算 settle_native_supply_begin_endpoint 1.2 ms 與 nb_sustain 2.0 ms（兩次整份建補給列）、工作隊選人 3.3 ms（不可用檢查、威脅、路徑）、住宅出席 1.8 ms（_ready 0.9 ms）、其他讀 environment_revision 的快取（聲音、作業用水）也被進度加一弄失效。
+- 快轉時船隻（GD 船身）、作業計時器仍是 1 倍；目前沒看到問題，沒動。
+
+## 2026-11-27 10:05（台北）交接：開局速度、玩家聚落供餐、舊測試清理（全部已推送 PR #3，至 3dbb792）
+
+### 目前狀態
+- PR #3（草稿，claude/project-thread-r6d8n4）已推到 3dbb792，說明已更新。本機 master 與它相同；工作區只有不屬於指揮中心的修改（.gitignore、幾份規格與計畫，照舊不要提交）。
+- 完整回歸 FULL_1127（276 項，在 c0d7a55 上）：273 並行過，3 個要新輸出資料夾的換名字重跑也過（RERUN_1127.json 的 id 已用掉，下次要再換）。之後的改動跑了相關家族：FAM_MEALS 62／62、FAM_TILES 16／16、收稅 6 種、商隊、開局交易、爭位邀請、和平建聚落 3 種、聚落科技 4 個。
+- 開局速度（Nekki 11/22「B」）：劇本 A 按「新世界」到進世界，無畫面 239 → 39 秒，真畫面 約 48 秒（選單檢查 5.2＋出生 42.8）。commit：3aac5b2、0436f92、87f55f3、c0d7a55、1cb0a6e、1a53d31、3dbb792。做法與數字見 memory birth-speed-b-progress。
+- 玩家聚落供餐（Nekki 11/26 20:13「玩家聚落當然也要開，缺水若太複雜就不要算了」）：0b7ebe8。玩家新建聚落帶 meals:1；之前建好的不變；補算不看水。路上修掉：旅途隊伍的模擬場照出發地聚落配糧（INVALID_SUSTAIN）、聚落科技專案不認 meals 欄位。計畫 V0.6：reports/scenario-village-livelihood-plan.md。
+- 舊失敗測試：bfab6c9（群眾模式找不到爭位支持者的隊伍＝遊戲錯；開局交易測試跟上技術樹 D10）、edcbdb6（兩個只跑格子戰鬥的測試退役，Nekki 11/14 A 規則）、f1a3134（生態治理存讀往返要 --grid）、f3d3ea5（r4 樣本畫面測試改讀正式 r4 地圖）。
+- 量測：db01a6d（×16 睡覺探針：無畫面 6 遊戲小時 12.8 秒，模擬不是瓶頸；有畫面時沒量）。
+
+### 待辦（新指揮中心可接）
+- 剩下的開局花費（快檔）：真畫面 captivity_capture→first_frame 約 7 秒、群眾身體 4.6 秒、居民外觀 3.7 秒、起點隊伍接觸外觀（無畫面 12.8 秒，真畫面被選單預熱藏住）——都在外觀圖集相關檔，碰之前要問 Nekki。46 個 Site 存檔＋讀回約 6.5 秒：只能靠並行存檔，路徑上有共用靜態快取，判斷風險高，沒做。
+- 有畫面時的 ×16 睡覺還沒量（scripts/tests/scenario_sleep_cost_probe.gd 改 visual 跑）。
+- 16 倍快轉時走路不隨之變快（村民通勤要好幾個遊戲小時）：Nekki 還沒決定。
+
+### 已知問題
+- region_cold_original_matrix_test（不在 FULL）：改動前就失敗，四個原生欄位差 1e-14 級浮點尾數；要過只能讓路徑位元相同或放寬成容許誤差。指揮中心建議先不動，協調者同意。
+- 機器快慢檔：同一份程式同一測試可差 2.2 倍（memory machine-speed-modes-timing）。比快慢只看同一次跑內的比例或同一時段前後對照；等價性用摘要探針（fixed_base_digest_probe、projection_digest_probe）。
+- 舊測試的正確跑法與狀態：memory old-failing-tests-outside-full。
+
+### 新工具
+- scripts/tests：fixed_base_digest_probe（`-- --parallel`）、projection_digest_probe、prebuild_scaling_probe、shared_tile_probe、author_package_cost_probe、build_stage_cost_probe、sample_cost_probe、projection_stage_cost_probe、manifest_cost_probe、scenario_sleep_cost_probe。
+- scenario_demo_trial_test 會清地形記憶、模擬選單人物預熱，並印出選單檢查秒數；`--perf-trace` 的段落用 scratchpad 的 perf_sum.py 加總（每次跑在 .godot-temp/godot_verify/<run>/appdata/…/perf/new_game_*.json）。
+
+## 2026-11-26 05:55（台北）居民吃飯＋劇本村種田（Nekki 11/25 22:22「依建議」；11/26 02:47「沒問題就push，後面要繼續」）
+- 程式完成，完整回歸 FULL_LV2（274 項）05:31 起跑；全過就提交並推送 PR #3。計畫與結果：reports/scenario-village-livelihood-plan.md V0.3。
+- 只在聚落紀錄有 `meals: 1` 生效（新劇本世界）；出貨的劇本包已重建（30 聚落都有田、有供餐）。
+- 原生模組換新：DLL 0a38a4d5…（build 3590009a…；舊 c6480a73… 備份在 evidence/WALK_SAVE_native）。`World::save()` 把走到一半的返家步存成「站在那裡」。舊 DLL 存的檔會被拒絕；Nekki 的電腦上沒有遊戲存檔。
+- 新工具：village_stock_probe（`--days --only --raids --bind --every --checkpoint --keep/--cache`）、village_projection_probe（幾秒快轉 420 天）、`--replay-trace`（印每次補算的開始、結束、拒絕原因；沉默重試就靠它抓）。
+- 改掉的東西見計畫「路上修掉的時鐘與存檔問題」九條。
+- 已寫給 Nekki 另一個專案的 Codex 派工說明：reports/codex-dispatch-howto.md。
+
+## 2026-11-25 17:30（台北）NPC 隊伍抵達會讓世界停住、沒人看的 Site 成伙、綁定快 10 倍
+- 起因：銷贓隊回寨測試並行時失敗、單獨過。並行 9 次重現 7 次，現場一致：世界停在抵達那一刻，不是測試老毛病。五個原因，已推送的 458b40b 都有：
+  1. 抵達沒人去過、沒有存檔的野地 Site：`UNSELECTED_REGION_SOURCE` → 步進鎖錯。改成先聯合存檔（prepare_npc_region_arrival）。搬寨、出走都會走到。
+  2. 同一隊兩名幹部抵達沒有群眾的 Site：舊存檔遷移檢查誤擋，留成已退役的格子隊（d5_prepare_existing，剛抵達的隊伍不查）。
+  3. 步進被切短後重新預報抵達，時間差最後一位：`REGION_EVENT_CONFLICT` 每幀重試。改成還沒發生的預報以最新為準（_queue_region_forecast、_drop_region_forecasts）。
+  4. 隊伍時鐘與世界時鐘差 4.5e-13：走進玩家所在 Site 時 `STALE_REGION_PARTY_BODY`。容許 1e-8（PARTY_CLOCK_EPSILON）。
+  5. 同樣的差：存登記簿時 `CORRUPT_SAVE faction source receipt`。收據時間夾到現在。
+  - 新測試 region_npc_wild_arrival_test（土匪搬寨走去新山寨再走回來）18／18；銷贓隊測試並行 9 次不再停住。
+- 沒人看的 Site 上成伙落草（逃兵、潰兵、居民落草、銷贓）：登記簿只有活動 Site 的控制器能存。`SiteController.commit_registry`；`prepare_faction_creation` 也收已綁定的冷 Site；外交只由活動 Site 結算。新測試 region_cold_band_test。
+- 綁定變快：逐段量，99% 花在登記外觀圖集與準備要畫的人物（看不見的 Site 也做）。`CrowdSite._undrawn()`：restore_only 的 Lab 不登記、不準備；變成看得到時第一幀才做。讀檔時也不重查外觀來源（SiteStore.recheck_assets，背景綁定才關）。12 人的村 23.6 → 2.2 秒（最長一次 11.4 → 1.1 秒）；山寨 9.2 → 1.6 秒。探針 bind_cost_probe（在自己的程序裡加量測點，不動磁碟上的程式）。
+- 30 日觀察：6 聚落、3 伙、1 市鎮，玩家不動，30 日 33 分鐘、沒有錯誤；公式遠征 3 次都贏。沒人打開過的村存糧不會變多，所以每村最多被搶一次（待 Nekki 決定要不要估算生產）。
+- 回歸：關聯 25／25；完整回歸 FULL_1129 272 項：269 項並行過、3 項單獨過（2 項是驗證器清舊資料夾互撞、1 項交易畫面測試等交貨），0 失敗。
+- 21:05 補：居民一戶出走走到野地會停住（平民當隊長，格子名冊只收軍官，`CORRUPT_SAVE`）、平民隨隊抵達變士兵、聚落首長被叫去出走後存不了檔，三個都改（region_travel._without_civilian_command、site_resident_exodus）。新測試 region_emigrant_arrival_test；旅行與居民回歸 FAM_1130 107／107。交易畫面測試改挑最近的人（6c379f9）。
+- 推送等 Nekki 說（未推送：361a98f、c864df6、79db33d、b383591、0ab819a、6c379f9 與 21:05 這一包）。待 Nekki 決定：沒打開的村要不要估算生產。
+
+## 2026-11-25 12:00（台北）遠征劫掠、存檔與久未打開的 Site
+- Nekki 02:52「遠征劫掠要有，做到可用」；07:10「都依建議」：沒人打開的山寨與村落之間用公式劫掠（11/01 原生決定的例外）；已綁定的冷 Site 閒置先釋放；寨主自動知道 2 個 Site 內的聚落與概略人數。沒有准推送。
+- 已提交（本機，未推送）361a98f（火場日誌與聚落檢查改增量）、c864df6（遠征真的打、搬走倉庫）；完整回歸 FULL_1126 267／267。
+- 存檔缺陷（已推送的 458b40b 就有）：沒人打開的 Site 會把火場日誌的列全留著，提交紀錄超過 1 MB 就讀不回來（SAVE_IO），劇本世界玩一兩個遊戲日後存不了檔。改成上限 64 MB，兩日前安靜的列合併（不跨任何 Site 的水位）。5 個遊戲日每日存檔都讀得回來，紀錄停在約 2.86 MB（region_journal_saves_test 25 項）。
+- 久未打開的 Site：11/16 A 的粗略補算從來沒套用到群眾 Site（名冊被當成格子軍隊、沒打開過的 Site 沒有模式、有氣候的世界一律算有火、逐列切步、1e-12 的時鐘檢查、每片都重讀檔案）。都改了。打開一個沒人看過的村：1.6 日 約 1000 秒 → 72 秒；5 日 31.7 秒；10 日 38.3 秒（首次 13 秒，其餘每片 0.27 秒，共 45 片）。只有非戰鬥、非火場的時段走粗略，最後 2 小時仍精確。
+- 山寨出門：第一次綁定沒發布、整隊離開後 Site 的後端不符、回程相位 −1e-14，三個都修；來回 3 小時驗過。
+- 強度：空手擊昏從 35（等於戰鎚）改 14（原生 DLL 同步），居民約 0.5 個兵。公式照實測：有效兵力 A、防守 D＝兵＋0.5 居民，A 至少 1.2 D 才去，勝率 A^8／(A^8＋D^8)。居民 0.5 是指揮中心依規格 10A.3 選的，可再調。
+- 打到一半就收手（防守剩一半：搬了就走；自己剩一半：撤），不再因昏迷流血規則（9/29）打到一方死光。
+- 實測兩場（即時、原生）：7 人贏（村民 0 死、土匪死 1）、9 人贏（雙方 0 死），搬走全部 75 糧＋20 木，整隊走回山寨。
+- 登記簿只有活動 Site 的控制器能存：新增 SiteController.registry_saver()。冷控制器上的潰散、流民、銷贓仍用自己的提交（會被拒），未改。
+- 閒置釋放：已綁定的冷 Site 連續 6 遊戲小時沒人需要就關閉（該幀 1–2 秒，活動 Site 戰鬥中不做）。
+- 新測試：region_idle_release_test（33）、region_bandit_formula_test（102）、region_journal_saves_test（25）；探針 bandit_raid_calibration、raid_dispatch_trace、raid_kit、cold_bind_days。
+- 原生 DLL：c6480a73ced5660c…（前一版 2b8d345659572e67b6bd…，備份在 evidence/UNARMED_native）。
+- 相關回歸 FAM_1127 40／40；完整回歸 FULL_1127 270 項：269 項並行過、1 項（銷贓隊回寨）並行失敗、單獨重跑過，原因另查。
+- 尚未：30 日觀察；推送等 Nekki 說。
+
+## 2026-11-24 20:20（台北）戰鬥計時（R0）、戰報（R1）、收場結算（O2）、全滅土匪（O3）
+- Nekki 10:35Z 問「我何時說要加快節奏的」：沒說過。M2 A、M3 A 定的是慢速；我先前把它寫成 A／B 要 Nekki 選，是錯的，已收回。
+- R0：`terrain_lab.gd` 的 `_native_combat_left()`。群眾 Site 在區域步進裡傳給原生的戰鬥時鐘改用這個 Site 自己的倒數（`site.combat_left`＋攻城 10、火場寬限下限）；區間的共用戰鬥秒數只留在時鐘日誌。實測跑步疲勞：區域世界 0.1 → 0.001667，和單站一致。擊倒：倒地後 660 遊戲秒昏迷只少 72 秒（慢速＋戰後正常）。回歸 R0_REG 45 項 44 過；剩下 1 項是既有漏洞（下一條）。
+- 既有漏洞（R0 讓它浮現）：`TerrainArmy.pending_cadre()` 把隨隊同行的陣亡軍官（Nekki 11/10 5A）算成「待分職幹部」，整隊到下一站被 `MIGRATION_REQUIRED` 拒絕轉群眾。已改成不算 `member_gone`。測試：region_siege_cancellable_departure_test。
+- R1：`CrowdSite._battle_tick` 只在 `step()` 沒有原生工作點的分支裡被呼叫，實際步進從不走那條，所以戰報從 11/06（36f3892）起沒有生效。改在 `terrain_lab.gd` 的 `_settle_native_checked_point_endpoint` 呼叫（不動 crowd_site.gd 指紋檔）。
+- 收場時被擊倒、被俘的人不再算「還能打」，否則一方全被擊倒時沒有勝方（`close_battle`）。
+- O2：戰鬥在自己的區域點裡收場，登記簿存不了。改成 `battle_effects_due` 排隊，靜止時由活動 Site 的控制器存檔（冷 Site 不能單檔發布登記簿，`checkpoint_region_site` 會拒絕）：劫掠、商隊與稅隊覆沒、全滅土匪。
+- O3：新檔 `site_bandit_ended.gd`。土匪在自己的山寨最後一人死亡或被俘（擊倒會醒的不算），且沒有旅途中的隊伍、沒有近兩日的劫掠在外、其他已綁定 Site 也沒有站著的成員，就標成 extinct、清山寨，官方最大隊的指揮者威望 +3。
+- 新測試：site_battle_log_live_test（預設一般敵國 19 項、`-- --band` 全滅土匪 22 項）、site_battle_tracker_probe_test（探針）。剿匪全程測試延長到戰鬥收場（26 項）。
+- 回歸：R1_REG 25/25；264 項全回歸 FULL_1124B：262 項並行過、2 項單獨過、0 失敗。提交 b138126（未推送）。
+- O3 補強（22:10）：收場時只是被擊倒的土匪，之後死亡或被俘也會讓這伙結束（`SiteBanditEnded.check`，每遊戲分鐘在靜止時看一次，只看近兩日被官方攻打過、且山寨在本 Site 的土匪；威望給當時站在這裡的官方最大隊隊長）。測試 `-- --band --late`；O3B_REG 16/16。
+- O2 驗收（22:32）：剿匪全程測試加驗 7 項，跑 2 輪都過：沒人看的 Site 自己存登記簿被拒、存貨不動；由活動 Site 的控制器存才成功，倉庫少 60、山寨庫多 60，公布的檔案也是低的。用替身聚落，真正遠征打下沒人看的聚落還沒測。
+- 計時逐項量（區域世界，戰鬥中每遊戲秒）：昏迷 −0.01667、流血 −0.000116、疲勞不恢復；平時 1.0、0.006944、30 秒後開始恢復，正好 60 倍。
+- 尚未：推送（等 Nekki 說）；俘虜與逃脫、士氣與潰散的計時逐項量；已綁定但沒有隊伍在的冷 Site 上的土匪成員（未綁定的別站）看不到。
+
+## 2026-11-24 16:10（台北）冷 Site 步進卡死：根因與修正
+- 現象：剿匪全程測試約四場一場 `REGION_CROWD_REPLAY_STALLED`（官兵在沒人看的山寨開打時）。
+- 根因（診斷列出每條限制後確認）：沒人工作的隊伍，疲勞由原生自己累計；`_native_begin_bound` 卻在「可能跑步的人把疲勞帶過 30」的預測點切步。戰鬥中被切短的步，原生只用 1/60 的速度累計，於是一步只走 1/60～1/120 又被切；跑的人一停，疲勞停在 29.9999955，之後每步都切在同一個 0.0001 遊戲秒的位置。一個 8 秒區間要 7 萬段，上限 4096。
+- 第一版修正（休息計時的查詢）是讀程式猜的，診斷顯示那條分支從沒走到，已撤回。
+- 第二版修正：原生自己累計的隊伍（該計畫中沒有人有工作秒數的原生編隊），戰鬥中不為疲勞跨線切步；平時現在在跑的人照切（原生平時用世界速率，預測是準的），只有「可能跑」造成、且近於 `NATIVE_RUN_BAND_FLOOR`（0.25 遊戲秒）的切點不切。有人工作的隊伍完全照舊。
+- 確認：帶診斷的全程測試 9 輪全過，其中 7 輪印出「新規則略過切點」，沒有任何區間超過 8 段。修正前約四場卡一場（較早 12 輪卡 3 輪；加了限制診斷的 6 輪卡 1 輪）。
+- 專測：scripts/tests/site_crowd_run_band_window_test.gd（把隊伍疲勞推到 30 − 0.00001，量「每遊戲秒的原生步數」，戰鬥中站著、平時站著、戰鬥中跑步三種都要和平常一樣）。
+- 現場紀錄：output/project_command_center/CONTINUOUS_SWITCH/evidence_stall_20261124。
+- 臨時診斷碼（--stall-diag、STALLBOUND）已全部移除。
+- 另一個發現（未處理，要報 Nekki）：區域世界裡，戰鬥中的原生機制用的是世界速率，不是 TCM 定案的戰術速率（戰鬥中 1 行動秒＝1 遊戲秒）。
+  - 量測（專測，區域世界的即時 Site、戰鬥中）：一人跑 3 步（6 遊戲秒），6 人的隊伍疲勞 +0.1，正是 0.1×6÷6 的世界速率；戰術速率應該只有 +0.0017。
+  - 原因：原生 `step_clock*` 把主機傳入的戰鬥時鐘同時當「步進開始時的值」（`step_combat_start = combat_now`），主機傳的卻是步進結束時的值。區域世界每個區間的戰鬥時鐘就是區間自己的寬度，沒被切的步進傳進去是 0，原生就認定整步都不在戰鬥中。單站測試的戰鬥時鐘很長，所以是戰術速率；在單站做的測試看不到這個差異（TCM 當時各項驗收用的是哪一種場景，尚未回頭查）。
+  - 影響（依程式推定，除跑步疲勞外尚未逐項量測）：跑步疲勞、疲勞恢復、擊倒與甦醒計時、流血、俘虜進度、士氣觀察，在正式遊戲的戰鬥中比設計快 60 倍；戰鬥中也被當成可以休息。
+  - 這是 11/15 TCM 上線後就有的差異，和今天的卡死修正無關。修正要動原生或主機傳入的時鐘，Nekki 10:35Z 問「我何時說要加快節奏」：M2 A、M3 A 定的是慢速，這是實作錯誤，直接修，不需要選。同日 19:00 逐步實測：戰鬥中跑步疲勞每遊戲秒，區域世界 0.1、單站 0.001667，正好 60 倍。
+  - 17:15 寫的「戰報不開也是同一個 0」是錯的，19:00 更正：探針實測戰報追蹤器在真正的步進裡一次都沒被呼叫（區域 12 步、單站 90 步都是 0 次）。`_battle_tick` 只在 `step()` 沒有原生工作點的分支裡，從 11/06 加入（36f3892）就是如此，所以戰報與 `close_battle` 的結果不分畫面內外都沒發生過。兩個獨立的錯誤，計畫 V0.4：R0（戰鬥計時）與 R1（追蹤器接上步進）。
+- 回歸：步進核心快檢 SMOKE_FIX2 19/19；全回歸 FULL_1124 258 項，252 項並行通過，3 項單獨重跑通過，3 項要全新輸出資料夾（換編號後 RERUN_1124 3/3 通過）。
+  - 單獨重跑通過的三項：市集暗盤測試（並行老毛病）、剿匪純資料測試（驗證器清理舊資料夾時互撞）、工匠開局測試。
+  - 工匠開局測試是 11/22 把劇本加進新遊戲選單（aa8e4d0）後漏改的預期：清單不再只有一項，而且選項變更會刷新確認頁摘要，測試沒有先寫入人物草稿。已改測試。
+  - 兩支攻城器械畫面測試與平民圖集准入測試每次都要全新輸出資料夾，清單裡的編號要逐次換（這次用 full1124cg／full1124cn／cc198_new_1124）。
+- 已提交並推送（Nekki 11/23：全部沒問題就可以推送）。
+
+## 2026-11-24 10:20（台北）額度用完暫停：NPC 進冷 Site 四層已修，剿匪全程測試差最後一段
+- Nekki 02:05Z「要補，先排程」：畫面外戰報。計畫 reports/offscreen-battle-log-plan.md（O0–O4，已提交），待決 OQ1–OQ3。
+- 未提交、已在工作目錄（全部未跑回歸）：
+  - region_save_slot.gd prepare_npc_region_arrival：(1) 冷補算 PENDING 原樣上傳；(3) 剛補算完的冷 owner（選定檔落後或是開局的純存檔）先聯合存檔；(4) 聯合存檔前先收尾活動 Site 的區域點與冷點。
+  - terrain_lab.gd：(2) 補算用 Lab 綁定後帶上世界氣候開關（不碰來源）；冷 child bind 失敗帶出 cause／crowd_cause；**臨時診斷碼 `--cold-bind-diag`（COLD_BIND_DIAG）要在提交前移除**（補算完成區、_region_bootstrap_bind_child、_region_original_cold_pending）。
+  - site_region_checkpoint.gd：臨時診斷 push_error（`--cold-bind-diag`），提交前移除。
+  - site_bandit_suppression.gd：新隊伍進 Site 立刻再檢查攻擊令、被拒絕會重試；site_bandit_attacked.gd：watch（每遊戲分鐘看現場減員）＋每伙每日每 Site 一次；劫掠記號改放 slot。
+  - scripts/tests/site_bandit_suppression_e2e_test.gd（新）。
+- 全程測試現況：出兵 → 行軍 → 抵達山寨（已通過，土匪 9、官兵 5 在線）→ 下攻擊令 → 開打（官兵全滅土匪）都確認；「被官方攻打 → 熱度 +20 → 隔天搬寨」用 watch 的版本排在 E2E22，尚未看到結果（output/project_command_center/CONTINUOUS_SWITCH/E2E22.log）。
+- 已知：冷 Site 戰報追蹤器不開（共用戰鬥時鐘）；全滅的土匪仍 active。
+- 下一步：看 E2E22 → 移除臨時診斷碼 → 回歸（BANDIT_B3.json＋e2e＋NPC 抵達相關：region_two_npc_sea、region_food_reinforcement、region_siege_center_original、region_npc_static_siege_entry、region_carried_intel、site_ecology_longrun_owner）→ 提交推送（Nekki：全部沒問題就可以推）→ 畫面外戰報 O1。
+
+## 2026-11-24 04:25（台北）額度用完暫停：剿匪全程測試卡在冷 Site 接上線
+- 已推送到 PR #3：到 1c9cd69（市鎮官兵、劇本包、剿匪第三階段、活世界測試；回歸 BANDIT_B3 30/30）。
+- 本次提交（未推送）：土匪熱度每 10 日 −5 改成全世界一天一次（原本每個步進中的 Site 各降一次；slot meta bandit_cooled_day）；活世界測試的開局等待改看時間。COOL1 2/2、LIVE9 通過。
+- 未提交：
+  - scripts/region_lab/region_save_slot.gd prepare_npc_region_arrival：目的地冷補算回 PENDING（含 cold_replay）時原樣上傳，不再變成 COMMITTED_UNBOUND 步進錯誤。已確認不再鎖錯；尚未跑 NPC 抵達回歸。
+  - scripts/tests/site_bandit_suppression_e2e_test.gd（新，診斷用，尚未通過）。
+- 全程測試的發現（遊戲本身的問題，劇本裡任何 NPC 走進開局後沒人去過的 Site 都會中）：
+  1. 補算 PENDING 被當失敗（上面已修）。
+  2. 補算做完後，冷 owner 接上線失敗：terrain_lab.gd:10512 REGION_CHILD_BIND_FAILED「群眾原生內容未在冷補算中啟用」（crowd_saved 但 child.crowd_site 未 active）。這個失敗在步進前的 consume_region_point 路徑（terrain_lab.gd:1804）不鎖錯、只默默重試，所以每個畫面從頭補算（約 10 秒一輪），官兵永遠進不去。
+- 下一步：讀 terrain_lab.gd 10480–10515（冷 child bind 的 crowd 啟用條件；開局伴隨 Site 是 crowd_convert_pending，補算時轉成 crowd 並寫了 crowd 區段，重新 bind 時 crowd 未啟用），修好後重跑 E2E（output/project_command_center/CONTINUOUS_SWITCH/E2E_DIAG.json），再跑 NPC 抵達回歸與土匪群回歸，通過才提交推送。
+
+## 2026-11-22 18:30（台北）暫停交接（Nekki 10:25Z「額度用完了暫停吧」）
+- 已推送到 PR #3 分支：到 e542834（Nekki 09:16Z「好 push」）。之後本機未推送：市鎮官兵＋重建劇本包（本條提交）。
+- Nekki 09:15Z「A」：3 座市鎮各一隊 12 人官兵（產生器 GARRISON）。劇本包重建：46 Site、土匪 121 人；46 Site 開局 392 秒、12 項全過；小規模試生、30 日測試通過。
+- 未提交（驗證中）：
+  - scripts/terrain_lab/site_bandit_suppression.gd：出兵拆成 send()（先讀隊長與起點，再存出兵紀錄、再出發）。
+  - scripts/tests/site_bandit_suppression_live_test.gd（新）：活世界出兵＋回家測試。
+- 活世界測試的歷程：
+  - NO_COMMANDER：新編隊伍要等原生下一步才坐上隊長 → 等畫面。
+  - NOT_READY「隊員不在可出發狀態」：原生狀態 S_FIGHT。官方勢力隊伍貼著中立小隊就開打 → 測試先把玩家小隊 relabel 成勢力 1，第二隊也用勢力 1（回家地點用勢力 1 第二座聚落）。
+  - 最後一輪 LIVE8 在暫停時仍在跑（無法由我停止，最長 25 分鐘自己結束）；結果見 output/project_command_center/CONTINUOUS_SWITCH/LIVE8.log。
+- 恢復後的下一步：
+  1. 看 LIVE8；過了就跑土匪群回歸（BANDIT_B2.json＋live 測試）後提交 send() 與 live 測試。
+  2. 第三階段：NPC 隊伍抵達無人 Site 會以 cold_exact 載入（prepare_npc_region_arrival），可能已會開打；做端到端測試（出兵→行軍→抵達→close_battle→熱度 +20→隔天搬寨）。
+  3. 推送等 Nekki 本人。
+
+## 2026-11-22 17:05（台北）土匪：被打才搬寨（BQ7）、官方剿匪第一、二階段（BQ8）
+- 推送：Nekki 07:14Z「Push」→ claude/project-thread-r6d8n4 快轉到 94297da，草稿 PR #3（https://github.com/nekki1009/worldgoing/pull/3）。之後的 2f5515e、f64cb43 未推送。
+- Nekki 07:36Z「B」：熱度 ≥ 70 只在 10 日內被官方攻打過才搬寨，否則蟄伏。site_bandit_attacked.gd：活動 Site 的仗結束時，和正式勢力（非土匪、非叛軍、非中立）打過且不是自己去搶的那場，熱度 +20、記 `attacked_day`，靜止時存檔。
+- Nekki 08:17Z「B」：官方剿匪熱度驅動。site_bandit_suppression.gd：聚落的正式擁有者每日一次，對熱度 ≥ 50、山寨 2 Site 內的土匪派最大戰鬥隊（≥ 1.5 倍）出征，30 日冷卻（`pursued` {勢力: {day, home}}），captain:suppress；剿完回家。玩家勢力不由 AI 出兵。
+- 回歸：BANDIT_B2 29/29（銷贓隊測試並行偶發，單獨通過）、SUPPRESS2 11/11、SUPPRESS3 1/1。30 日測試：被打的那夥搬寨 1 次、另一夥蟄伏 19 天。
+- 30 日測試原本跳時鐘：跳過 Site 消化區域「評估」事件的步進點（evaluation 事件 at 3600），之後登記簿提交一律 REGION_EFFECTS_PENDING。改成不跳時鐘的 30 次土匪日結算。
+- 缺口：剿匪的實際出兵與回家沒有活世界測試（只有純資料測試）；第三階段畫面外戰鬥未做，官兵到沒人在的山寨不會開打。
+
+## 2026-11-22 15:50（台北）示範劇本 A：正式劇本包、46 Site 開局、30 日測試、選單截圖
+- 正式劇本包 res://assets/scenarios/demo_a/demo_a.json（4887f6b）：30 座聚落（3 座市鎮）、15 夥土匪、46 Site（含起點）、316 名居民、125 名土匪；包 488 KB。建包腳本 scripts/scenarios/build_demo_a.gd，約 14 分鐘。
+- 開局上限：RegionSaveSlot.AUTHOR_INITIAL_SITE_LIMIT 16 → 64（第一次全規模實測因此被拒，INVALID_AUTHOR_CONTEXT）。
+- 46 Site 開局時間（--perf-trace）：1039 秒（第一次正式包）→ 419–426 秒（約 7 分鐘）。12 項檢查全過。剩餘大項：
+  - 寫入 46 個 Site 約 100–136 秒（每個約 2–3 秒，待查是寫檔本身還是外部檔案卡頓）；
+  - 開局前投影每個 Site 約 90 秒（每個 Site 重建中心地形）；
+  - 每次讀回重建底圖（RegionRoute.fresh_fixed_base 的深複製）約 1.4 秒 × 55 次。
+  - 建議先停在約 7 分鐘；要壓到 5 分鐘內需動存檔層，風險較高。Nekki 未決定。
+- 三輪加速的回歸：BIRTH_REG3 14/14（提交 4887f6b）。首長查詢不讀別家聚落（有「owner」記號）；勢力掃描重用寫檔讀回；開世界少建一次導航。
+- 30 遊戲日整合測試 scenario_demo_30day_test（c20c422）：6 座聚落、3 夥土匪、1 市鎮；每天把區域時鐘推一天，走 settle_person_deaths 真正的日結算。69 項全過：每天的土匪日只跑一次、無步進錯誤、勢力登記簿 30 天後仍合法、每夥土匪保有巢穴與頭目。
+  - 限制：這 30 日總共只花 0.1 秒，日結算的實際行動（襲擊、移動）未計數；可能很少發生。
+  - 限制：時鐘直接推進不經完成步進的發佈者（RegionSaveSlot.record_completed_active_step），所以存檔被正確拒絕（UNSETTLED_SITE）。30 日後「已結算的存檔」尚未覆蓋。
+- 選單截圖（26c547f）scripts/tests/scenario_demo_menu_capture.gd，GPU：確認頁選到「劇本：開墾之地」，摘要顯示「劇本：開墾之地」與起點 (1170, 13252)。截圖：.visual_captures/scenario_menu/01_confirm_scenario.png。
+- 尚未做：起點 Site 的 GPU 截圖、已結算存檔後的 30 日測試、推送（等 Nekki 指示）。
+- 提交備註：aa8e4d0、4887f6b、9d96701、c20c422、26c547f、7e4249f 的提交訊息帶有模型名稱的 Co-Authored-By 行，與系統規則「提交中不放模型識別」衝突；尚未推送，可在推送前改寫這幾個提交的訊息。
+
+## 2026-11-22 15:10（台北）示範劇本 A：開局加速（Nekki B）與選單劇本入口
+- Nekki 12:35「B」：改存檔核心，讓 46 個 Site 在合理時間內開局。
+- 10 個 Site 開局：279 → 166 → 140 秒（最早 350 秒）。這一輪：
+  - 同一次開局裡，伴隨 Site 的檔案檢查通過一次就記下（路徑、sha256、火災時鐘不變就不重驗）；_check_initial_record 每次開局要跑 4–5 次。
+  - 寫檔後讀回的內容直接拿來做第一次檢查，不再從磁碟重讀一次。
+  - 寫檔後的總檢查 32 → 6 秒。
+  - 兩個暫存在開局收尾時清掉。
+- 選單劇本入口：RegionEntry.scenario_packages 列出 res://assets/scenarios/<id>/<id>.json；確認頁的劇本選單會列出它，選了就用劇本的起點 Site 和開局包。
+- 回歸 BIRTH_REG 11/11、BIRTH_REG2 6/6、SCEN6 4/4。
+- 全規模實測（30 座聚落、15 夥土匪，共 46 個 Site）進行中。
+
+## 2026-11-22 13:10（台北）示範劇本 A：產生器、小規模試生、出生速度
+- 上限放寬：
+  - 開局包檔案 64 → 128（AUTHOR_MAX_FILES）。
+  - 劇本勢力 16 → 32、隊伍 16 → 64、職位 64。
+- 產生器 scripts/scenarios/：
+  - scenario_builder.gd 照地圖編輯器自己的準備步驟逐個 Site 蓋房，但不經過它的預覽 Site 限制。
+  - demo_a_generator.gd 在台灣地圖上選起點、聚落、山寨，蓋聚落中心、房屋、倉庫、水井，並放居民（依每間實際床位）、村官、存貨、鄉勇、土匪。
+  - 依自然來源附帶資源層依賴。
+- 試生 scenario_demo_trial_test（6 座聚落、3 夥土匪）通過：69 名居民、24 名土匪、勢力、頭目、村官、存貨都正確。
+- 出生速度（10 個 Site）：350 → 279 秒。做了三件事：
+  - 作者鄰居地形在一次載入內只建一次。
+  - 開世界檢查不再整個投影每個 Site。
+  - 頭目和首長在出生時記下，不重讀存檔。
+- 剩下的時間在寫第一代存檔、讀回驗證、收尾，每個 Site 要好幾秒；照這樣算，46 個 Site 約 12–15 分鐘。
+- 已請 Nekki 選做法：A 起點附近先生（建議）、B 改存檔核心、C 縮小規模。
+- 回歸 SCEN4_REGb 6/6。
+
+## 2026-11-22 11:20（台北）示範劇本 A：缺口 3（村官、倉庫存貨）與規劃重寫
+- 劇本檔多兩欄：
+  - offices：聚落首長和各職位，依居民名字就任；首長就是該勢力的領袖。
+  - stock：倉庫的開局存貨。
+  - 出生時由 TerrainLab.prepare_initial_scenario_settlement 在居民、隊伍之後套用。
+- 開局日期不補：改日期要動全世界的曆法，風險高。改成元年一月（冬）開局。
+- 驗收 scenario_factions_test 34 項；回歸 SCEN3_REG 16/16。
+- 規劃重寫（Nekki 10:44、10:53、10:59）：
+  - 規模：30 座聚落（3 座市鎮、27 座村）、15 夥土匪，放在現有台灣地圖、開局起點附近約 10×10 個 Site 的範圍。
+  - 勢力：15 個勢力各管兩座聚落。
+  - 下一步：放寬開局包檔案上限（64 → 128）和劇本檔上限，先試生 6 座村、3 夥土匪，量世界出生時間。
+
+## 2026-11-22 10:50（台北）示範劇本 A：補缺口 1、2（勢力表、隊伍）
+- Nekki 10:08「先做A」。規劃文件：示範劇本 A：開墾之地（Claude Doc）。Nekki 10:44：缺口補完後重寫規劃，村莊 30 座、土匪 15 夥，其餘照建議。
+- 作者開局包可以多帶一個劇本檔（kind scenario，scenario.json），格式由 RegionData.author_scenario_valid 檢查：
+  - factions：編號、名稱、種類 npc 或 bandit。bandit 另帶山寨（Site、格）、熱度、劫掠 AI、存貨。
+  - teams：所在 Site、勢力、站的格、成員名字與職別；第一位是軍官，也就是隊長。土匪的第一隊隊長就是頭目，每夥土匪至少要有一隊。
+- 世界出生時：
+  - TerrainLab.prepare_initial_author_teams 讓劇本隊伍在起點和同伴 Site 出生，帶標準裝備和名字。只有隊伍的同伴 Site 也會生出來。
+  - SiteController.apply_scenario_factions 把勢力改名、改種類，土匪補上頭目，一次存檔。
+- 修正：隊長（第 0 位）不能列在 officer_order，否則隊伍快照非法。
+- 驗收 scenario_factions_test 30 項；回歸 SCEN12_REG 16/16。
+
+## 2026-11-22 10:10（台北）隊伍範本（幹部卡）
+- Nekki 09:26「好」照建議做。推送：09:20 Nekki「Push」，已推到 11b7ea0。
+- 隊伍範本：
+  - 一個名稱加 5 個幹部位置，第 5 位是文武兼備；空位照舊自動產生，至少要放一張卡。
+  - 幹部卡取自人物範本，只帶名字、外觀、武力、戰術、統御、教練、性格。熟練和學業不帶，所以不用玩家的 200 點；四項能力各 0–100，和自動產生的範圍一樣。
+  - 存在 user://team_templates/，格式 scripts/main_menu/team_templates.gd。
+- 主選單：
+  - 角色編輯器頁下方多了「隊伍範本」清單（新建、編輯、刪除要按兩次），編輯頁每個位置選「自動產生」或一個人物範本。
+  - 新遊戲確認頁多了「開局幹部」選單，摘要會列出隊伍和各位置的名字。
+- 世界誕生：RegionEntry.request_new_world 多一個 cadres 參數；SiteController.apply_created_cadres 依出生順序（人物編號）寫入幹部，先全部檢查，最後存一次。
+- 修正：存檔讀回的幹部體型是 0.0（小數），卡片寫入 0（整數）。群眾圖集描述外觀時連型別一起比對，所以認不出這個外觀，回報 MISSING_ASSET。現在照原紀錄的型別寫入。
+- 驗收 team_templates_test 25 項通過（無頭與 GPU 各一次）；回歸 TEAMT_REG 13/13。
+
+## 2026-11-22 09:25（台北）待辦核對（取代下方舊的「剩下的項目都有前置」）
+- 已完成，不再是待辦：市集正式美術（market_v1 四向）、平民圖集與 C1c（ff8aadf，CA-06 結案）、貿易 T6、TC8 365 日長跑、稅隊車輛駕駛（SiteCartDriver）。
+- 真正未做：開局流程規劃的「選現成人物」（要先有帶人物的劇本）；隊伍範本已於 10:10 完成。
 
 ## 2026-11-22 08:30（台北）里程碑全套回歸 229/229
 - 土匪 B5（含銷贓）做完，跑全套回歸 FULL_20261122：11/14 全套，加上 11/17 新測試和兩支銷贓驗收，共 229 項，2 個並行。

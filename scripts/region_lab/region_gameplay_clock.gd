@@ -68,7 +68,7 @@ static func validate_registry(raw: Variant, world: float) -> Dictionary:
 		var raw_admission: Variant = rules.call("validate_siege_metadata", battle.get("siege"))
 		if not raw_admission is Dictionary: return fail("INVALID_SIEGE_SOURCE", "原攻城快照准入未回傳合法結果")
 		var admitted: Dictionary = raw_admission
-		if not admitted.ok or str(battle.get("phase", "")) != str(battle.siege.phase) or str(battle.get("site_id", "")) != str(battle.siege.source.owner) or float(battle.siege.source.game_seconds) > world + 0.00000001 or str(battle.get("mode", "")) not in ["cold_exact", "materializing", "live", "dematerializing", "committed-unbound"]:
+		if not admitted.ok or str(battle.get("phase", "")) != str(battle.siege.phase) or str(battle.get("site_id", "")) != str(battle.siege.source.owner) or float(battle.siege.source.game_seconds) > world + RegionSaveSlot.clock_tolerance(world) or str(battle.get("mode", "")) not in ["cold_exact", "materializing", "live", "dematerializing", "committed-unbound"]:
 			return fail("INVALID_SIEGE_SOURCE", "原四階段 siege source／version／phase 未准入")
 	return {"ok": true}
 
@@ -111,12 +111,37 @@ static func queue_event(registry: Dictionary, identity: String, kind: String, at
 	registry.next_sequence = int(registry.next_sequence) + 1
 	return {"ok": true, "event": event, "duplicate": false}
 
+## 帳本整理 (2026-12-09): a completed evaluation is read again by one reader only, the formal replay, which starts its
+## hourly duty reviews at an owner's earliest evaluation in the books (TerrainLab._region_formal_duty_setup). Every hour up
+## to the owner's duty stamp (evaluation["duties:<owner>"].last_game_time) is refused by the review's own stamp gate,
+## so for each owner the newest evaluation at or before that stamp is kept as that start, and the completed ones before
+## it whose time is before `before` go. An owner without a stamp at or after one of his evaluations keeps all of them.
+## Pending events and every other kind stay. Returns how many rows went. Before, the list grew by a row an hour for every
+## bound Site for good (a registry over 65,536 events is refused), and each step read all of it several times.
+static func prune_completed_evaluations(registry: Dictionary, before: float) -> int:
+	var starts := {} # owner -> [his duty stamp, the newest evaluation time at or before it (-1 when none)]
+	for event: Dictionary in registry.events:
+		if event.kind != "evaluation": continue
+		var owner: String = event.owner
+		if not starts.has(owner):
+			var duty: Variant = registry.evaluation.get("duties:" + owner)
+			starts[owner] = [float(duty.get("last_game_time", -1.0)) if duty is Dictionary else -1.0, -1.0]
+		var pair: Array = starts[owner]
+		if float(event.at) <= float(pair[0]) and float(event.at) > float(pair[1]): pair[1] = float(event.at)
+	var kept: Array = []
+	for event: Dictionary in registry.events:
+		if event.kind == "evaluation" and event.status == "complete" and float(event.at) < before and float(event.at) < float(starts[event.owner][1]): continue
+		kept.append(event)
+	var removed: int = registry.events.size() - kept.size()
+	if removed > 0: registry.events = kept
+	return removed
+
 ## The one rule for "this event's time has been reached at world". The dispatcher
 ## (pending_at), the consumer (complete_event), the registry check and the
 ## checkpoint context validator (site_region_checkpoint.gd) all use it, so an
 ## event the dispatcher hands out can also be listed in a context at that world.
 static func reached(at: float, world: float) -> bool:
-	return at <= world + 0.00000001
+	return at <= world + RegionSaveSlot.clock_tolerance(world)
 
 static func pending_at(registry: Dictionary, world: float) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
@@ -162,7 +187,7 @@ static func validate_mode(value: Variant, owner: String, world: float) -> Dictio
 		return fail("REGION_MODE", "模式／來源／後端非法")
 	for field: String in ["game_seconds", "action_seconds", "tactical_until_action"]:
 		if not seconds(value[field]): return fail("REGION_MODE", "模式完成端點非法")
-	if float(value.game_seconds) > world + 0.00000001: return fail("REGION_MODE", "模式水印超前世界")
+	if float(value.game_seconds) > world + RegionSaveSlot.clock_tolerance(world): return fail("REGION_MODE", "模式水印超前世界")
 	if not value.activation.is_empty() and (str(value.activation.get("owner", "")) != owner or str(value.activation.get("mode", "")) != str(value.mode) or int(value.activation.get("mode_revision", -1)) != int(value.revision)):
 		return fail("REGION_MODE", "模式啟用收據來源不同")
 	return {"ok": true}
@@ -188,7 +213,7 @@ static func begin_permit(registry: Dictionary, owner: String, mode: String, gene
 	if not checked.ok: return checked
 	if str(value.mode) != mode or mode not in ["live", "cold_exact", "formula_active"] or int(value.generation) != generation or str(value.consumer) != consumer or value.activation.get("complete") != true:
 		return fail("REGION_PERMIT", "來源／模式／原 consumer 未准入")
-	if absf(float(value.game_seconds) - world) > 0.00000001 or absf(float(value.action_seconds) - action) > 0.00000001:
+	if absf(float(value.game_seconds) - world) > RegionSaveSlot.clock_tolerance(world) or absf(float(value.action_seconds) - action) > 0.00000001:
 		return fail("REGION_PERMIT", "原 consumer 與世界完成端點不同")
 	if not player_barrier(registry, world, held_player_death_ids).is_empty(): return fail("PLAYER_BARRIER", "玩家事件尚未處理，不能推新區間")
 	return {"ok": true, "owner": owner, "mode": mode, "mode_revision": int(value.revision), "generation": generation, "runtime_revision": int(registry.revision), "world_game_seconds": world, "action_seconds": action, "consumer": consumer, "backend": str(value.backend)}

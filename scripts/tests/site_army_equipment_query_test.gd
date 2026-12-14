@@ -1,4 +1,5 @@
 extends "res://scripts/tests/site_army_contact_source_test.gd"
+## 12/06 base only (Nekki approved the old-test retirement): not run on its own; other tests extend or load this file.
 ## GPU geometry test, not a new renderer or an interactive looting fixture.
 ## Run --group=0..3 for all 32 standard masks, 4 for weapons, 5 for armor history.
 

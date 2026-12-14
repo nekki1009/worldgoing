@@ -6,6 +6,8 @@ const ResidentWork = preload("res://scripts/terrain_lab/site_resident_work.gd")
 const ResidentMood = preload("res://scripts/terrain_lab/site_resident_mood.gd") # 平民 C6: grievance and slow work offline.
 const PersonSkills = preload("res://scripts/terrain_lab/person_skills.gd") # 技能 K1e: off-screen days train and speed work.
 const CoarseSocial = preload("res://scripts/terrain_lab/site_social.gd")
+const CaptiveAtlasSeed = preload("res://scripts/terrain_lab/captive_atlas_seed.gd") # Captive looks baked when the game was packed.
+const EquipmentAtlasReader = preload("res://scripts/terrain_lab/terrain_army_equipment_atlas.gd") # Read only: its bake in progress.
 const Calendar = preload("res://scripts/terrain_lab/site_calendar.gd")
 const RegionEntry = preload("res://scripts/region_lab/region_entry.gd")
 const TechnologyArtisans = preload("res://scripts/terrain_lab/site_technology_artisans.gd")
@@ -15,12 +17,48 @@ const MAX_ZOOM := 10.0
 const ZOOM_STEP := 1.20
 const ACTION_STEP := 1.0 / 120.0
 const ACTION_FRAME_BUDGET_USEC := 20000 # Leave rendering time while bounded catch-up repays slow frames.
+## 欠帳上限 (2026-12-09): the action time a live frame may still owe when its budget is spent; the rest is forgiven.
+## The backlog had no limit. A Site whose steps cost more real time than their own width (fast-forward in a town,
+## a large battle, a slow machine) owed more every frame, the debt was saved with the game (_action_time_remainder
+## is a Region Lab field) and was repaid later at the frame budget whatever speed the player had chosen: a 21-day
+## save carried 819 action seconds and, loaded and watched at x1, ran at 2.3 times that speed and 35 frames a
+## second for over ten minutes. Half a second still repays a hitch (a save, a bind) without anyone seeing it.
+## Only the budget's exit forgives: a caller that gives no budget (tests, replays) is owed every second it fed.
+const ACTION_BACKLOG_LIMIT := 0.5
 ## A cold Site's catch-up that is already PENDING continues while the world waits on it (input is refused, the Lab is
 ## frozen). A continuation from a world-open retry first reopens the whole world (about 3 s on a coast world), so a 20 ms
 ## slice turned a 714-step catch-up into about 140 reopens (7 minutes). The first call keeps the frame budget, so a
 ## catch-up still reports PENDING at once; each continuation runs a 250 ms slice.
 const COLD_REPLAY_CONTINUE_BUDGET_USEC := 250000
 const ACTION_TIME_EPSILON := 0.000000000001
+## A travelling party against the world clock: the party is carried to the interval's end, the clock is the sum of the steps and
+## may stand a last digit away (4.5e-13 at one game hour, 1.2e-10 after ten days; found 2026-11-25). As every other party check.
+## Past 2^26 s (day 776.7) a last digit is 1.49e-8: the game time is checked with RegionSaveSlot.clock_tolerance (2026-12-12).
+const PARTY_CLOCK_EPSILON := 0.00000001
+## How far one shared step may stand past one action step (1/30 s): the Region slot's own bound for the same width
+## (RegionSaveSlot preview and step, 1/30 + 1e-9). A Region step's width is the world fire clock's end minus its begin,
+## rounded to that clock, and the clock counts every step (one second for each second played at x1, about 96 s a game
+## day flat out): past 16384 s half a ULP of it is wider than ACTION_TIME_EPSILON. Found 2026-12-11: a village head's
+## world stood still on day 182, the step crossing 16384 s was 1/30 + 1.34e-12 and the Lab refused it and every step
+## after (INVALID_NATIVE_BEGIN_WINDOW); past 65536 s every 1/30 step rounds to 1/30 + 6.8e-12. 1e-9 holds until the
+## clock passes 2^42 s.
+const ACTION_WIDTH_EPSILON := 0.000000001
+## A step's clip at an action timer's end (a pending death, a movement, a knockout, a gate) is never narrower than
+## ACTION_WIDTH_EPSILON. A timer counts down by step widths read back from the clock, and a residue of it is a step that
+## moves no clock: past world second 2^24 a game ULP is 3.7e-9, and at x16 an action step of 1.4e-12 is 1.3e-9 game s.
+## Found 2026-12-14: on day 320 of a captain's soak world a villager's pending death was left 1.395e-12 s, every step
+## clipped to it, the joint interval made no world time (REGION_EVENT_PENDING) and the world stood still at every load.
+## A Region interval's game span against its action span (game = action * 60 * speed). Each end of each clock is held
+## to its own size, so each span carries up to a unit in the last place (ULP) of its ends, and the action one is 60 *
+## speed times wider in game seconds. The check allows twice both, over the old fixed 1e-8. Found 2026-12-12: past world
+## second 2^26 (day 776.7) one game ULP is 1.49e-8, the step crossing it was refused REGION_OWNER_CLOCK and a chief's
+## world stood still on day 776.
+const CLOCK_ULP_FACTOR := 2.220446049250313e-16 # 2^-52: |x| times this is at least one ULP of x.
+
+static func interval_span_tolerance(interval: Dictionary, speed: float) -> float:
+	var game := maxf(absf(float(interval.get("game_begin", 0.0))), absf(float(interval.get("game_end", 0.0))))
+	var action := maxf(absf(float(interval.get("action_begin", 0.0))), absf(float(interval.get("action_end", 0.0))))
+	return 0.00000001 + 2.0 * CLOCK_ULP_FACTOR * (game + SiteRuntime.game_seconds(action) * maxf(1.0, absf(speed)))
 ## Accumulated minute-phase drift admitted at a step's end (action seconds); see _region_owner_action_limit.
 const PHASE_BOUNDARY_TOLERANCE := 0.00000001
 const SIMULATION_SPEEDS: Array[float] = [0.5, 1.0, 2.0, 4.0]
@@ -63,6 +101,7 @@ var _fire_replay_epoch := ""
 var _fire_replay_keep_tactical := false
 var _fire_replay_segments: Array[Dictionary] = []
 var _fire_replay_boundaries: Array = [] # Per segment: the live action clock values A_0..A_n.
+var _fire_replay_averaged: Dictionary = {} # Segment index -> true: joined quiet rows standing on their average width.
 var _fire_replay_boundaries_unrecoverable := false # Legacy rows: exact path only, no quiet prefix.
 var _region_quiet_formal_steps: Array = [] # Live boundaries one quiet prefix replaces.
 var _fire_replay_segment_index := 0
@@ -225,6 +264,9 @@ func _region_original_ready() -> void:
 		set_meta(&"fire_lab_fixture", {"version": FIRE_LAB_FIXTURE_VERSION, "seed": 12345})
 		set_meta(&"fire_lab_boot", true)
 	crowd_startup_requested = not restore_only and CrowdSiteScript.requested()
+	# 2026-11-28 (Nekki 「好」): the captive looks a shipped scenario needs are copied into the user atlas cache before any
+	# Site opens, so the crowd does not bake them while the world is played. Once a process; headless never draws them.
+	if not restore_only and DisplayServer.get_name() != "headless": CaptiveAtlasSeed.seed()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	if not restore_only: RenderingServer.set_default_clear_color(Color("1d242b"))
 	renderer = TerrainRenderer.new()
@@ -1651,6 +1693,7 @@ func _action_elapsed_input(delta: float) -> float:
 func _process(delta: float) -> void:
 	_audio_exchange_prune()
 	if restore_only: return
+	_atlas_bake_pause()
 	var process_started := Time.get_ticks_usec() if combat_profile_enabled else 0
 	delta = _action_elapsed_input(delta)
 	_combat_profile_stage("process_input", process_started)
@@ -1671,6 +1714,8 @@ func _process(delta: float) -> void:
 		_combat_profile_stage("process_total", process_started)
 		return
 	var finish_started := Time.get_ticks_usec() if combat_profile_enabled else 0
+	# After every step of the frame (each path advances its ledgers and the Site clock by then); not while a point waits.
+	if site_controller != null and _region_point_pending.is_empty() and not site_controller.region_operation_pending(): _reanchor_supply_ledgers()
 	if site_controller != null:
 		site_controller.finish_tick()
 	_combat_profile_stage("finish_tick_outer", finish_started)
@@ -1689,6 +1734,48 @@ func _process(delta: float) -> void:
 	_combat_profile_stage("update_info_outer", info_started)
 	_combat_profile_stage("process_total", process_started)
 
+## Nekki 2026-11-28: a look baked while the world is played (a new equipment combination, or a scenario without a
+## shipped seed) pauses the game with 「圖集烘焙中」 and resumes when the bake ends, instead of slowing every frame for a
+## minute and freezing at its end. The bake itself runs on frame signals and finishes while the tree is paused. A pause
+## the player made himself is left as it is; a player who resumes during the bake is paused again.
+var _atlas_pause: Dictionary = {}
+
+func _atlas_bake_pause() -> void:
+	var baking := is_instance_valid(EquipmentAtlasReader._preparation)
+	if baking:
+		if DisplayServer.get_name() == "headless" or site_controller == null or terrain == null or terrain.site.is_empty() or not site_controller._boot_request.is_empty(): return
+		if _atlas_pause.is_empty():
+			_atlas_pause = {"owned": not bool(terrain.site.get("paused", false)), "overlay": _atlas_bake_overlay()}
+			print("ATLAS_BAKE_PAUSE start: the game pauses while a look is baked (already paused: %s)" % str(not bool(_atlas_pause.owned)))
+		if bool(_atlas_pause.owned) and not bool(terrain.site.get("paused", false)): site_controller.toggle_pause()
+		return
+	if _atlas_pause.is_empty(): return
+	if bool(_atlas_pause.owned) and terrain != null and not terrain.site.is_empty() and bool(terrain.site.get("paused", false)) and site_controller != null: site_controller.toggle_pause()
+	print("ATLAS_BAKE_PAUSE end: resumed %s" % str(_atlas_pause.owned))
+	if is_instance_valid(_atlas_pause.get("overlay")): _atlas_pause.overlay.queue_free()
+	_atlas_pause = {}
+
+func atlas_bake_paused() -> bool:
+	return not _atlas_pause.is_empty()
+
+func _atlas_bake_overlay() -> CanvasLayer:
+	var layer := CanvasLayer.new()
+	layer.name = "AtlasBakeOverlay"
+	layer.layer = 120
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_STOP
+	var panel := PanelContainer.new()
+	var label := Label.new()
+	label.text = "圖集烘焙中…\n新外觀第一次出現，烘好後自動繼續遊戲"
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 22)
+	panel.add_child(label)
+	center.add_child(panel)
+	layer.add_child(center)
+	add_child(layer)
+	return layer
+
 func change_simulation_speed(direction: int) -> float:
 	if site_controller != null and site_controller.sleeping(): site_controller.wake_up("醒來") # the speed keys wake a sleeper
 	var index := SIMULATION_SPEEDS.find(simulation_speed)
@@ -1699,6 +1786,16 @@ func change_simulation_speed(direction: int) -> float:
 	if site_controller != null:
 		site_controller.update_ui()
 	return simulation_speed
+
+## Perf (2026-12-07, the captain town at x16 headless): a fixed action quantum cut short by an endpoint (a game-minute
+## boundary, 1,440 a game day; a work retry, ~1,800) was resumed for its tail, so most minutes took three steps, and a
+## step costs ~25 ms whatever its width (5,880 steps, 148 s a game day). A cut step that begins and ends outside combat
+## time closes its quantum instead: the unpaid tail stays in the backlog and the next step is a fresh whole quantum, two
+## steps a minute (4,170 steps, 108 s). Combat time (the native combat clock with its siege and fire floors), and the
+## step in which it ends or starts, keep the open tail as before.
+## replay_site_to closes its replay quantum by the same rule, so a cold Site steps the live partition.
+func _close_cut_quantum() -> bool:
+	return terrain != null and _native_combat_left() <= 0.0
 
 # Insert on ORIGINAL TerrainLab. Replaces only _advance_action_time; its
 # original _advance_combat continues to own every fatigue/supply/death phase.
@@ -1715,6 +1812,7 @@ func _advance_action_time(delta: float, budget_usec: int = 0) -> void:
 		while _action_step_remaining > 0.0 or _action_time_remainder + ACTION_TIME_EPSILON >= step:
 			if _action_step_remaining == 0.0: _action_step_remaining = step
 			var requested_seconds: float = _action_step_remaining
+			var quiet_before: bool = _close_cut_quantum()
 			var source_before_step: TerrainData = terrain
 			var result: Dictionary = _advance_original_shared_step(requested_seconds)
 			if bool(result.get("completed", false)) and terrain != source_before_step: return
@@ -1729,9 +1827,12 @@ func _advance_action_time(delta: float, budget_usec: int = 0) -> void:
 					_action_step_remaining = 0.0
 				else:
 					_action_step_remaining -= consumed_seconds
-					# Float residue below the clock epsilon is the same completed quantum. Left in place, it is requested
-					# as a sub-representable step that makes no progress (site_ship_travel_test at game 3600 s).
-					if _action_step_remaining <= ACTION_TIME_EPSILON: _action_step_remaining = 0.0
+					# Float residue below the width epsilon is the same completed quantum. Left in place, it is requested
+					# as a sub-representable step that makes no progress (site_ship_travel_test at game 3600 s; the read-back
+					# widths past action second 16384 leave residues up to ACTION_WIDTH_EPSILON, 12/14).
+					if _action_step_remaining <= ACTION_WIDTH_EPSILON: _action_step_remaining = 0.0
+					# A step outside combat time at both ends closes the quantum an endpoint cut (_close_cut_quantum).
+					if _action_step_remaining > 0.0 and is_finite(consumed_seconds) and consumed_seconds > 0.0 and quiet_before and _close_cut_quantum(): _action_step_remaining = 0.0
 			if str(result.get("status", "")) in ["FIRE_SYNC_PENDING", "REGION_EVENT_PENDING"]: return
 			if not bool(result.get("ok", false)):
 				if site_controller != null: site_controller.show_result(result)
@@ -1740,6 +1841,8 @@ func _advance_action_time(delta: float, budget_usec: int = 0) -> void:
 			if (is_inside_tree() and get_tree().paused) or bool(terrain.site.get("paused", false)):
 				return
 			if deadline > 0 and Time.get_ticks_usec() >= deadline:
+				# The open tail of a cut step is part of the backlog (_region_action_clock_valid) and far under the limit.
+				_action_time_remainder = minf(_action_time_remainder, maxf(ACTION_BACKLOG_LIMIT, _action_step_remaining))
 				return
 		return
 	# Retain the existing nonfixed 120 Hz mode's render-boundary fraction.
@@ -1771,7 +1874,7 @@ func _audio_original_shared_step(elapsed: float, replay_target: float = -1.0,
 		return SiteRuntime.fail("NO_SITE", "原 Site 尚未還原")
 	if not is_finite(elapsed) or elapsed <= 0.0 or not is_finite(simulation_speed) or simulation_speed <= 0.0:
 		return SiteRuntime.fail("INVALID_TIME", "原共同步進時間非法")
-	if elapsed > (EXCHANGE_ACTION_STEP if exchange_enabled else ACTION_STEP) + ACTION_TIME_EPSILON:
+	if elapsed > (EXCHANGE_ACTION_STEP if exchange_enabled else ACTION_STEP) + ACTION_WIDTH_EPSILON:
 		return SiteRuntime.fail("INVALID_TIME", "呼叫者須提供一個原共同步進")
 	var party_body := terrain.has_meta(&"region_party_owner")
 	if party_body and not _region_owner_interval_active:
@@ -1852,6 +1955,12 @@ func _audio_original_shared_step(elapsed: float, replay_target: float = -1.0,
 	if bool(permit.get("cold_fire_active", false)): pre_step_combat_left = maxf(pre_step_combat_left, elapsed)
 	if _siege_tactical_active(): pre_step_combat_left = maxf(pre_step_combat_left, 10.0)
 	if fire_active_at_start: pre_step_combat_left = maxf(pre_step_combat_left, SiteRuntime.COMBAT_GRACE)
+	# The native crowd's combat clock is this Site's own countdown in every step (_native_combat_left). The joint Region
+	# interval's tactical share below is at most the interval's own width and shared by the whole world: handed to the
+	# native it left 0 at the end of a whole step, and the native ran the Site's combat mechanics (run fatigue, recovery,
+	# knockouts, bleeding, capture, morale) at the world rate, 60 times the rate decided for TCM (M2 A, M3 A; found
+	# 2026-11-24, run fatigue measured 0.1 against 0.001667 per game second). The share stays in the clock journal.
+	var native_combat_left := pre_step_combat_left
 	if region_callers:
 		region_request_slot = site_controller.region_slot
 		pre_prof = _combat_profile_stage("pre_misc", pre_prof)
@@ -1887,10 +1996,21 @@ func _audio_original_shared_step(elapsed: float, replay_target: float = -1.0,
 			var early_limit: float = site_controller.Settlement.capture_interval_limit(terrain, early_sample, early_window)
 			if early_limit > ACTION_TIME_EPSILON and early_limit < early_window - ACTION_TIME_EPSILON:
 				elapsed = RegionSaveSlot.GameplayClock.action_for_game(early_limit, simulation_speed, minf(elapsed, pre_step_combat_left))
-		native_begin = _prepare_native_begin_shared_window(elapsed, pre_step_combat_left)
+		var ticket: Dictionary = _native_begin_preview_ticket
+		if not ticket.is_empty() and float(ticket.maximum) == elapsed and float(ticket.combat_begin) == native_combat_left and is_same(_native_begin_shared_window_prepared, ticket.result):
+			_native_begin_preview_ticket = {}
+			native_begin = ticket.result
+		else:
+			if not ticket.is_empty(): _clear_shared_work_step()
+			native_begin = _prepare_native_begin_shared_window(elapsed, native_combat_left)
 		if not native_begin.ok: return _region_preflight_failure(region_originals, native_begin)
 		elapsed = float(native_begin.action_seconds)
-		pre_step_combat_left = float(native_begin.combat_begin)
+		native_combat_left = float(native_begin.combat_begin)
+		# The journal's share takes a volley fired in this window as before; outside Region steps it is the one clock.
+		if region_callers or not fire_replay_interval.is_empty():
+			var volley: PackedFloat64Array = native_begin.ranged.preview
+			for offset: int in range(0, volley.size(), 10): pre_step_combat_left = maxf(pre_step_combat_left, float(volley[offset + 9]))
+		else: pre_step_combat_left = native_combat_left
 	shared_prof = _combat_profile_stage("shared_native_begin_prepare", shared_prof)
 	# Classify/clip before the first body/work mutation. All consumers below
 	# receive exactly the same accepted original action and game interval.
@@ -1937,12 +2057,12 @@ func _audio_original_shared_step(elapsed: float, replay_target: float = -1.0,
 		var pending_game_seconds := float(window.pending)
 		var time_tolerance := maxf(0.00000001, pending_game_seconds * 0.000000001)
 		if completed_game_seconds - pending_game_seconds > time_tolerance:
-			return _region_preflight_failure(region_originals, SiteRuntime.fail("INVALID_TIME", "補算原步進超過固定目標"))
+			return _region_preflight_failure(region_originals, SiteRuntime.fail("INVALID_TIME", "補算原步進超過固定目標 %.15f > %.15f (%s)" % [completed_game_seconds, pending_game_seconds, str(terrain.site.get("id", ""))]))
 		completed_game_seconds = minf(completed_game_seconds, pending_game_seconds)
 	if formula_interval:
 		if not replaying or not _region_owner_interval_active or fire_replay_interval.is_empty(): return _region_preflight_failure(region_originals, SiteRuntime.fail("REGION_FORMULA_CONTRACT"))
 		region_interval = fire_replay_interval.duplicate(true)
-		if absf(completed_game_seconds - (float(region_interval.game_end) - float(region_interval.game_begin))) > 0.00000001: return _region_preflight_failure(region_originals, SiteRuntime.fail("REGION_FORMULA_CLOCK"))
+		if absf(completed_game_seconds - (float(region_interval.game_end) - float(region_interval.game_begin))) > interval_span_tolerance(region_interval, simulation_speed): return _region_preflight_failure(region_originals, SiteRuntime.fail("REGION_FORMULA_CLOCK"))
 	if not native_begin.is_empty() and (elapsed != float(native_begin.action_seconds) or absf(completed_game_seconds - float(native_begin.game_seconds)) > maxf(0.00000001, float(native_begin.game_seconds) * 0.000000001)):
 		return _region_preflight_failure(region_originals, SiteRuntime.fail("NATIVE_BEGIN_WINDOW_CHANGED", "action %.17f/%.17f game %.17f/%.17f speed %s" % [elapsed,
 			float(native_begin.action_seconds), completed_game_seconds, float(native_begin.game_seconds), str(simulation_speed)]))
@@ -1991,7 +2111,7 @@ func _audio_original_shared_step(elapsed: float, replay_target: float = -1.0,
 	if not replaying and not _shared_movement_prepared: _advance_movement_input()
 	_combat_profile_stage("movement_input", movement_started)
 	var combat_prof: int = Time.get_ticks_usec() if combat_profile_enabled else 0
-	_advance_combat(elapsed, pre_step_combat_left)
+	_advance_combat(elapsed, native_combat_left if not native_begin.is_empty() else pre_step_combat_left)
 	shared_prof = _combat_profile_stage("advance_combat", combat_prof)
 	_fatigue_work_seconds.clear()
 	fault = site_controller.original_step_fault_guard()
@@ -2070,8 +2190,11 @@ func _fire_replay_consume_step(result: Dictionary) -> void:
 ## Lab advances by action_end - action_begin. Rebuild the same values by the same
 ## sum from an exact live value (the Site watermark, then each row end). The
 ## rebuilt step must land bit-exactly on the row end; otherwise refuse.
-func _fire_replay_build_boundaries(segments: Array[Dictionary], start_action: float) -> Dictionary:
+## `averaged`: this replay is a long absence's (settled by day and hour steps), so a quiet row that compaction joined from
+## rows of other widths (RegionSaveSlot.compact_fire_journal) may stand on its average width; its ends are exact.
+func _fire_replay_build_boundaries(segments: Array[Dictionary], start_action: float, averaged: bool = false) -> Dictionary:
 	var result: Array = []
+	var joined := {}
 	var begin := start_action
 	for index: int in segments.size():
 		var segment: Dictionary = segments[index]
@@ -2084,19 +2207,52 @@ func _fire_replay_build_boundaries(segments: Array[Dictionary], start_action: fl
 			begin = end
 			continue
 		var found: Array = []
-		for width: float in [EXCHANGE_ACTION_STEP, ACTION_STEP, (end - begin) / steps]:
+		# A joined quiet row (_join_quiet_segments) has no live width to find: its rows were cut in different places (28 and
+		# 32 game s at x16 where a 32-second step meets a minute 32 s into it), and an even run of them can sum to a uniform
+		# width exactly. Taken for live steps, those steps crossed a minute the live steps never crossed and the formal
+		# step refused the row for good (REGION_OWNER_UNCLIPPED_ENDPOINT: a band's lair stood the world still, 2026-12-09).
+		var widths: Array = [] if averaged and bool(segment.get("joined", false)) else [EXCHANGE_ACTION_STEP, ACTION_STEP, (end - begin) / steps]
+		for width: float in widths:
 			var values: Array = [begin]
 			var at := begin
 			for _step: int in steps:
 				at += width
 				values.append(at)
 			if at != end: continue
-			if not found.is_empty() and found != values: return SiteRuntime.fail("REPLAY_STEP_UNRECOVERABLE", "ambiguous width")
+			if not found.is_empty() and found != values:
+				if averaged: continue # the live width found first stands
+				return SiteRuntime.fail("REPLAY_STEP_UNRECOVERABLE", "ambiguous width")
 			found = values
+		if found.is_empty() and averaged and (float(segment.get("tactical_seconds", 0.0)) == 0.0 or bool(segment.get("joined", false))):
+			for step: int in steps + 1: found.append(begin + (end - begin) * float(step) / float(steps))
+			found[0] = begin
+			found[steps] = end
+			joined[index] = true
 		if found.is_empty(): return SiteRuntime.fail("REPLAY_STEP_UNRECOVERABLE", "no live width reproduces the row end")
 		result.append(found)
 		begin = end
-	return SiteRuntime.ok("", {"boundaries": result})
+	return SiteRuntime.ok("", {"boundaries": result, "averaged": joined})
+
+## Neighbouring quiet segments (no tactical time, the same speed) that end before `before_game`, joined. A segment that
+## took in another is marked `joined`: it stands on its average width (_fire_replay_build_boundaries).
+## `tactical`: segments with tactical time join too, their tactical time summed (a Site with no fire of its own: the hour
+## steps of its long absence settle the world's tactical time elsewhere as quiet time, as they already did with a row of
+## several such steps). Kept apart, every such row of one step was an exact step: a village nobody had opened for 59
+## days took 4,699 of them, about 250 s with the world clock standing (2026-12-10, a band's raid on it).
+static func _join_quiet_segments(segments: Array[Dictionary], before_game: float, tactical: bool = false) -> Array[Dictionary]:
+	var joined: Array[Dictionary] = []
+	for segment: Dictionary in segments:
+		var last: Dictionary = joined.back() if not joined.is_empty() else {}
+		if not last.is_empty() and float(segment.game_end) <= before_game and (tactical or float(last.tactical_seconds) == 0.0 and float(segment.tactical_seconds) == 0.0) \
+				and float(last.scale) == float(segment.scale):
+			last["tactical_seconds"] = float(last.tactical_seconds) + float(segment.tactical_seconds)
+			last["last_sequence"] = int(segment.last_sequence)
+			last["action_end"] = float(segment.action_end)
+			last["game_end"] = float(segment.game_end)
+			last["steps"] = int(last.steps) + int(segment.steps)
+			last["joined"] = true
+		else: joined.append(segment.duplicate())
+	return joined
 
 ## One exact replay step. A formal replay reproduces the live cold owner bit for
 ## bit, and live drives that owner by advance_region_cold_stages: the same original
@@ -2104,16 +2260,30 @@ func _fire_replay_build_boundaries(segments: Array[Dictionary], start_action: fl
 ## boundary the interval's clock width overshoots by ulps). It keeps this replay's
 ## own target so pending time is still measured. Every other replay is unchanged.
 func _fire_replay_exact_step(action_step: float, target: float, interval: Dictionary) -> Dictionary:
+	# A joined quiet row has no live steps to be reproduced: its steps replay as any cold step does, cut where a person's work
+	# or fatigue ends (the formal path below refuses a step it would have to cut).
 	if _region_cold_formal.is_empty() or interval.is_empty():
 		return _advance_original_shared_step(action_step, target, interval)
+	if _fire_replay_averaged.has(_fire_replay_segment_index):
+		var plain := _advance_original_shared_step(action_step, target, interval)
+		if plain.get("ok", false) and plain.get("completed", false) and not _region_point_pending.is_empty():
+			var closed := consume_region_point(false)
+			if not closed.get("ok", false) or not closed.get("complete", false): return closed
+		return plain
 	var guarded := _region_original_interval_guard(interval)
 	if not guarded.ok: return guarded
 	var elapsed := float(interval.action_end) - float(interval.action_begin)
 	if _region_owner_action_limit(elapsed, float(interval.tactical_seconds)) + ACTION_TIME_EPSILON < elapsed:
+		_explain_refusal("REGION_OWNER_UNCLIPPED_ENDPOINT", "replay %.9f" % float(interval.game_begin), {"interval": interval.duplicate(), "elapsed": elapsed, "segment": _fire_replay_segment_index,
+			"limit": _region_owner_action_limit(elapsed, float(interval.tactical_seconds)), "timers": _owner_timer_parts(elapsed, float(interval.tactical_seconds))})
 		return SiteRuntime.fail("REGION_OWNER_UNCLIPPED_ENDPOINT")
 	_region_owner_interval_active = true
 	_region_formula_active = false # advance_region_cold_stages: suppress_melee false.
-	var result := _advance_original_shared_step(elapsed, target, interval, not (crowd_site != null and crowd_site.active))
+	# A native step that work or fatigue cuts inside the interval goes on to the interval's end, as live's does: the next
+	# piece is no interval of its own, and the guard above refused it (REGION_OWNER_FIRE_SOURCE; found 2026-11-25, a
+	# settlement whose residents work its fields could not be opened after a day).
+	var native: bool = crowd_site != null and crowd_site.active
+	var result := _advance_native_region_interval(interval, target) if native else _advance_original_shared_step(elapsed, target, interval, true)
 	_region_owner_interval_active = false
 	# Live then finishes this cold owner's point with consume_region_point(false)
 	# (_finish_original_cold_region_points); the replay finishes it the same way.
@@ -2192,12 +2362,19 @@ func replay_site_to(target_game_seconds: float, budget_usec: int = 0, max_steps:
 	_replay_target = target_game_seconds
 	var deadline := Time.get_ticks_usec() + budget_usec if budget_usec > 0 else 0
 	var completed_steps := 0
-	var pending := _replay_pending_residue(float(window.pending))
+	var pending := _replay_pending_residue(float(window.pending), target_game_seconds)
 	while pending > 0.0:
 		_region_formal_duty_due(_replay_target - pending)
 		var fire_interval := _next_fire_replay_interval() if _fire_replay_tracking else {}
 		if _fire_replay_tracking and fire_interval.is_empty():
-			return SiteRuntime.fail("MISSING_FIRE_HISTORY", "Site 尚有共同時間欠秒，但原火攻 journal 已耗盡")
+			# The journal is used up with the Site clock within the clock agreement of its target (the Site's minute and phase
+			# accumulators drift from the world clock): the replay is complete. Found 2026-11-26: 1e-9 s was left at 90120 s,
+			# one step partition in a few (parallel runs only), and the raided village could not be opened.
+			if pending <= _replay_clock_agreement_tolerance():
+				pending = 0.0
+				break
+			var last_row: Dictionary = _fire_replay_segments.back() if not _fire_replay_segments.is_empty() else {}
+			return SiteRuntime.fail("MISSING_FIRE_HISTORY", "Site 尚有共同時間欠秒 %.9f（目標 %.6f，Site %.6f），但原火攻 journal 已耗盡：%d 段，第 %d 段第 %d 步，末段 game %.6f..%.6f action %.6f..%.6f，cursor %.9f，partial %.9f" % [pending, _replay_target, SiteRuntime.now(terrain) * 60.0, _fire_replay_segments.size(), _fire_replay_segment_index, _fire_replay_segment_offset, float(last_row.get("game_begin", -1.0)), float(last_row.get("game_end", -1.0)), float(last_row.get("action_begin", -1.0)), float(last_row.get("action_end", -1.0)), fire_action_cursor, _fire_replay_partial_cursor])
 		# Recreate the world-wide tactical permit recorded by this original interval.
 		if _fire_replay_tracking:
 			SiteRuntime.start_combat(terrain.site, float(fire_interval.tactical_seconds))
@@ -2212,7 +2389,7 @@ func replay_site_to(target_game_seconds: float, budget_usec: int = 0, max_steps:
 			simulation_speed = float(fire_interval.scale)
 			var journal_game_seconds := SiteRuntime.game_seconds(action_step) * simulation_speed # TCM: one Site rate
 			var site_game_seconds := SiteRuntime.game_seconds(action_step, combat_left) * simulation_speed
-			var tolerance := maxf(0.00000001, journal_game_seconds * 0.000000001)
+			var tolerance := maxf(maxf(0.00000001, journal_game_seconds * 0.000000001), interval_span_tolerance(fire_interval, simulation_speed))
 			if absf(journal_game_seconds - (float(fire_interval.game_end) - float(fire_interval.game_begin))) > tolerance \
 					or absf(site_game_seconds - journal_game_seconds) > tolerance \
 					or absf(fire_action_cursor - float(fire_interval.action_begin)) > 0.00000001:
@@ -2233,19 +2410,22 @@ func replay_site_to(target_game_seconds: float, budget_usec: int = 0, max_steps:
 			return SiteRuntime.fail("INVALID_TIME", "原補算時間不可表示")
 		if retained_quantum and _replay_action_step_remaining == 0.0:
 			_replay_action_step_remaining = action_step
+		var replay_quiet_before: bool = retained_quantum and _close_cut_quantum()
 		var result := _fire_replay_exact_step(action_step, _replay_target, fire_interval)
 		# A completed body is consumed even if its AFTER publisher reports a fault.
 		if retained_quantum and bool(result.get("completed", false)):
 			_replay_action_step_remaining -= float(result.get("action_seconds", action_step))
 			# The same residue rule as the live quantum (found 2026-11-13: an epsilon tail made a zero-width replay step that
 			# re-settled the capture endpoint forever, CLOCK_CONTRACT REGION_EVENT_PENDING).
-			if _replay_action_step_remaining <= ACTION_TIME_EPSILON: _replay_action_step_remaining = 0.0
+			if _replay_action_step_remaining <= ACTION_WIDTH_EPSILON: _replay_action_step_remaining = 0.0
+			# The live rule: outside combat time an endpoint closes the quantum it cut (_close_cut_quantum).
+			if _replay_action_step_remaining > 0.0 and float(result.get("action_seconds", action_step)) > 0.0 and replay_quiet_before and _close_cut_quantum(): _replay_action_step_remaining = 0.0
 		if not bool(result.get("ok", false)): return result
 		if not result.has("pending"):
 			return SiteRuntime.fail("CLOCK_CONTRACT", "補算步進未完成且無欠秒：" + str(result.get("status", "")))
 		if _fire_replay_tracking: _fire_replay_consume_step(result)
 		completed_steps += 1
-		pending = _replay_pending_residue(float(result.pending))
+		pending = _replay_pending_residue(float(result.pending), _replay_target)
 		if pending > 0.0 and ((max_steps > 0 and completed_steps >= max_steps) or (deadline > 0 and Time.get_ticks_usec() >= deadline)):
 			return SiteRuntime.ok("原地點仍有補算欠秒", {"status": "PENDING", "target": _replay_target,
 				"pending": pending, "steps": completed_steps, "data": terrain})
@@ -2254,7 +2434,7 @@ func replay_site_to(target_game_seconds: float, budget_usec: int = 0, max_steps:
 		var final_settlement: Dictionary = terrain.site.get("fire_settlement", {})
 		if not final_interval.is_empty() or int(final_settlement.get("sequence", -1)) != _fire_replay_end_sequence \
 				or absf(float(final_settlement.get("action_seconds", -1.0)) - _fire_replay_end_action) > 0.00000001 \
-			or absf(float(final_settlement.get("game_seconds", -1.0)) - _fire_replay_end_game) > 0.00000001:
+			or absf(float(final_settlement.get("game_seconds", -1.0)) - _fire_replay_end_game) > RegionSaveSlot.clock_tolerance(_fire_replay_end_game):
 			return SiteRuntime.fail("CLOCK_CONTRACT", "冷火場未消費完整固定 journal 端點")
 	_region_formal_duty_due(target_game_seconds)
 	var parent: TerrainLab = get_parent() as TerrainLab
@@ -2301,10 +2481,15 @@ func _replay_clock_agreement_tolerance() -> float:
 	var clock := absf(SiteRuntime.now(terrain) * 60.0) if terrain != null else 0.0
 	return maxf(maxf(0.00000001, clock * 0.000000001), _replay_completion_tolerance())
 
-func _replay_pending_residue(pending: float) -> float:
+func _replay_pending_residue(pending: float, clock: float = 0.0) -> float:
 	# Clipped fixed steps can leave a float residue below one ACTION_TIME_EPSILON
 	# of action time; it cannot be stepped, so it counts as complete.
-	var tolerance: float = SiteRuntime.game_seconds(ACTION_TIME_EPSILON, float(terrain.site.get("combat_left", 0.0))) * simulation_speed
+	# So can a residue of a few ULPs of the game clock it is measured at (clock * 1e-15 is 4.5 to 9 ULPs). Found
+	# 2026-12-10 in a 60-day soak: a raid fought at x1 left a cold original Site's settlement watermark one ULP
+	# (4.66e-10 s at 3,980,940 s) below the world clock. The x1 tolerance above is 6e-11 s, so the interval guard
+	# refused REGION_OWNER_SOURCE every frame and the world stood still.
+	var tolerance: float = maxf(SiteRuntime.game_seconds(ACTION_TIME_EPSILON, float(terrain.site.get("combat_left", 0.0))) * simulation_speed,
+		absf(clock) * 0.000000000000001)
 	return 0.0 if pending <= tolerance else pending
 
 func _advance_combat(delta: float, combat_clock: float = -1.0) -> void:
@@ -2322,8 +2507,14 @@ func _advance_combat(delta: float, combat_clock: float = -1.0) -> void:
 	if combat_clock < 0.0:
 		combat_clock = float(terrain.site.get("combat_left", 0.0)) if terrain != null else 0.0
 	var remaining := delta
+	var substep: float = EXCHANGE_ACTION_STEP if exchange_enabled else ACTION_STEP
 	while remaining > ACTION_TIME_EPSILON:
-		var elapsed := minf(remaining, EXCHANGE_ACTION_STEP if exchange_enabled else ACTION_STEP)
+		# A Region step's width is the world fire clock's end minus its begin, and it can round past a whole step by up to
+		# ACTION_WIDTH_EPSILON (see there): that width is one step. Cut at the whole step, its rounding was run as a second
+		# step of a few 1e-12 s that has no width on the clock and no native work point, and the crowd Site refused it
+		# (CLOCK_NOT_READY at _finish_native_checked_body_prefixes). Found 2026-12-11: two worlds stood still on days 363
+		# and 364 at the step crossing 32768 s (1/30 + 3.15e-12); past 65536 s every whole step rounds past 1/30.
+		var elapsed := remaining if remaining <= substep + ACTION_WIDTH_EPSILON else substep
 		remaining -= elapsed
 		var fire_action_begin := fire_action_cursor
 		var completed_fire_end := fire_action_begin + elapsed
@@ -2657,6 +2848,74 @@ func resolve_structure_change(result: Dictionary) -> void:
 		combat_movement_coordinator.request_occupancy_rebuild()
 	queue_redraw()
 
+const SustainLedger = preload("res://scripts/terrain_lab/site_sustain.gd")
+## The supply ledgers and the Site clock take the same accepted windows, but the minute clock drops a window under 1e-8
+## minutes and closes a minute within 1e-8 minutes of its end (SiteRuntime.advance), and a ledger adds each window to a
+## large absolute time (at + seconds: ~3e-11 s of rounding at 4e5 s). A town at x16 cut runs of windows that short (an
+## action residue to an exchange query boundary, 2.4e-10 action s) and its ledgers ran 4.6e-5 s ahead in some 40 frames,
+## up to 1.2e-6 s a frame: every later save was refused (供養時鐘超前 Site; found 2026-11-28, 選現成人物 captain in
+## 溪前鎮, day 2). So after a frame's steps a ledger within LEDGER_CLOCK_TOLERANCE (5e-6 s, half the save's 1e-5 s) of
+## the Site clock reads it, as a Region frame's ledgers read its frame clock (_region_advance_original_party_body). It
+## never moves a ledger across a meal: the new time keeps every cohort's meal_until at or after it and within its next
+## meal (SiteSustain.validate), and stays in the same meal period, else the ledger waits for the next frame.
+const LEDGER_CLOCK_TOLERANCE := 0.000005
+
+## The live Site's minute clock drops what is left under its 1e-8 minute floor at the end of every step (SiteRuntime.advance,
+## so that no step is left a piece too small to take); a cold Site's clock is the accepted interval end at every native
+## frame. Unanchored, the live Site's drops add up (2.1e-4 game s after eight days of a village head's world, 2026-12-04):
+## its steps then end past the world's minute, a cold Site replaying that journal interval refuses it
+## REGION_OWNER_UNCLIPPED_ENDPOINT, retries it for ever, and the world stands still. At each completed point the live
+## Site's clock reads the point's world end when it lags by no more than SITE_CLOCK_SNAP and stays in the same minute (a
+## minute's own events are never skipped; the next point reads it). Supply ledgers follow it (_reanchor_supply_ledgers).
+const SITE_CLOCK_SNAP := 0.001
+
+func _reanchor_site_clock(game_end: float) -> void:
+	if terrain == null or terrain.site.is_empty() or not is_finite(game_end) or game_end < 0.0: return
+	if site_controller == null or site_controller.region_slot == null: return
+	var minute := int(terrain.site.get("minute", 0))
+	var site_game := (float(minute) + float(terrain.site.get("phase", 0.0))) * 60.0
+	var lag := game_end - site_game
+	if lag <= 0.0 or lag > SITE_CLOCK_SNAP: return
+	var fields := _region_party_clock_fields(game_end)
+	if int(fields[0]) != minute: return
+	terrain.site["phase"] = float(fields[1])
+
+## A cold Site's replay continues its journal from the fire settlement's clock. A saved minute clock off that clock by more
+## than float residue (12/14: 7.4e-7 game s ahead, saved while the world stood still at a refused step) put every replayed
+## minute boundary inside a step the live owner had ended on it: REGION_OWNER_UNCLIPPED_ENDPOINT at every bind, and the
+## reloaded world stood still again. A gap over PHASE_BOUNDARY_TOLERANCE and within SITE_CLOCK_SNAP, in the same minute,
+## reads the settlement's clock (either side; a minute's own events are never skipped), and the supply ledgers follow.
+## Smaller residues, which the live owner carried too, stay.
+func _anchor_replay_clock(game_seconds: float) -> void:
+	if terrain == null or terrain.site.is_empty() or not is_finite(game_seconds) or game_seconds < 0.0: return
+	var minute := int(terrain.site.get("minute", 0))
+	var site_game := (float(minute) + float(terrain.site.get("phase", 0.0))) * 60.0
+	var gap := absf(game_seconds - site_game)
+	if gap <= PHASE_BOUNDARY_TOLERANCE or gap > SITE_CLOCK_SNAP: return
+	var fields := _region_party_clock_fields(game_seconds)
+	if int(fields[0]) != minute: return
+	terrain.site["phase"] = float(fields[1])
+	_reanchor_supply_ledgers()
+
+func _reanchor_supply_ledgers() -> void:
+	if terrain == null or terrain.site.is_empty(): return
+	var site_seconds := (float(terrain.site.get("minute", 0)) + float(terrain.site.get("phase", 0.0))) * 60.0
+	for supply: Variant in terrain.site.get("team_supply", {}).values():
+		if supply is Dictionary and supply.get("sustain") is Dictionary: _reanchor_supply_ledger(supply.sustain, site_seconds)
+	for personal: Variant in terrain.site.get("person_supply", {}).values():
+		if personal is Dictionary: _reanchor_supply_ledger(personal, site_seconds)
+
+static func _reanchor_supply_ledger(sustain: Dictionary, site_seconds: float) -> void:
+	var at: Variant = sustain.get("at")
+	if not (at is float or at is int) or float(at) == site_seconds or absf(float(at) - site_seconds) > LEDGER_CLOCK_TOLERANCE: return
+	if floorf(float(at) / SustainLedger.MEAL) != floorf(site_seconds / SustainLedger.MEAL): return
+	var next_meal: float = SustainLedger._next_meal(site_seconds)
+	for cohort: Variant in sustain.get("cohorts", []):
+		if not cohort is Dictionary: return
+		var until: Variant = cohort.get("meal_until")
+		if not (until is float or until is int) or float(until) < site_seconds or float(until) > next_meal + SustainLedger.EPS: return
+	sustain["at"] = site_seconds
+
 ## `seconds` is world game time (meals, supply, work, person actions); `tactical` the combat-mechanics clock for a
 ## present actor's own fatigue outside work (TCM M3). A negative `tactical` derives it from the Site's combat flag.
 func _advance_fatigue(seconds: float, accepted_prefix_only: bool = false, tactical: float = -1.0) -> void:
@@ -2985,7 +3244,10 @@ func _exchange_rest_threat(cell: Vector2i, faction: int, candidates: Dictionary)
 		var teams: Array[TerrainArmy] = []
 		for team: TerrainArmy in combat_armies:
 			if team.combat_enabled and team.faction_id != faction: teams.append(team)
-		candidates[faction] = {"actors": actor_cells, "ships": ship_cells, "teams": teams, "probes": {}}
+		# 2026-11-27 (town frame time): with no awake actor, aboard body or combat team of another faction every probe below
+		# reads false; such a snapshot answers at once (a 37-person town spent 1.3 ms a frame probing 145 empty cells per worker).
+		candidates[faction] = {"actors": actor_cells, "ships": ship_cells, "teams": teams, "probes": {},
+			"quiet": actor_cells.is_empty() and ship_cells.is_empty() and teams.is_empty()}
 	if not candidates.has("flight_cells"):
 		var flight_cells := {}
 		for source: Node2D in _ranged_owners():
@@ -2996,6 +3258,7 @@ func _exchange_rest_threat(cell: Vector2i, faction: int, candidates: Dictionary)
 		candidates["flight_cells"] = flight_cells
 	if candidates.flight_cells.has(cell): return true
 	var snapshot: Dictionary = candidates[faction]
+	if bool(snapshot.get("quiet", false)): return false
 	var probes: Dictionary = snapshot.probes
 	for distance in range(9):
 		for dx in range(-distance, distance + 1):
@@ -3975,6 +4238,12 @@ func _siege_person_sweep_candidate(person: Dictionary, sweep_bounds: Rect2) -> b
 		# Original Actors keep their live/foot route. Do not pre-sample a mounted
 		# Actor just to discover that its bound must fall back.
 		if native_owner.crowd_site == null or native_owner.crowd_site._actors.has(int(person.id)): return true
+		# Every body lies within the established 256-pixel broad phase around its contact origin (ground + surface offset,
+		# the same point _siege_contact_inputs returns; SourceBounds.FALLBACK). Outside it no pose can touch the sweep, so
+		# reject before sampling the pose: ~100 people per sweep cost ~40 ms on each frame a bolt flew (2026-12-06).
+		if unit >= 0:
+			var ground: Vector2 = person.ground
+			if not sweep_bounds.grow(FIRE_DEFERRED_BODY_REACH + 1.0).has_point(ground + terrain.surface_visual_offset_at(ground)): return false
 		inputs = native_owner._siege_contact_inputs(unit)
 		if inputs.has("actor"): return true
 		source = inputs.get("source")
@@ -6159,7 +6428,21 @@ func _region_advance_original_cold_site(data: TerrainData, target_seconds: float
 			_cold_replay_lab.free()
 			_cold_replay_lab = null
 			return restored
+		# 時間與氣候 TC9: the world's climate switch reaches a Site at its bind through the slot's registry (bind_terrain). A
+		# replay Lab has no slot, so the body it completed lacked the switch, and the cold owner bound from that body added
+		# it to a hash-checked region snapshot: CORRUPT_REGION_SNAPSHOT inside the bind, retried silently every frame (found
+		# 2026-11-24: no NPC party could enter a scenario Site unopened since the birth). The replay Lab's own bound body
+		# takes the switch here, after its bind; the source body stays untouched (its selected bind proof reads it).
+		var world_registry: Variant = site_controller.region_slot.control.get("faction_registry", {}) if site_controller != null and site_controller.region_slot != null else {}
+		if _cold_replay_lab.terrain != null and not _cold_replay_lab.terrain.site.has("climate_enabled") and world_registry is Dictionary and world_registry.get("climate") is Dictionary and world_registry.climate.get("enabled") == true:
+			_cold_replay_lab.terrain.site["climate_enabled"] = true
+		# 公式遠征 (Nekki 2026-11-25 B): what bands took from this Site while nobody looked leaves it on the day of the raid
+		# (the hour steps of a long absence), the rest after its catch-up. The replay Lab's own body changes; the source body
+		# stays untouched.
+		if site_controller != null and site_controller.region_slot != null and _cold_replay_lab.terrain != null:
+			_cold_replay_lab._coarse_raids = SiteController.BanditFormula.debts(site_controller.region_slot, identity).rows
 		_cold_replay_lab._fire_replay_tracking = data.site.has("fire_settlement")
+		if _cold_replay_lab._fire_replay_tracking: _cold_replay_lab._anchor_replay_clock(float(data.site.fire_settlement.get("game_seconds", -1.0)))
 		_cold_replay_lab._fire_replay_epoch = str(data.site.get("fire_settlement", {}).get("epoch", ""))
 		var indexed_fire_site: Dictionary = site_controller.region_slot.control.get("fire_clock", {}).get("index", {}).get(identity, {}) if _cold_replay_lab._fire_replay_tracking else {}
 		_cold_replay_lab._fire_replay_keep_tactical = bool(indexed_fire_site.get("fire_active", false)) or _cold_replay_lab._fire_activity()
@@ -6170,11 +6453,19 @@ func _region_advance_original_cold_site(data: TerrainData, target_seconds: float
 				_cold_replay_lab = null
 				return SiteRuntime.fail("CORRUPT_FIRE_JOURNAL", "原火攻回放區間格式非法")
 			replay_segments.append(segment)
+		# A long absence is settled by hour steps: its quiet rows before the exact tail are joined, or every step would end at
+		# the next row (a scenario world writes about four thousand a game day; found 2026-11-25).
+		var long_absence: bool = data.site.has("fire_settlement") and target_seconds - float(data.site.fire_settlement.game_seconds) >= _coarse_min_seconds(data.site) + COARSE_TAIL_SECONDS
+		if long_absence: replay_segments = _join_quiet_segments(replay_segments, target_seconds - COARSE_TAIL_SECONDS, not _cold_replay_lab._fire_replay_keep_tactical)
 		_cold_replay_lab._fire_replay_segments = replay_segments
 		_cold_replay_lab._fire_replay_boundaries = []
+		_cold_replay_lab._fire_replay_averaged = {}
 		if _cold_replay_lab._fire_replay_tracking:
-			var built := _cold_replay_lab._fire_replay_build_boundaries(replay_segments, float(data.site.fire_settlement.action_seconds))
-			if built.ok: _cold_replay_lab._fire_replay_boundaries = built.boundaries
+			var built := _cold_replay_lab._fire_replay_build_boundaries(replay_segments, float(data.site.fire_settlement.action_seconds),
+				long_absence)
+			if built.ok:
+				_cold_replay_lab._fire_replay_boundaries = built.boundaries
+				_cold_replay_lab._fire_replay_averaged = built.averaged
 			# An older save's tolerance-merged rows: replay every step on the exact path.
 			elif str(built.get("code", "")) == "REPLAY_STEP_UNRECOVERABLE": _cold_replay_lab._fire_replay_boundaries_unrecoverable = true
 			else:
@@ -6187,6 +6478,7 @@ func _region_advance_original_cold_site(data: TerrainData, target_seconds: float
 		_cold_replay_lab._fire_replay_end_sequence = int(fire_replay.get("to_sequence", -1))
 		_cold_replay_lab._fire_replay_end_action = float(site_controller.region_slot.control.get("fire_clock", {}).get("action_seconds", 0.0)) if _cold_replay_lab._fire_replay_tracking else 0.0
 		_cold_replay_lab._fire_replay_end_game = target_seconds if _cold_replay_lab._fire_replay_tracking else 0.0
+		_replay_trace("begin %s to %.4f" % [identity, target_seconds])
 		_cold_replay_id = identity
 		_cold_replay_target = target_seconds
 		_cold_replay_signature = signature
@@ -6200,6 +6492,10 @@ func _region_advance_original_cold_site(data: TerrainData, target_seconds: float
 	if advanced.ok and str(advanced.status) == "PENDING":
 		return {"ok": false, "code": "PENDING", "message": "原地點補算續作中；旅程尚未提交",
 			"pending": advanced.pending, "target": target_seconds, "site_id": identity, "source_sha256": signature, "cold_replay": cold_receipt}
+	if not advanced.ok: _replay_trace("failed %s %s" % [identity, JSON.stringify(advanced).left(700)])
+	elif str(advanced.status) != "PENDING":
+		_replay_trace("done %s %s" % [identity, JSON.stringify(cold_receipt).left(250)])
+		last_cold_replay = {"site_id": identity, "receipt": cold_receipt.duplicate(), "fallback": str(_cold_replay_lab._region_cold_isolated.get("fallback", ""))}
 	if not advanced.ok:
 		if str(advanced.get("code", "")) != "PENDING":
 			_cold_replay_lab.free()
@@ -6209,6 +6505,7 @@ func _region_advance_original_cold_site(data: TerrainData, target_seconds: float
 			_cold_replay_signature = ""
 		return advanced
 	var completed_data: TerrainData = advanced.data
+	if site_controller != null and site_controller.region_slot != null: SiteController.BanditFormula.leave_news(site_controller.region_slot, identity)
 	# A crowd replay ran its native World; the completed candidate carries that World's capture, as a crowd checkpoint
 	# writes it (capture_region_checkpoint), not the section it was loaded from (2026-11-08).
 	if _cold_replay_lab.crowd_site != null and _cold_replay_lab.crowd_site.active and completed_data == _cold_replay_lab.terrain:
@@ -6233,7 +6530,18 @@ func _region_advance_original_cold_site(data: TerrainData, target_seconds: float
 	_cold_replay_signature = ""
 	return SiteRuntime.ok("冷地點已沿原步進結算", {"data": completed_data, "cold_replay": cold_receipt})
 
+## `--replay-trace` (a test's user argument) prints every catch-up of an unopened Site: its begin, its end, its refusal. A
+## bind that fails is tried again in silence, frame after frame; this shows it.
+static var _replay_traced := -1
+## The last catch-up of an unopened Site that ended in this process: {site_id, receipt {method, prefix_steps, exact_steps,
+## ...}, fallback (why its absence was replayed step by step, or empty)} (for tests).
+static var last_cold_replay := {}
+static func _replay_trace(text: String) -> void:
+	if _replay_traced < 0: _replay_traced = int("--replay-trace" in OS.get_cmdline_user_args())
+	if _replay_traced == 1: print("REPLAY_TRACE %d ms %s" % [Time.get_ticks_msec(), text])
+
 func cancel_cold_site_replay(source_sha256: String) -> Dictionary:
+	_replay_trace("cancel %s %s" % [_cold_replay_id, str(get_stack().slice(1, 4))])
 	# Only the original pending transaction may retire its uncommitted scene.
 	# Input Site/committed files/arriving original crew were never modified.
 	if not is_instance_valid(_cold_replay_lab): return SiteRuntime.ok()
@@ -7237,7 +7545,7 @@ func _settle_fire_impact(flight: Dictionary, event: Dictionary) -> void:
 
 func _advance_physical_ranged(delta: float) -> void:
 	if terrain == null or delta <= 0.0 or bool(terrain.site.get("paused", false)) or is_inside_tree() and get_tree().paused: return
-	if not is_finite(delta) or delta > EXCHANGE_ACTION_STEP + ACTION_TIME_EPSILON:
+	if not is_finite(delta) or delta > EXCHANGE_ACTION_STEP + ACTION_WIDTH_EPSILON:
 		push_error("Physical ranged requires one original completed action slice; advance the original Lab clock for larger deltas")
 		return
 	if _fire_committing or _fire_advancing: return
@@ -8594,6 +8902,7 @@ func consume_region_point(dispatch_world: bool = true) -> Dictionary:
 		_region_point_consuming = false
 		return capture_done
 	for team: TerrainArmy in combat_armies: team.settle_combat_command()
+	_reanchor_site_clock(float(_region_point_pending.get("game_end", -1.0)))
 	_region_point_pending.clear()
 	_region_point_consuming = false
 	_clear_shared_work_step()
@@ -8618,6 +8927,10 @@ func consume_region_point(dispatch_world: bool = true) -> Dictionary:
 			if not held: return SiteRuntime.fail("STALE_REGION_EVENT")
 		var checkpoint: Dictionary = _region_gameplay_endpoint_checkpoint()
 		if not checkpoint.ok: return checkpoint
+	# A siege on record at the player's live Site whose besiegers are gone is lifted now that its point is consumed.
+	if site_controller.region_slot != null and site_controller.region_slot.has_method("lift_live_siege_battle"):
+		var lifted: Dictionary = site_controller.region_slot.lift_live_siege_battle(self)
+		if not lifted.ok: return lifted
 	# Every original endpoint has completed before the final Family review.
 	site_controller.check_family_death()
 	if not restore_only and not get_tree().paused and not bool(terrain.site.get("paused", false)):
@@ -8626,10 +8939,11 @@ func consume_region_point(dispatch_world: bool = true) -> Dictionary:
 
 ## Clip known original action completions before mutating their state. Fine
 ## contact geometry is still queried by the original bounded action solver.
+## Every timer clip is at least ACTION_WIDTH_EPSILON (see there): a residue of a timer is one step that moves the clocks.
 func _region_owner_action_limit(maximum: float, combat_left: float) -> float:
 	var limit := maximum
 	for remaining: float in site_controller._pending_deaths.values():
-		if remaining > ACTION_TIME_EPSILON: limit = minf(limit, remaining)
+		if remaining > ACTION_TIME_EPSILON: limit = minf(limit, maxf(ACTION_WIDTH_EPSILON, remaining))
 	var game_limit := (1.0 - float(terrain.site.get("phase", 0.0))) * 60.0
 	var phase_limit: float = RegionSaveSlot.GameplayClock.action_for_game(game_limit, simulation_speed, minf(maximum, combat_left))
 	# The minute phase is a fraction accumulated step by step; after tens of thousands of steps it drifts from the world
@@ -8640,28 +8954,84 @@ func _region_owner_action_limit(maximum: float, combat_left: float) -> float:
 	if phase_limit < maximum - PHASE_BOUNDARY_TOLERANCE: limit = minf(limit, phase_limit)
 	for actor: TerrainTestCharacter in combat_actors:
 		if not actor_present(actor): continue
-		if actor.is_moving(): limit = minf(limit, maxf(ACTION_TIME_EPSILON, actor._movement_duration - actor._movement_elapsed))
+		if actor.is_moving(): limit = minf(limit, maxf(ACTION_WIDTH_EPSILON, actor._movement_duration - actor._movement_elapsed))
 		if actor.knockout_left > 0.0:
-			limit = minf(limit, RegionSaveSlot.GameplayClock.action_for_game(actor.knockout_left, simulation_speed, minf(maximum, combat_left)))
+			limit = minf(limit, maxf(ACTION_WIDTH_EPSILON, _action_for_tactical(actor.knockout_left, minf(maximum, combat_left))))
 	for team: TerrainArmy in combat_armies:
 		if not team.combat_enabled: continue
-		if float(team._order_delay) > ACTION_TIME_EPSILON: limit = minf(limit, float(team._order_delay))
+		if float(team._order_delay) > ACTION_TIME_EPSILON: limit = minf(limit, maxf(ACTION_WIDTH_EPSILON, float(team._order_delay)))
 		for destination: Vector2i in team._reserved_cells:
 			var index := int(team._reserved_cells[destination])
-			if team.moving_to[index] == destination: limit = minf(limit, maxf(ACTION_TIME_EPSILON, float(team.move_duration[index]) * (1.0 - float(team.move_progress[index]))))
+			if team.moving_to[index] == destination: limit = minf(limit, maxf(ACTION_WIDTH_EPSILON, float(team.move_duration[index]) * (1.0 - float(team.move_progress[index]))))
 		for row: Dictionary in team.combat_units:
 			if float(row.get("ko", 0.0)) > 0.0:
-				limit = minf(limit, RegionSaveSlot.GameplayClock.action_for_game(float(row.ko), simulation_speed, minf(maximum, combat_left)))
+				limit = minf(limit, maxf(ACTION_WIDTH_EPSILON, RegionSaveSlot.GameplayClock.action_for_game(float(row.ko), simulation_speed, minf(maximum, combat_left))))
 	for vehicle: Dictionary in terrain.site.get("vehicles", {}).values():
 		var remaining: float = site_controller.vehicles.region_siege_action_remaining(vehicle)
-		if is_finite(remaining): limit = minf(limit, maxf(ACTION_TIME_EPSILON, remaining))
-	for flight: Dictionary in siege_projectiles: limit = minf(limit, maxf(ACTION_TIME_EPSILON, float(flight.total) - float(flight.elapsed)))
+		if is_finite(remaining): limit = minf(limit, maxf(ACTION_WIDTH_EPSILON, remaining))
+	for flight: Dictionary in siege_projectiles: limit = minf(limit, maxf(ACTION_WIDTH_EPSILON, float(flight.total) - float(flight.elapsed)))
 	for feature: Dictionary in terrain.site.get("features", {}).values():
-		if not str(feature.get("gate", {}).get("pending", "")).is_empty(): limit = minf(limit, maxf(ACTION_TIME_EPSILON, SiteRuntime.GATE_SECONDS - float(feature.gate.progress)))
+		if not str(feature.get("gate", {}).get("pending", "")).is_empty(): limit = minf(limit, maxf(ACTION_WIDTH_EPSILON, SiteRuntime.GATE_SECONDS - float(feature.gate.progress)))
 		if not str(feature.get("ladder", {}).get("pending", "")).is_empty():
 			var duration := 12.0 if str(feature.ladder.pending) == "deploy" else 8.0
-			limit = minf(limit, maxf(ACTION_TIME_EPSILON, duration - float(feature.ladder.progress)))
+			limit = minf(limit, maxf(ACTION_WIDTH_EPSILON, duration - float(feature.ladder.progress)))
 	return limit
+
+## What clips a step at this owner, timer by timer (REFUSAL_WHY lines; see _region_owner_action_limit).
+func _owner_timer_parts(maximum: float, combat_left: float) -> Array:
+	var parts := []
+	for person: Variant in site_controller._pending_deaths: parts.append(["death %s" % str(person), float(site_controller._pending_deaths[person])])
+	parts.append(["minute phase %.15f" % float(terrain.site.get("phase", 0.0)), RegionSaveSlot.GameplayClock.action_for_game((1.0 - float(terrain.site.get("phase", 0.0))) * 60.0, simulation_speed, minf(maximum, combat_left))])
+	for actor: TerrainTestCharacter in combat_actors:
+		if not actor_present(actor): continue
+		if actor.is_moving(): parts.append(["move %d" % actor.person_id, actor._movement_duration - actor._movement_elapsed])
+		if actor.knockout_left > 0.0: parts.append(["knockout %d" % actor.person_id, _action_for_tactical(actor.knockout_left, minf(maximum, combat_left))])
+	for team: TerrainArmy in combat_armies:
+		if not team.combat_enabled: continue
+		if float(team._order_delay) > 0.0: parts.append(["order delay %d" % team.team_id, float(team._order_delay)])
+		for destination: Vector2i in team._reserved_cells:
+			var index := int(team._reserved_cells[destination])
+			if team.moving_to[index] == destination: parts.append(["cell move %d/%d" % [team.team_id, index], float(team.move_duration[index]) * (1.0 - float(team.move_progress[index]))])
+		for row: Dictionary in team.combat_units:
+			if float(row.get("ko", 0.0)) > 0.0: parts.append(["knockout row %d" % int(row.get("person_id", -1)), float(row.ko)])
+	for vehicle: Dictionary in terrain.site.get("vehicles", {}).values():
+		var remaining: float = site_controller.vehicles.region_siege_action_remaining(vehicle)
+		if is_finite(remaining): parts.append(["vehicle %s" % str(vehicle.get("id", "")), remaining])
+	for flight: Dictionary in siege_projectiles: parts.append(["projectile", float(flight.total) - float(flight.elapsed)])
+	for key: Variant in terrain.site.get("features", {}):
+		var feature: Dictionary = terrain.site.features[key]
+		if not str(feature.get("gate", {}).get("pending", "")).is_empty(): parts.append(["gate %s" % str(key), SiteRuntime.GATE_SECONDS - float(feature.gate.progress)])
+		if not str(feature.get("ladder", {}).get("pending", "")).is_empty(): parts.append(["ladder %s progress" % str(key), float(feature.ladder.progress)])
+	return parts
+
+## 12/14: a refusal that stands the world still says once why (a REFUSAL_WHY line), so a soak run that meets it carries
+## its numbers (three standstills of one raid fight on day 320 of a soak world each took a traced rerun to read). Once per
+## Lab, code and key; at most 64 lines a Lab.
+var _refusal_why_seen := {}
+func _explain_refusal(code: String, key: String, parts: Dictionary) -> void:
+	var seen_key := code + "|" + key
+	if _refusal_why_seen.has(seen_key) or _refusal_why_seen.size() >= 64: return
+	_refusal_why_seen[seen_key] = true
+	if terrain != null:
+		parts["site"] = str(terrain.site.get("id", ""))
+		parts["minute"] = int(terrain.site.get("minute", 0))
+		parts["phase"] = float(terrain.site.get("phase", 0.0))
+		parts["site_combat_left"] = float(terrain.site.get("combat_left", 0.0))
+		parts["fire_settlement"] = terrain.site.get("fire_settlement", {}).duplicate()
+	parts["restore_only"] = restore_only
+	parts["speed"] = simulation_speed
+	print("REFUSAL_WHY %s %s" % [code, JSON.stringify(parts, "", false, true).left(6000)])
+
+
+## The action seconds after which `tactical` seconds of the tactical clock have passed, `combat_action` of them in combat:
+## the inverse of SiteRuntime.tactical_seconds (combat seconds 1:1, the rest at the game rate). Knockouts count down on
+## this clock (TCM M2), so their endpoint clip uses it; the game-rate clip (/60) approached a knockout ending during
+## combat in steps of 1/60 of what was left and never reached it (2026-12-06, site_loot_lifecycle hang).
+func _action_for_tactical(tactical: float, combat_action: float) -> float:
+	var speed := maxf(simulation_speed, 0.000001)
+	var combat := maxf(0.0, combat_action)
+	if tactical <= combat * speed: return tactical / speed
+	return combat + (tactical - combat * speed) / (SiteRuntime.GAME_RATE * speed)
 
 
 ## Formula progress reuses the original complete Site stages. Its local replay
@@ -8678,7 +9048,15 @@ var _shared_work_pools_committed := false
 var _shared_movement_prepared := false
 var _shared_runtime_consumed: Dictionary = {}
 
+## 2026-11-27 (town frame time): the joint Region interval previews the active crowd Site's native begin window to learn
+## how far the step may go, then the step prepared the same window again (a 37-person town spent 24 + 20 ms a frame).
+## A preview that did not narrow the interval now leaves its prepared window in place with this ticket {maximum,
+## combat_begin, result}; the step takes it when it asks for the same maximum and combat begin, and otherwise clears it
+## and prepares as before. Every clear drops the ticket.
+var _native_begin_preview_ticket: Dictionary = {}
+
 func _clear_shared_work_step() -> void:
+	_native_begin_preview_ticket = {}
 	_gd_mesh_work_point = {}
 	if site_controller != null: site_controller.person_actions.finish_gd_contact_job_prefix()
 	if site_controller != null: site_controller.discard_checked_runtime_work_prefix()
@@ -8704,13 +9082,13 @@ func _prepare_shared_work_step(action_seconds: float, game_seconds: float, tacti
 	if terrain == null or site_controller == null:
 		return SiteRuntime.fail("SHARED_WORK_OWNER_UNAVAILABLE")
 	if not is_finite(action_seconds) or action_seconds <= 0.0 or not is_finite(game_seconds) or game_seconds <= 0.0:
-		return SiteRuntime.fail("INVALID_TIME")
+		return SiteRuntime.fail("INVALID_TIME", "shared work step asked for action %.17f game %.17f" % [action_seconds, game_seconds])
 	var collected: Dictionary = _collect_original_shared_work_requests(action_seconds, game_seconds, tactical_seconds, native_combat_begin)
 	if not collected.ok: return collected
 	action_seconds = float(collected.action_seconds)
 	game_seconds = float(collected.game_seconds)
 	if not is_finite(action_seconds) or action_seconds <= 0.0 or not is_finite(game_seconds) or game_seconds <= 0.0:
-		return SiteRuntime.fail("INVALID_TIME")
+		return SiteRuntime.fail("INVALID_TIME", "shared work collection left action %.17f game %.17f" % [action_seconds, game_seconds])
 	var native_active: bool = crowd_site != null and crowd_site.active
 	var limit := minf(game_seconds, _shared_production_event_limit(game_seconds))
 	var selected_retry := float(site_controller.work_team.prepared_retry_endpoint())
@@ -8734,7 +9112,11 @@ func _prepare_shared_work_step(action_seconds: float, game_seconds: float, tacti
 		if not is_finite(native_rest) or native_rest <= 0.0: return SiteRuntime.fail("INVALID_NATIVE_REST_LIMIT")
 		limit = minf(limit, native_rest)
 	if limit + ACTION_TIME_EPSILON < game_seconds:
-		return _retime_shared_work_step(action_seconds * limit / game_seconds, limit)
+		var retimed := _retime_shared_work_step(action_seconds * limit / game_seconds, limit)
+		if not retimed.get("ok", false):
+			_explain_refusal(str(retimed.get("code", "")), "%.9f" % game_seconds, {"action": action_seconds, "game": game_seconds, "tactical": tactical_seconds, "limit": limit,
+				"retry": selected_retry, "owner_limit": movement_limit, "timers": _owner_timer_parts(action_seconds, tactical_seconds), "message": str(retimed.get("message", ""))})
+		return retimed
 	if native_active:
 		var accepted: Dictionary = crowd_site.prepare_work_fatigue_plan(planned, _shared_work_requests, action_seconds, game_seconds, maxf(0.0, _shared_native_combat_begin - action_seconds))
 		if not accepted.ok: return accepted
@@ -9759,9 +10141,10 @@ func _prepare_region_main_interval(maximum: float, local_tactical: float, travel
 		var party_original := prepare_region_party_original_owner(token, selected_party.party, slot)
 		if not party_original.ok: return party_original
 		maximum = minf(maximum, party_original.lab._region_party_original_action_limit(maximum))
+		if maximum <= ACTION_TIME_EPSILON: return SiteRuntime.fail("REGION_ZERO_ENDPOINT_REQUIRED", "party %s original limit %.20f" % [token, maximum])
 		if party_original.lab.crowd_site != null and party_original.lab.crowd_site.active: native_frames[token] = party_original.lab
 	pmi = _combat_profile_stage("pmi_party_owners", pmi)
-	if maximum <= ACTION_TIME_EPSILON: return SiteRuntime.fail("REGION_ZERO_ENDPOINT_REQUIRED")
+	if maximum <= ACTION_TIME_EPSILON: return SiteRuntime.fail("REGION_ZERO_ENDPOINT_REQUIRED", "step maximum %.20f" % maximum)
 	var action_begin := float(slot.control.fire_clock.action_seconds)
 	for original: TerrainLab in originals:
 		var demand := minf(maximum, float(original.terrain.site.get("combat_left", 0.0)))
@@ -9793,11 +10176,13 @@ func _prepare_region_main_interval(maximum: float, local_tactical: float, travel
 	# quantizes by ~3.6e-12 (1 ULP), which exceeds ACTION_TIME_EPSILON.
 	var accepted_game := SiteRuntime.game_seconds(accepted_action, float(interval.tactical_seconds)) * simulation_speed
 	var limited := accepted_action
+	var zero_cause := "" # The first limit that left no time (named in a REGION_ZERO_ENDPOINT_REQUIRED refusal).
 	# Check every source and due capture BEFORE preparing any future work.
 	for original: TerrainLab in originals:
 		var guarded := original._region_original_interval_guard(interval)
 		if not guarded.ok: return _region_preflight_failure(originals, guarded)
 		limited = minf(limited, original._region_owner_action_limit(accepted_action, float(interval.tactical_seconds)))
+		if limited <= ACTION_TIME_EPSILON and zero_cause.is_empty(): zero_cause = "owner limit of %s" % str(original.terrain.site.get("id", ""))
 		var capture_sample: Dictionary = original.site_controller.Settlement.capture_sample(original)
 		var capture_game: float = original.site_controller.Settlement.capture_interval_limit(original.terrain, capture_sample, accepted_game)
 		if capture_game <= ACTION_TIME_EPSILON:
@@ -9806,6 +10191,19 @@ func _prepare_region_main_interval(maximum: float, local_tactical: float, travel
 			if not due_capture.ok: return due_capture
 			return {"ok": true, "pending": true, "status": "REGION_EVENT_PENDING"}
 		limited = minf(limited, slot.GameplayClock.action_for_game(capture_game, simulation_speed, float(interval.tactical_seconds)))
+		if limited <= ACTION_TIME_EPSILON and zero_cause.is_empty(): zero_cause = "capture %.20f game s" % capture_game
+		# Perf (2026-11-29, the captain town at x16 headless): this live crowd Site's work retry event (SiteWorkTeam
+		# .next_work_event_seconds, game seconds) narrowed 2,006 of its 2,135 narrowed native begin previews a game day, and
+		# the step then prepared the window again (~31 s a game day). In peace it clips here first, by the same
+		# action_for_game the window's work collection uses, so the preview below is asked for the width the step asks for
+		# and the step keeps it; the joint interval is the one the late clip made from the narrowed window. Only this Site
+		# (cold crowd owners clip in their own replay pieces), and not while an unused preview is pending (clearing it can
+		# cancel a worker before the window reads the retry).
+		if original == self and crowd_site != null and crowd_site.active and _native_begin_preview_ticket.is_empty() and float(interval.tactical_seconds) <= 0.0 and _native_combat_left() <= 0.0:
+			var retry := float(site_controller.work_team.next_work_event_seconds())
+			if is_finite(retry) and retry > ACTION_TIME_EPSILON and retry < accepted_game:
+				limited = minf(limited, slot.GameplayClock.action_for_game(retry, simulation_speed, 0.0))
+				if limited <= ACTION_TIME_EPSILON and zero_cause.is_empty(): zero_cause = "work retry %.20f game s" % retry
 	pmi = _combat_profile_stage("pmi_guards_capture", pmi)
 	# prepare_region_gameplay_interval requires each travelling NPC party's own
 	# route preview to end exactly at the interval end. A seam crossing or upkeep
@@ -9816,7 +10214,24 @@ func _prepare_region_main_interval(maximum: float, local_tactical: float, travel
 		if not stop.ok: return _region_preflight_failure(originals, stop)
 		if float(stop.at) < float(interval.game_end) - 0.0000001:
 			limited = minf(limited, slot.GameplayClock.action_for_game(float(stop.at) - float(interval.game_begin), simulation_speed, float(interval.tactical_seconds)))
+			if limited <= ACTION_TIME_EPSILON and zero_cause.is_empty(): zero_cause = "party %s stop at %.17f" % [token, float(stop.at)]
 	pmi = _combat_profile_stage("pmi_npc_preview", pmi)
+	# Perf (2026-11-28, a town at x16 headless): the live crowd Site's preview below keeps its prepared window for the step
+	# only when it did not narrow the interval. A minute boundary, a capture or a party stop had usually narrowed it
+	# already (most steps above x1), and the step prepared the same window again: 46 of 223 s a game day. With no GD
+	# original to prepare and retime, the interval is clipped to those limits first, so the preview is asked for the width
+	# the step asks for. The clipped interval is the one the late clip below makes from the same limit.
+	var gd_originals := false
+	for original: TerrainLab in originals: gd_originals = gd_originals or not (original.crowd_site != null and original.crowd_site.active)
+	# Only a positive limit: a zero one is the zero-time endpoint refused below, as before (a zero-width clip is not asked for).
+	if not gd_originals and limited > ACTION_TIME_EPSILON and limited < accepted_action - ACTION_TIME_EPSILON:
+		interval = slot.preview_region_interval(limited, simulation_speed, minf(limited, tactical))
+		if interval.get("pending", false): return _region_preflight_failure(originals, _sub_resolution_clip(slot, limited, accepted_action, originals))
+		if not interval.get("ok", false): return _region_preflight_failure(originals, interval)
+		accepted_action = float(interval.action_end) - float(interval.action_begin)
+		accepted_game = SiteRuntime.game_seconds(accepted_action, float(interval.tactical_seconds)) * simulation_speed
+		limited = accepted_action
+	pmi = _combat_profile_stage("pmi_early_clip", pmi)
 	for original: TerrainLab in originals:
 		# A native crowd original prepares its own work inside its native begin window (as the live crowd does), never here.
 		# The live crowd Site's begin window still clips the joint interval (2026-11-08): it is previewed here and only
@@ -9824,19 +10239,28 @@ func _prepare_region_main_interval(maximum: float, local_tactical: float, travel
 		# accepted joint interval. Cold crowd owners clip in their own replay pieces.
 		if original.crowd_site != null and original.crowd_site.active:
 			if original == self:
-				var window: Dictionary = _prepare_native_begin_shared_window(accepted_action, float(interval.tactical_seconds))
-				_clear_shared_work_step()
-				if not window.get("ok", false): return _region_preflight_failure(originals, window)
+				if not _native_begin_preview_ticket.is_empty(): _clear_shared_work_step() # a step that never used its preview
+				var combat_now := _native_combat_left()
+				var window: Dictionary = _prepare_native_begin_shared_window(accepted_action, combat_now)
+				if not window.get("ok", false):
+					_clear_shared_work_step()
+					return _region_preflight_failure(originals, window)
 				limited = minf(limited, float(window.action_seconds))
+				if limited <= ACTION_TIME_EPSILON and zero_cause.is_empty(): zero_cause = "native begin window %.20f" % float(window.action_seconds)
+				if float(window.action_seconds) == accepted_action: _native_begin_preview_ticket = {"maximum": accepted_action, "combat_begin": combat_now, "result": window}
+				else: _clear_shared_work_step()
 			continue
 		var work: Dictionary = original._prepare_shared_work_step(accepted_action, accepted_game, float(interval.tactical_seconds))
 		if not work.get("ok", false): return _region_preflight_failure(originals, work)
 		limited = minf(limited, float(work.action_seconds))
+		if limited <= ACTION_TIME_EPSILON and zero_cause.is_empty(): zero_cause = "shared work of %s %.20f" % [str(original.terrain.site.get("id", "")), float(work.action_seconds)]
 	pmi = _combat_profile_stage("pmi_work", pmi)
-	if limited <= ACTION_TIME_EPSILON: return _region_preflight_failure(originals, SiteRuntime.fail("REGION_ZERO_ENDPOINT_REQUIRED"))
+	if limited <= ACTION_TIME_EPSILON: return _region_preflight_failure(originals, SiteRuntime.fail("REGION_ZERO_ENDPOINT_REQUIRED", "%s left %.20f of %.20f action s at world %.17f" % [zero_cause, limited, accepted_action, float(slot.control.logical_game_seconds)]))
+	if limited < accepted_action and not _native_begin_preview_ticket.is_empty(): _clear_shared_work_step()
 	if limited < accepted_action - ACTION_TIME_EPSILON:
 		interval = slot.preview_region_interval(limited, simulation_speed, minf(limited, tactical))
-		if not interval.get("ok", false) or interval.get("pending", false): return _region_preflight_failure(originals, interval)
+		if interval.get("pending", false): return _region_preflight_failure(originals, _sub_resolution_clip(slot, limited, accepted_action, originals))
+		if not interval.get("ok", false): return _region_preflight_failure(originals, interval)
 		accepted_action = float(interval.action_end) - float(interval.action_begin)
 		accepted_game = SiteRuntime.game_seconds(accepted_action, float(interval.tactical_seconds)) * simulation_speed
 		for original: TerrainLab in originals:
@@ -9865,14 +10289,30 @@ func _region_preflight_failure(originals: Array[TerrainLab], result: Dictionary)
 # Validate the original source before future work/body integration. This also
 # prevents a supplied tactical prefix from being silently expanded downstream.
 
+## The joint interval's first preview took world time, and a later clip of it took none: the clip's width is under the world
+## clock's resolution. Returned as a step that waits (REGION_EVENT_PENDING) it stood the world still with no word (12/14,
+## a pending death's residue); refused, it says which owner clipped it and why.
+func _sub_resolution_clip(slot: RegionSaveSlot, limited: float, accepted_action: float, originals: Array[TerrainLab]) -> Dictionary:
+	var owners := {}
+	for original: TerrainLab in originals:
+		owners[str(original.terrain.site.get("id", ""))] = {"limit": original._region_owner_action_limit(accepted_action, 0.0), "timers": original._owner_timer_parts(accepted_action, 0.0)}
+	var world := float(slot.control.logical_game_seconds)
+	_explain_refusal("REGION_ZERO_ENDPOINT_REQUIRED", "%.9f" % world, {"limited": limited, "accepted": accepted_action, "world": world, "owners": owners})
+	return SiteRuntime.fail("REGION_ZERO_ENDPOINT_REQUIRED", "a clip of %.20f action s takes no world time at %.17f" % [limited, world])
+
 func _region_original_interval_guard(interval: Dictionary) -> Dictionary:
 	if terrain == null or site_controller == null: return SiteRuntime.fail("REGION_OWNER_MODE")
 	for field: String in ["action_begin", "action_end", "game_begin", "game_end", "tactical_seconds", "scale"]:
 		if not interval.has(field) or not RegionSaveSlot.GameplayClock.seconds(interval[field]): return SiteRuntime.fail("REGION_OWNER_CLOCK")
+	# The step's action width is read back from its two clock ends, each held to its own size: past 16384 s it is off the
+	# width asked for (and off the tactical width, written as asked) by up to half a ULP of the clock, wider than
+	# ACTION_TIME_EPSILON. Found 2026-12-14: on day 320 (action clock 29042 s) a fight's minute-end step of 0.025 s read
+	# back 0.025 + 1.455e-12, the guard refused it REGION_UNCLIPPED_TACTICAL at every retry and the world stood still.
+	# Widths compare to ACTION_WIDTH_EPSILON, as the Lab's own step widths do.
 	var elapsed := float(interval.action_end) - float(interval.action_begin)
 	var tactical := float(interval.tactical_seconds)
-	if elapsed <= 0.0 or tactical > elapsed + ACTION_TIME_EPSILON or float(interval.scale) != simulation_speed: return SiteRuntime.fail("REGION_OWNER_CLOCK")
-	if absf(SiteRuntime.game_seconds(elapsed, tactical) * simulation_speed - (float(interval.game_end) - float(interval.game_begin))) > 0.00000001: return SiteRuntime.fail("REGION_OWNER_CLOCK")
+	if elapsed <= 0.0 or tactical > elapsed + ACTION_WIDTH_EPSILON or float(interval.scale) != simulation_speed: return SiteRuntime.fail("REGION_OWNER_CLOCK")
+	if absf(SiteRuntime.game_seconds(elapsed, tactical) * simulation_speed - (float(interval.game_end) - float(interval.game_begin))) > interval_span_tolerance(interval, simulation_speed): return SiteRuntime.fail("REGION_OWNER_CLOCK")
 	var party_owner := terrain.has_meta(&"region_party_owner")
 	if party_owner:
 		var slot: RegionSaveSlot = site_controller.region_slot
@@ -9889,16 +10329,19 @@ func _region_original_interval_guard(interval: Dictionary) -> Dictionary:
 			return SiteRuntime.fail("REGION_OWNER_FIRE_SOURCE", "party clock " + JSON.stringify({"interval": [interval.get("epoch"), interval.get("sequence"), interval.get("game_begin"), interval.get("action_begin")], "clock": [clock.epoch, clock.sequence, slot.control.logical_game_seconds, clock.action_seconds]}))
 	else:
 		var settled := RegionSaveSlot.validate_settlement(terrain.site, float(interval.game_begin))
-		if not settled.ok or settled.get("legacy", true) or _replay_pending_residue(float(settled.get("pending", INF))) > 0.0: return SiteRuntime.fail("REGION_OWNER_SOURCE")
+		if not settled.ok or settled.get("legacy", true) or _replay_pending_residue(float(settled.get("pending", INF)), float(interval.game_begin)) > 0.0: return SiteRuntime.fail("REGION_OWNER_SOURCE")
 	if not _region_point_pending.is_empty() or not terrain.get_meta(&"fire_boundary", {}).is_empty(): return SiteRuntime.fail("REGION_ENDPOINT_PENDING")
 	if not is_finite(fire_action_cursor) or absf(fire_action_cursor - float(interval.action_begin)) > ACTION_TIME_EPSILON: return SiteRuntime.fail("REGION_OWNER_FIRE_SOURCE", "owner fire cursor %.12f, interval begin %.12f" % [fire_action_cursor, float(interval.action_begin)])
 	var fire: Dictionary = terrain.site.get("fire_settlement", {})
-	if not party_owner and (fire.is_empty() or str(fire.get("epoch", "")) != str(interval.get("epoch", "")) or int(fire.get("sequence", -1)) != int(interval.get("sequence", 0)) - 1 or absf(float(fire.get("action_seconds", -1.0)) - float(interval.action_begin)) > ACTION_TIME_EPSILON or _replay_pending_residue(absf(float(fire.get("game_seconds", -1.0)) - float(interval.game_begin))) > 0.0): return SiteRuntime.fail("REGION_OWNER_FIRE_SOURCE")
+	if not party_owner and (fire.is_empty() or str(fire.get("epoch", "")) != str(interval.get("epoch", "")) or int(fire.get("sequence", -1)) != int(interval.get("sequence", 0)) - 1 or absf(float(fire.get("action_seconds", -1.0)) - float(interval.action_begin)) > ACTION_TIME_EPSILON or _replay_pending_residue(absf(float(fire.get("game_seconds", -1.0)) - float(interval.game_begin)), float(interval.game_begin)) > 0.0): return SiteRuntime.fail("REGION_OWNER_FIRE_SOURCE", "Site clock " + JSON.stringify({"interval": [interval.get("epoch"), interval.get("sequence"), interval.get("game_begin"), interval.get("action_begin")], "site": [fire.get("epoch"), fire.get("sequence"), fire.get("game_seconds"), fire.get("action_seconds")]}))
 	var fire_guard := _fire_step_guard()
 	if not fire_guard.ok: return fire_guard
 	var demand := minf(elapsed, maxf(0.0, float(terrain.site.get("combat_left", 0.0))))
 	if _fire_activity() or _siege_tactical_active() or _region_melee_tactical_demand(): demand = elapsed
-	if demand > tactical + ACTION_TIME_EPSILON: return SiteRuntime.fail("REGION_UNCLIPPED_TACTICAL")
+	if demand > tactical + ACTION_WIDTH_EPSILON:
+		_explain_refusal("REGION_UNCLIPPED_TACTICAL", "%.9f" % float(interval.game_begin), {"interval": interval.duplicate(), "demand": demand, "tactical": tactical,
+			"elapsed": elapsed, "fire": _fire_activity(), "siege": _siege_tactical_active(), "melee": _region_melee_tactical_demand(), "party_owner": party_owner})
+		return SiteRuntime.fail("REGION_UNCLIPPED_TACTICAL")
 	return SiteRuntime.ok()
 
 func _region_melee_tactical_demand() -> bool:
@@ -9926,7 +10369,10 @@ func _advance_region_original_stages(interval: Dictionary, suppress_melee: bool)
 	var source_guard := _region_original_interval_guard(interval)
 	if not source_guard.ok: return _region_preflight_failure([], source_guard)
 	var elapsed := float(interval.action_end) - float(interval.action_begin)
-	if _region_owner_action_limit(elapsed, float(interval.tactical_seconds)) + ACTION_TIME_EPSILON < elapsed: return _region_preflight_failure([], SiteRuntime.fail("REGION_OWNER_UNCLIPPED_ENDPOINT"))
+	if _region_owner_action_limit(elapsed, float(interval.tactical_seconds)) + ACTION_TIME_EPSILON < elapsed:
+		_explain_refusal("REGION_OWNER_UNCLIPPED_ENDPOINT", "%.9f" % float(interval.game_begin), {"interval": interval.duplicate(), "elapsed": elapsed,
+			"limit": _region_owner_action_limit(elapsed, float(interval.tactical_seconds)), "timers": _owner_timer_parts(elapsed, float(interval.tactical_seconds))})
+		return _region_preflight_failure([], SiteRuntime.fail("REGION_OWNER_UNCLIPPED_ENDPOINT"))
 	_region_owner_interval_active = true
 	_region_formula_active = suppress_melee
 	# A native crowd owner runs the live native begin window (formula_interval false) and resumes a clipped step to the interval end; grid owners keep true.
@@ -9936,19 +10382,42 @@ func _advance_region_original_stages(interval: Dictionary, suppress_melee: bool)
 	result.complete = result.get("ok", false) and result.get("completed", false)
 	return result
 
+## The combat clock a crowd Site's native step starts with: the Site's own countdown (the native's contact marks put it
+## up, the Site clock counts it down), with the same siege and fire floors as _advance_original_shared_step.
+func _native_combat_left() -> float:
+	var left := float(terrain.site.get("combat_left", 0.0))
+	if _siege_tactical_active(): left = maxf(left, 10.0)
+	if _fire_activity(): left = maxf(left, SiteRuntime.COMBAT_GRACE)
+	return left
+
 ## A native crowd replay step can stop before the interval end (native begin query cadence, work boundary).
 ## The grid path resumes such a step from the fire cursor; this resumes the same interval until the cursor
 ## reaches action_end, so the fire settlement, cursor and watermark are stamped once, by the final piece.
-func _advance_native_region_interval(interval: Dictionary) -> Dictionary:
+## `target` is a replay's own fixed time (the interval's end for a live one).
+func _advance_native_region_interval(interval: Dictionary, target: float = -1.0) -> Dictionary:
 	var end_action := float(interval.action_end)
+	if target < 0.0: target = float(interval.game_end)
+	var last: Dictionary = {"ok": true, "completed": true}
 	for _round: int in range(4096):
 		var remaining := end_action - fire_action_cursor
-		if remaining <= ACTION_TIME_EPSILON: return {"ok": true, "completed": true}
+		if remaining <= ACTION_TIME_EPSILON: return last
 		var piece: Dictionary = interval.duplicate(true)
 		piece["action_begin"] = fire_action_cursor
 		piece["tactical_seconds"] = minf(float(interval.tactical_seconds), remaining)
-		var result: Dictionary = _advance_original_shared_step(remaining, float(interval.game_end), piece, false)
+		var result: Dictionary = _advance_original_shared_step(remaining, target, piece, false)
 		if not result.get("ok", false) or not result.get("completed", false): return result
+		last = result
+		# The step takes what is within 1e-8 action of the interval's end for the end: it has stamped the interval's fire
+		# settlement and its game time. The cursor lands there too, as a party frame's does; one more piece of 1e-10 action
+		# has no game time left to consume (INVALID_TIME on every later step; found 2026-11-26).
+		if not bool(result.get("fire_partial", false)):
+			if not _region_point_pending.is_empty() and _region_point_pending.has("fire_action_end") and absf(float(_region_point_pending.fire_action_end) - end_action) <= PHASE_BOUNDARY_TOLERANCE:
+				_region_point_pending.fire_action_end = end_action
+				var boundary: Variant = terrain.get_meta(&"fire_boundary", {})
+				if boundary is Dictionary and boundary.has("action_end") and absf(float(boundary.action_end) - end_action) <= PHASE_BOUNDARY_TOLERANCE: boundary["action_end"] = end_action
+			if absf(fire_action_cursor - end_action) <= PHASE_BOUNDARY_TOLERANCE:
+				fire_action_cursor = end_action
+				return last
 	return SiteRuntime.fail("REGION_CROWD_REPLAY_STALLED")
 
 var _region_owner_interval_active := false
@@ -9959,7 +10428,7 @@ func _region_gameplay_boundary_location(controller: String, token: String, party
 	var slot: RegionSaveSlot = site_controller.region_slot if site_controller != null else null
 	if slot == null or expected_slot == null or expected_slot.get_ref() != slot: return SiteRuntime.fail("WRONG_BOUNDARY_SLOT")
 	if controller not in ["player", "npc"] or party.get("controller") != controller or party.get("party_id") != token: return SiteRuntime.fail("INVALID_BOUNDARY_OWNER")
-	if absf(float(event.get("at", -1.0)) - float(slot.control.logical_game_seconds)) > 0.00000001: return SiteRuntime.fail("STALE_REGION_CONTACT")
+	if absf(float(event.get("at", -1.0)) - float(slot.control.logical_game_seconds)) > RegionSaveSlot.clock_tolerance(float(slot.control.logical_game_seconds)): return SiteRuntime.fail("STALE_REGION_CONTACT")
 	var requested: Variant = event.get("payload", {}).get("site", [coordinate.x, coordinate.y])
 	if not requested is Array or requested.size() != 2 or requested[0] != coordinate.x or requested[1] != coordinate.y: return SiteRuntime.fail("WRONG_BOUNDARY_SITE")
 	var actual: Dictionary = slot.region_original_party_runtime_proof(token, party)
@@ -10152,7 +10621,9 @@ func _region_gameplay_owner_lab(site_id: String, requested_mode: String, travel_
 	var original: TerrainLab = slot._region_original_labs.get(site_id)
 	var restored_now := not is_instance_valid(original)
 	if restored_now:
+		SiteStore.recheck_assets = false
 		var opened: Dictionary = slot.open_site(coordinate, not travel_destination)
+		SiteStore.recheck_assets = true
 		if not opened.get("ok", false): return opened
 		var scene: PackedScene = load("res://scenes/terrain_lab/TerrainLab.tscn")
 		if scene == null: return SiteRuntime.fail("MISSING_ORIGINAL_SCENE")
@@ -10430,6 +10901,20 @@ func _region_selected_bind_source(data: TerrainData, slot: RegionSaveSlot) -> Di
 		return SiteRuntime.fail("STALE_REGION_SOURCE", "Source must be the selected snapshot or this original Lab's completed replay")
 	return SiteRuntime.ok("", {"proof": proof, "body_hash": body_hash, "replayed": true, "canonical_data": data})
 
+## A bound Site that was released takes the receipts of its replayed sources with it (2026-12-09). Each receipt holds
+## the Site's whole TerrainData; nothing dropped it when the Site's Lab was freed, so every catch-up and bind of a Site
+## left one more behind for good. A later need binds the Site from its published file and writes a new receipt. One
+## still tied to an arrival under way (endpoint_event) or to a bind ticket stays.
+func _region_forget_released_sources(owner: String) -> void:
+	for source_key: Variant in _region_owner_source_receipts.keys():
+		var receipt: Dictionary = _region_owner_source_receipts[source_key]
+		var kept: Variant = receipt.get("data")
+		if not kept is TerrainData or str(kept.site.get("id", "")) != owner or receipt.has("endpoint_event"): continue
+		var ticketed := false
+		for ticket: Dictionary in _region_owner_bind_tickets.values():
+			if ticket.get("source") == kept or ticket.get("data") == kept: ticketed = true
+		if not ticketed: _region_owner_source_receipts.erase(source_key)
+
 ## Call before the original retained replay child is freed. This is a receipt
 ## for its actual completed body, not a metadata switch that admits a caller copy.
 func _region_register_replayed_bind_source(input_source: TerrainData, accepted: TerrainData,
@@ -10509,7 +10994,12 @@ func _region_bootstrap_bind_child(child: TerrainLab, data: TerrainData, stage_cr
 	child.bind_terrain(data, staged)
 	var receipt: Dictionary = child._region_bind_receipt_value
 	child._region_owner_bind_tickets.erase(token)
-	if crowd_saved and (child.crowd_site == null or not child.crowd_site.active): return SiteRuntime.fail("REGION_CHILD_BIND_FAILED", "群眾原生內容未在冷補算中啟用")
+	if crowd_saved and (child.crowd_site == null or not child.crowd_site.active):
+		# The child's own refusal travels with the failure (2026-11-24: this one hid why an unopened scenario Site never bound).
+		var crowd_refused := SiteRuntime.fail("REGION_CHILD_BIND_FAILED", "群眾原生內容未在冷補算中啟用")
+		crowd_refused["cause"] = child.get_meta(&"last_refused_result", {})
+		crowd_refused["crowd_cause"] = child.crowd_site.last_event_error if child.crowd_site != null else {"code": "NO_CROWD_SITE"}
+		return crowd_refused
 	if child.terrain != data or child._region_bound_data != data or receipt.get("owners_restored") != true:
 		var refused := SiteRuntime.fail("REGION_CHILD_BIND_FAILED")
 		refused["cause"] = child.get_meta(&"last_refused_result", {}) # The child's own refusal, when its bind showed one.
@@ -10640,8 +11130,10 @@ func _region_prepare_original_bind(candidate: TerrainData, mode: String, slot: R
 	# native capture, exactly as site_controller.capture_region_checkpoint admits a live crowd.
 	var crowd_admitted: bool = child.crowd_site != null and child.crowd_site.active
 	var crowd_captured := {}
+	# A Site whose last people leave with this departure has no crowd any more: its capture is a plain one, whatever the
+	# source's was (2026-11-25: a whole band could never leave its lair, REGION_BACKEND_UNADMITTED).
+	context["backend"] = "native" if crowd_admitted else "gd"
 	if crowd_admitted:
-		context["backend"] = "native"
 		crowd_captured = child.crowd_site.capture_save(true)
 		if not crowd_captured.ok: child.free(); return crowd_captured
 	child.site_controller._capture_positions()
@@ -10920,6 +11412,8 @@ func _region_finish_cold_replay(target_game_seconds: float) -> Dictionary:
 	if not restore_only or terrain == null or terrain != _region_bound_data or _replay_target != target_game_seconds \
 		or absf(SiteRuntime.now(terrain) * 60.0 - target_game_seconds) > _replay_clock_agreement_tolerance() \
 		or _region_point_consuming or not _region_point_pending.is_empty(): return SiteRuntime.fail("REGION_REPLAY_PENDING", "REGION_REPLAY_PENDING：finish restore_only=%s bound=%s target=%s replay_target=%s now=%s (now-target=%s) consuming=%s pending_points=%d" % [restore_only, terrain != null and terrain == _region_bound_data, target_game_seconds, _replay_target, SiteRuntime.now(terrain) * 60.0 if terrain != null else -1.0, SiteRuntime.now(terrain) * 60.0 - target_game_seconds if terrain != null else 0.0, _region_point_consuming, _region_point_pending.size()])
+	# 公式遠征 (Nekki 2026-11-25 B): the loot of the raids of the meantime that is still here leaves before the body is captured.
+	if not _coarse_raids.is_empty(): SiteController.BanditFormula.take_rest(terrain, _coarse_raids, _coarse_raids_done)
 	var settled := RegionSaveSlot.validate_settlement(terrain.site, target_game_seconds)
 	# The settlement's pending is GAME seconds: the replay loop finished it at its game-second residue tolerance (found
 	# 2026-11-13: a 7e-12 game-second residue, below the loop's 6e-11, was refused against the 1e-12 action epsilon).
@@ -11249,6 +11743,12 @@ var _region_party_token := ""
 
 var _region_party_input_hash := ""
 
+# The body this owner restored from the party it was built from, while that party has not stepped (its hash). A crowd
+# departure writes its teams as crowd roster rows (crowd_state, the counts the crowd keeps); this owner holds them as
+# TerrainArmy teams, whose capture names the same people in the TerrainArmy row shape until the first step adopts it.
+var _region_party_bound_hash := ""
+var _region_party_bound_body := PackedByteArray()
+
 # party_id -> [Variant bytes, digest] of the last fingerprinted party. The digest is a pure function of the bytes, so a
 # party whose bytes equal the remembered bytes has the remembered digest; any byte change computes it again. The merged
 # two-fleet party is ~340 KB and its runtime proof runs several times per step (2026-11-20: 86 s of melee_or_meal).
@@ -11269,7 +11769,7 @@ func prepare_region_party_original_owner(token: String, party: Dictionary, slot:
 	if slot == null and site_controller != null: slot = site_controller.region_slot
 	if slot == null or token != str(party.get("party_id", "")) or not RegionPartyTravel.validate_identity(party.get("content", {}).get("travel_identity")):
 		return SiteRuntime.fail("INVALID_PARTY_OWNER")
-	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(slot.control.logical_game_seconds)) > 0.00000001:
+	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(slot.control.logical_game_seconds)) > RegionSaveSlot.clock_tolerance(float(slot.control.logical_game_seconds)):
 		return SiteRuntime.fail("UNSETTLED_PARTY")
 	var selected_owner := _region_selected_party_owner(token, party, slot)
 	if not selected_owner.ok or bool(selected_owner.get("handled", false)): return selected_owner
@@ -11397,6 +11897,17 @@ func prepare_region_party_original_owner(token: String, party: Dictionary, slot:
 	original._region_party_input_hash = fingerprint
 	var pending: Dictionary = party.upkeep.get("original_deaths", {})
 	for identity: String in pending: original.site_controller._pending_deaths[int(identity)] = float(pending[identity])
+	# A checkpoint may come before this party's first step (2026-12-13: a band sent home from the player's village at
+	# day 59 was checkpointed in the same step by a player event; its crowd-shaped rows never equal the TerrainArmy
+	# capture, every step was refused STALE_REGION_PARTY_BODY and the world stood still). The capture of the owner just
+	# restored from exactly this party is the body that party names until it steps.
+	original._region_party_bound_hash = ""
+	original._region_party_bound_body = PackedByteArray()
+	var restored: Dictionary = _region_capture_original_party(original, party, slot, float(party.upkeep.at),
+		float(party.upkeep.get("owner_action_seconds", slot.control.fire_clock.action_seconds)), true)
+	if restored.get("ok", false):
+		original._region_party_bound_hash = fingerprint
+		original._region_party_bound_body = _region_party_canonical(restored.party)
 	cached[token] = original
 	slot.set_meta(&"region_party_owner_labs", cached)
 	original.site_controller.family_continuity.resolve_owner = func(reference: Dictionary) -> Dictionary:
@@ -11415,26 +11926,25 @@ func prepare_region_party_original_owner(token: String, party: Dictionary, slot:
 
 func _region_party_original_action_limit(maximum: float) -> float:
 	var limit := maximum
+	# Every timer clip is at least ACTION_WIDTH_EPSILON, as at a Site owner (_region_owner_action_limit).
 	for remaining: Variant in site_controller._pending_deaths.values():
-		if float(remaining) > ACTION_TIME_EPSILON: limit = minf(limit, float(remaining))
+		if float(remaining) > ACTION_TIME_EPSILON: limit = minf(limit, maxf(ACTION_WIDTH_EPSILON, float(remaining)))
 	for actor: TerrainTestCharacter in combat_actors:
 		if not actor_present(actor): continue
-		if actor._getting_up and actor.action_time > ACTION_TIME_EPSILON: limit = minf(limit, float(actor.action_time))
-		if actor.stun_grace > ACTION_TIME_EPSILON: limit = minf(limit, float(actor.stun_grace))
+		if actor._getting_up and actor.action_time > ACTION_TIME_EPSILON: limit = minf(limit, maxf(ACTION_WIDTH_EPSILON, float(actor.action_time)))
+		if actor.stun_grace > ACTION_TIME_EPSILON: limit = minf(limit, maxf(ACTION_WIDTH_EPSILON, float(actor.stun_grace)))
 	for team: TerrainArmy in combat_armies:
 		if not team.combat_enabled: continue
 		for row: Dictionary in team.materialized_combat_rows():
 			if str(row.get("pose", "")) == "get_up":
 				var remaining := float(TerrainArmy.CombatTimings.POSE_SECONDS[&"get_up"]) - float(row.get("age", 0.0))
-				if remaining > ACTION_TIME_EPSILON: limit = minf(limit, remaining)
-			if float(row.get("grace", 0.0)) > ACTION_TIME_EPSILON: limit = minf(limit, float(row.grace))
+				if remaining > ACTION_TIME_EPSILON: limit = minf(limit, maxf(ACTION_WIDTH_EPSILON, remaining))
+			if float(row.get("grace", 0.0)) > ACTION_TIME_EPSILON: limit = minf(limit, maxf(ACTION_WIDTH_EPSILON, float(row.grace)))
 	# A native contact frame (Nekki 2026-11-10 A) consumes whole formula intervals, so its own native begin window (exchange
 	# query pulse, work and ranged transitions) clips the interval here, as the joint planner previews a live crowd Site.
 	# The frame converts on its first planned interval; a refused conversion is reported by the step itself.
 	if _region_party_frame_native().ok and crowd_site != null and crowd_site.active and limit > ACTION_TIME_EPSILON:
-		var tactical := limit if _fire_activity() or _siege_tactical_active() or _region_melee_tactical_demand() \
-			else minf(limit, float(terrain.site.get("combat_left", 0.0)))
-		var window: Dictionary = _prepare_native_begin_shared_window(limit, tactical)
+		var window: Dictionary = _prepare_native_begin_shared_window(limit, _native_combat_left())
 		_clear_shared_work_step()
 		if window.get("ok", false): limit = minf(limit, float(window.action_seconds))
 	return limit
@@ -11442,9 +11952,9 @@ func _region_party_original_action_limit(maximum: float) -> float:
 
 func _region_gameplay_party_progress(token: String, before: Dictionary, after: Dictionary, interval: Dictionary) -> Dictionary:
 	var slot: RegionSaveSlot = site_controller.region_slot
-	if slot == null or absf(float(before.upkeep.at) - float(interval.game_begin)) > 0.00000001 \
-			or absf(float(after.upkeep.at) - float(interval.game_end)) > 0.00000001:
-		return SiteRuntime.fail("CLOCK_CONTRACT")
+	if slot == null or absf(float(before.upkeep.at) - float(interval.game_begin)) > RegionSaveSlot.clock_tolerance(float(interval.game_begin)) \
+			or absf(float(after.upkeep.at) - float(interval.game_end)) > RegionSaveSlot.clock_tolerance(float(interval.game_end)):
+		return SiteRuntime.fail("CLOCK_CONTRACT", "party %s upkeep %.17f..%.17f, interval %.17f..%.17f" % [token, float(before.upkeep.at), float(after.upkeep.at), float(interval.game_begin), float(interval.game_end)])
 	var gpp: int = Time.get_ticks_usec() if combat_profile_enabled else 0 # Optional counters only; never a simulation clock.
 	var restored := prepare_region_party_original_owner(token, before, slot)
 	gpp = _combat_profile_stage("gpp_restore_owner", gpp)
@@ -11522,6 +12032,12 @@ static func _region_sorted_copy(value: Variant) -> Variant:
 	return value
 
 
+## The party this owner was built from has not stepped and the owner still holds the body it restored from it.
+func _region_party_still_bound(captured: Dictionary) -> bool:
+	return not _region_party_bound_hash.is_empty() and _region_party_bound_hash == _region_party_input_hash \
+		and _region_party_canonical(captured) == _region_party_bound_body
+
+
 ## Diagnostic for STALE_REGION_PARTY_BODY: the top-level party and content keys whose values differ.
 static func _region_party_diff_keys(a: Dictionary, b: Dictionary) -> Array[String]:
 	var result: Array[String] = []
@@ -11542,6 +12058,12 @@ static func _region_party_diff_keys(a: Dictionary, b: Dictionary) -> Array[Strin
 								if var_to_bytes(x.units[u].get(k)) != var_to_bytes(y.units[u].get(k)) and not result.has("units[%d].%s=%s/%s" % [u, k, str(x.units[u].get(k)), str(y.units[u].get(k))]) and result.size() < 40: result.append("units[%d].%s=%s:%d/%s:%d" % [u, k, str(x.units[u].get(k)).left(60), typeof(x.units[u].get(k)), str(y.units[u].get(k)).left(60), typeof(y.units[u].get(k))])
 					if var_to_bytes(x.get("combat_batches")) != var_to_bytes(y.get("combat_batches")): result.append("batches=%s/%s" % [str(x.get("combat_batches")), str(y.get("combat_batches"))])
 				if a.content.armies.size() != b.content.armies.size(): result.append("armies.size %d/%d" % [a.content.armies.size(), b.content.armies.size()])
+		elif key == "upkeep" and a.get(key) is Dictionary and b.get(key) is Dictionary:
+			for field: Variant in a.upkeep.keys() + b.upkeep.keys():
+				if var_to_bytes(a.upkeep.get(field)) == var_to_bytes(b.upkeep.get(field)): continue
+				var apart := " (%.20f apart)" % (float(a.upkeep[field]) - float(b.upkeep[field])) if a.upkeep.get(field) is float and b.upkeep.get(field) is float else ""
+				var told := "upkeep.%s=%s/%s%s" % [str(field), str(a.upkeep.get(field)).left(300), str(b.upkeep.get(field)).left(300), apart]
+				if not result.has(told): result.append(told)
 		elif var_to_bytes(a.get(key)) != var_to_bytes(b.get(key)) and not result.has(str(key)): result.append(str(key))
 	return result
 
@@ -11708,6 +12230,7 @@ func prepare_fresh_initial_population(new_data: TerrainData) -> Dictionary:
 	if not TechnologyPolicy.birth_categories_admitted(policy.policy): return SiteRuntime.fail("TECH_POLICY_CONFLICT")
 	if not new_data.site.get("actors", {}).is_empty() or not new_data.site.get("armies", []).is_empty() or new_data.site.has("family") or new_data.site.has("crowd") or new_data.site.has("initial_scenario") or not new_data.site.get("captivity", {}).is_empty() or not new_data.site.get("vehicles", {}).is_empty() or not new_data.site.get("item_records", {}).is_empty() or int(new_data.site.get("minute", -1)) != 0 or float(new_data.site.get("phase", -1.0)) != 0.0 or bool(new_data.site.get("paused", false)) or float(new_data.site.get("combat_left", 0.0)) != 0.0: return SiteRuntime.fail("NOT_INITIAL_SCENARIO")
 	var candidate := SiteEnv.navigation_for_state(new_data, new_data.site.duplicate(true))
+	PerfTrace.mark("pop_navigation") # 開局速度: the parts of the start population (--perf-trace)
 	var start := candidate.cell_from_index(int(candidate.site.get("player_cell", candidate.index(candidate.spawn_cell))))
 	if not candidate.is_walkable(start): return SiteRuntime.fail("NO_BIRTH_GROUND")
 	var staging := Node2D.new()
@@ -11731,6 +12254,7 @@ func prepare_fresh_initial_population(new_data: TerrainData) -> Dictionary:
 	snapshot.appearance.parts.cape = "none"
 	starter.restore_state(snapshot)
 	snapshot = starter.capture_state()
+	PerfTrace.mark("pop_starter")
 	# Neutral part 2 (shape b): the player is born as roster unit 0 and formal commander of a neutral team, never as a
 	# separate actor body. Nekki 2026-11-03: the start brings INITIAL_CADRES cadres (officers), not artisans. Bind restores
 	# this team and the crowd conversion (convert_existing) turns it into a crowd roster whose captain is the host-controlled
@@ -11751,8 +12275,11 @@ func prepare_fresh_initial_population(new_data: TerrainData) -> Dictionary:
 	team.set_process(false)
 	var player_cells := _initial_team_cells(candidate, start, player_ids.size())
 	if player_cells.size() != player_ids.size(): return _initial_artisan_birth_dispose(staging, SiteRuntime.fail("NO_BIRTH_GROUND", "玩家隊伍出生格不足；未改變"))
-	if not team.deploy_at(candidate, null, null, player_cells) or not team.enable_combat(false) or team.combat_units.size() != player_ids.size() or team.combat_identity(0) != starter.person_id:
+	var deployed := team.deploy_at(candidate, null, null, player_cells)
+	PerfTrace.mark("pop_deploy_at")
+	if not deployed or not team.enable_combat(false) or team.combat_units.size() != player_ids.size() or team.combat_identity(0) != starter.person_id:
 		return _initial_artisan_birth_dispose(staging, SiteRuntime.fail("BIRTH_DEPLOY_FAILED", "玩家隊伍無法出生；未改變"))
+	PerfTrace.mark("pop_team_deployed")
 	# enable_combat seats unit 0 as the formal commander (an officer); the player keeps that seat.
 	if team.formal_commander != 0: return _initial_artisan_birth_dispose(staging, SiteRuntime.fail("BIRTH_DEPLOY_FAILED", "玩家隊伍沒有隊長；未改變"))
 	# The cadres: every other row is an officer holding an officer-service seat, with its own standard gear.
@@ -11790,6 +12317,7 @@ func prepare_fresh_initial_population(new_data: TerrainData) -> Dictionary:
 					seated = true
 					break
 		if not seated: return _initial_artisan_birth_dispose(staging, SiteRuntime.fail("NO_SPACE", "隊伍職位不足以安置開局幹部；未改變"))
+	PerfTrace.mark("pop_cadres")
 	var body: Dictionary = team.combat_units[0]
 	body["military_role"] = "officer"
 	body["appearance"] = snapshot.appearance.duplicate(true)
@@ -11803,6 +12331,7 @@ func prepare_fresh_initial_population(new_data: TerrainData) -> Dictionary:
 	if not equipped.ok: return _initial_artisan_birth_dispose(staging, equipped)
 	if not TerrainArmy.prepare_contact_source_for(SiteRuntime.equipment_appearance(candidate, body.item_state, body.appearance)):
 		return _initial_artisan_birth_dispose(staging, SiteRuntime.fail("MISSING_ASSET", "玩家外觀接觸資源未備妥；未改變"))
+	PerfTrace.mark("pop_contact_source")
 	var player_team: Dictionary = team.capture_combat_state()
 	candidate.site["actors"] = {}
 	candidate.site["armies"] = [player_team]
@@ -11810,7 +12339,9 @@ func prepare_fresh_initial_population(new_data: TerrainData) -> Dictionary:
 	candidate.site["controlled_person_id"] = starter.person_id
 	candidate.site["next_person_id"] = maxi(int(player_ids.max()) + 1, int(candidate.site.get("next_person_id", 1)))
 	candidate.site["army_next_team"] = team.team_id + 1
+	PerfTrace.mark("pop_team_captured")
 	if not TerrainArmy.valid_combat_state(player_team, candidate, {}, candidate.site): return _initial_artisan_birth_dispose(staging, SiteRuntime.fail("INVALID_ARMY", "玩家一人隊快照非法；未改變"))
+	PerfTrace.mark("pop_team_checked")
 	for checked: Dictionary in [SiteStore._validate_actors(candidate, candidate.site), SiteStore._validate_person_allocator(candidate.site), SiteStore._validate_armies(candidate, candidate.site, true), SiteStore._validate_items(candidate, candidate.site), SiteStore._validate_cape_roles(candidate.site)]:
 		if not checked.ok: return _initial_artisan_birth_dispose(staging, checked)
 	return _initial_artisan_birth_dispose(staging, SiteRuntime.ok("", {"data": candidate, "changed": true}))
@@ -11834,6 +12365,125 @@ func _resident_army_present(site: Dictionary) -> bool:
 		for unit: Variant in army.get("units", []):
 			if unit is Dictionary and housing.has(str(int(unit.get("person_id", -1)))): return true
 	return false
+
+## 示範劇本 step 2 (RegionData.author_scenario_valid "teams"): the scenario's armed teams of this Site are born, each a
+## combat team of its faction standing at its cell (the nearest free cells, as the start team): the first member is the
+## captain (officer), every member has standard gear and his name. Fresh births only, after the residents; the candidate
+## is changed only when every team deploys. `rows` = the scenario teams whose site is this Site.
+func prepare_initial_author_teams(new_data: TerrainData, rows: Array) -> Dictionary:
+	if rows.is_empty(): return SiteRuntime.ok("", {"data": new_data, "changed": false})
+	if new_data == null or new_data.site.is_empty(): return SiteRuntime.fail("NO_TARGET")
+	if new_data.site.has("crowd") or int(new_data.site.get("minute", -1)) != 0: return SiteRuntime.fail("NOT_INITIAL_SCENARIO", "原已進行世界不補發劇本隊伍")
+	var candidate: TerrainData = SiteEnv.navigation_for_state(new_data, new_data.site.duplicate(true))
+	var staging := Node2D.new()
+	staging.name = "InitialScenarioTeams"
+	staging.visible = false
+	staging.process_mode = Node.PROCESS_MODE_DISABLED
+	add_child(staging)
+	var claimed := {}
+	for army_row: Variant in candidate.site.get("armies", []):
+		if not army_row is Dictionary: continue
+		for unit: Variant in army_row.get("units", []):
+			if unit is Dictionary and unit.get("cell") is Array: claimed[candidate.index(Vector2i(int(unit.cell[0]), int(unit.cell[1])))] = true
+	claimed[int(candidate.site.get("player_cell", candidate.index(candidate.spawn_cell)))] = true
+	for row: Dictionary in rows:
+		var members: Array = row.members
+		var team_floor := 1
+		for army_row: Variant in candidate.site.get("armies", []):
+			if army_row is Dictionary: team_floor = maxi(team_floor, int(army_row.get("team_id", 0)) + 1)
+		var wanted := Vector2i(int(row.cell[0]), int(row.cell[1]))
+		var cells: Array[Vector2i] = []
+		for cell: Vector2i in _initial_team_cells(candidate, wanted, members.size() * 4 + 8):
+			if claimed.has(candidate.index(cell)): continue
+			cells.append(cell)
+			if cells.size() == members.size(): break
+		if cells.size() != members.size(): return _initial_artisan_birth_dispose(staging, SiteRuntime.fail("NO_BIRTH_GROUND", "劇本隊伍出生格不足；未改變"))
+		for cell: Vector2i in cells: claimed[candidate.index(cell)] = true
+		var team := TerrainArmy.new()
+		team.name = "scenario_team"
+		team.team_id = maxi(int(candidate.site.get("army_next_team", 1)), team_floor)
+		team.faction_id = int(row.faction_id)
+		team.role = "combat"
+		team.roster_size = members.size()
+		team.exchange_enabled = exchange_enabled
+		team.presentation_off = true # captured into the Site; the crowd conversion draws it
+		team.person_id_allocator = _allocate_army_person_ids_for.bind(candidate, [], [])
+		staging.add_child(team)
+		team.set_process(false)
+		if not team.deploy_at(candidate, null, null, cells) or not team.enable_combat(false) or team.combat_units.size() != members.size() or team.formal_commander != 0:
+			return _initial_artisan_birth_dispose(staging, SiteRuntime.fail("BIRTH_DEPLOY_FAILED", "劇本隊伍無法出生；未改變"))
+		for index: int in range(team.combat_units.size()):
+			var body: Dictionary = team.combat_units[index]
+			body["military_role"] = str(members[index].role)
+			body["name"] = str(members[index].name)
+			# A further officer serves under the captain, as a start cadre does; the captain (unit 0) holds the command seat.
+			if str(members[index].role) == "officer" and index > 0:
+				if not team.officer_service.has(index): team.officer_service.append(index)
+				if not team.officer_order.has(index): team.officer_order.append(index)
+			body["cargo"] = {}
+			body["item_state"] = {}
+			var items: Dictionary = SiteRuntime.seed_person_equipment(candidate, body.item_state, team.combat_identity(index), body.appearance)
+			if not items.ok: return _initial_artisan_birth_dispose(staging, items)
+		var state: Dictionary = team.capture_combat_state()
+		if not candidate.site.get("armies") is Array: candidate.site["armies"] = []
+		candidate.site.armies.append(state)
+		candidate.site["army_next_team"] = team.team_id + 1
+		var highest := 0
+		for unit: Dictionary in state.units: highest = maxi(highest, int(unit.person_id))
+		candidate.site["next_person_id"] = maxi(int(candidate.site.get("next_person_id", 1)), highest + 1)
+		if not TerrainArmy.valid_combat_state(state, candidate, {}, candidate.site): return _initial_artisan_birth_dispose(staging, SiteRuntime.fail("INVALID_ARMY", "劇本隊伍快照非法；未改變"))
+	for checked: Dictionary in [SiteStore._validate_person_allocator(candidate.site), SiteStore._validate_armies(candidate, candidate.site, true), SiteStore._validate_items(candidate, candidate.site)]:
+		if not checked.ok: return _initial_artisan_birth_dispose(staging, checked)
+	return _initial_artisan_birth_dispose(staging, SiteRuntime.ok("", {"data": candidate, "changed": true}))
+
+## 示範劇本 step 3: this Site's scenario offices and warehouse stock (RegionData.author_scenario_valid "offices",
+## "stock"), after its residents are born. The head seat and the named duties' seats take the residents of those names;
+## each stocked warehouse gets its storage and items. Fresh births only; unchanged on any refusal.
+func prepare_initial_scenario_settlement(new_data: TerrainData, offices: Array, stock: Array, livelihood: Array = []) -> Dictionary:
+	if offices.is_empty() and stock.is_empty() and livelihood.is_empty(): return SiteRuntime.ok("", {"data": new_data, "changed": false})
+	var candidate: TerrainData = SiteEnv.navigation_for_state(new_data, new_data.site.duplicate(true))
+	var named := {}
+	for army: Variant in candidate.site.get("armies", []):
+		if not army is Dictionary: continue
+		for unit: Variant in army.get("units", []):
+			if unit is Dictionary and unit.has("name"): named[str(unit.name)] = int(unit.person_id)
+	for row: Dictionary in offices:
+		var settlement: Variant = candidate.site.get("settlement", {})
+		if not settlement is Dictionary or settlement.is_empty() or not settlement.get("offices") is Dictionary: return SiteRuntime.fail("NO_TARGET", "劇本職位所在 Site 沒有聚落")
+		var head: Dictionary = SiteOffices.head_position(settlement.offices)
+		if head.is_empty() or not named.has(str(row.head)): return SiteRuntime.fail("NO_TARGET", "劇本首長「%s」不是這個 Site 的居民" % str(row.head))
+		head["holder"] = int(named[str(row.head)])
+		# The head is one of the Site's residents, an NPC: his duties run on the duty AI, as for every NPC head
+		# (SiteSettlement.claim_head and the founding/capture seats). A scenario start that takes over this head turns it off.
+		settlement.offices["duty_ai"] = true
+		for duty: String in row.duties:
+			var seat_id := str(settlement.offices.get("duties", {}).get(duty, ""))
+			var seat: Dictionary = SiteOffices.position(settlement.offices, seat_id)
+			if seat.is_empty() or bool(seat.get("head", false)) or not named.has(str(row.duties[duty])): return SiteRuntime.fail("NO_TARGET", "劇本職位「%s」無法安排" % duty)
+			seat["holder"] = int(named[str(row.duties[duty])])
+		if not SiteOffices.validate(settlement.offices, "settlement", true): return SiteRuntime.fail("INVALID", "劇本聚落職位不合法")
+	for row: Dictionary in stock:
+		var feature: Dictionary = candidate.site.get("features", {}).get(str(row.feature), {})
+		var stored: Dictionary = SiteStockpiles.ensure_storage(candidate, str(row.feature), int(feature.get("owner_faction", -1)))
+		if not stored.ok: return SiteRuntime.fail("NO_TARGET", "劇本倉庫「%s」無法存貨" % str(row.feature))
+		SiteRuntime.add_items(stored.stock.cargo, row.items)
+		var endpoint: Dictionary = SiteStockpiles.stock_endpoint(candidate, str(row.feature))
+		if endpoint.is_empty() or int(endpoint.get("capacity", 0)) >= 0 and SiteRuntime.inventory_size(stored.stock.cargo) > int(endpoint.capacity): return SiteRuntime.fail("STORAGE_FULL", "劇本倉庫「%s」存貨超過容量" % str(row.feature))
+	# 居民吃飯 L1 (reports/scenario-village-livelihood-plan.md): its people are fed from its stock; its fields are worked.
+	for row: Dictionary in livelihood:
+		var fed: Variant = candidate.site.get("settlement", {})
+		if not fed is Dictionary or fed.is_empty(): return SiteRuntime.fail("NO_TARGET", "劇本供餐所在 Site 沒有聚落")
+		fed["meals"] = 1
+		var owner := int(fed.get("owner_faction", -1))
+		for key: Variant in row.farms:
+			var farm: Dictionary = candidate.site.get("features", {}).get(str(key), {})
+			if str(farm.get("kind", "")) != "farm" or str(farm.get("stage", "")) != "complete" or int(farm.get("owner_faction", -1)) != owner: return SiteRuntime.fail("NO_TARGET", "劇本農田「%s」無效" % str(key))
+			candidate.site.zones.append({"cells": farm.cells.duplicate(), "kind": -1, "action": "operate", "feature": str(key), "active": true})
+		SiteRuntime.add_items(candidate.site.inventory, row.camp)
+		if SiteRuntime.inventory_size(candidate.site.inventory) > int(candidate.site.get("capacity", 0)): return SiteRuntime.fail("STORAGE_FULL", "劇本營地放不下起始物資")
+		SiteController.Households.reconcile(candidate.site)
+		ResidentWork.apply(candidate.site, ResidentWork.plan(candidate.site, owner, true))
+	return SiteRuntime.ok("", {"data": candidate, "changed": true})
 
 func prepare_initial_resident_roster(new_data: TerrainData) -> Dictionary:
 	if new_data == null or new_data.site.is_empty(): return SiteRuntime.fail("NO_TARGET")
@@ -11894,6 +12544,10 @@ func prepare_initial_resident_roster(new_data: TerrainData) -> Dictionary:
 	team.role = "work"
 	team.roster_size = rows.size()
 	team.exchange_enabled = exchange_enabled
+	# 開局速度 (2026-11-27): captured into the Site below and thrown away with staging, as the start and scenario teams
+	# are; it never draws, so it builds no 3D sources or sprites, as a headless birth. With the renderer the demo A
+	# birth spent 71.5 s of 113 s building them for 316 residents.
+	team.presentation_off = true
 	team.person_id_allocator = _allocate_army_person_ids_for.bind(candidate, [], [])
 	staging.add_child(team)
 	team.set_process(false)
@@ -12128,7 +12782,7 @@ func _region_advance_original_travel_interval(request: Dictionary) -> Dictionary
 	if live_body != (str(selected.party.upkeep.get("live", {}).get("upkeep", "")) == "liveBody"): return SiteRuntime.fail("REGION_PARTY_MODE")
 	var maximum := party_original._region_party_original_action_limit(float(request.maximum_action_seconds))
 	if restricted: maximum = minf(maximum, float(down.remaining_action_seconds))
-	if maximum <= ACTION_TIME_EPSILON: return SiteRuntime.fail("REGION_ZERO_ENDPOINT_REQUIRED")
+	if maximum <= ACTION_TIME_EPSILON: return SiteRuntime.fail("REGION_ZERO_ENDPOINT_REQUIRED", "party %s maximum %.20f (restricted %s)" % [token, maximum, str(restricted)])
 	simulation_speed = float(request.scale)
 	var local_tactical := minf(maximum, float(party_original.terrain.site.get("combat_left", 0.0))) if live_body else 0.0
 	if live_body and (party_original._fire_activity() or party_original._siege_tactical_active() or party_original._region_melee_tactical_demand()): local_tactical = maximum
@@ -12174,7 +12828,7 @@ func _region_advance_original_travel_interval(request: Dictionary) -> Dictionary
 		outcome = slot._region_live_party_candidate(interval, selected.party) if live_body else request.candidate.call(interval)
 		if not outcome is Dictionary or not outcome.get("ok", false):
 			return _region_preflight_failure(originals, outcome if outcome is Dictionary else SiteRuntime.fail("INVALID_TRAVEL_CANDIDATE"))
-	if not outcome.get("party") is Dictionary or str(outcome.party.party_id) != token or absf(float(outcome.get("at", -1.0)) - float(interval.game_end)) > 0.00000001 or absf(float(outcome.action_seconds) - accepted) > ACTION_TIME_EPSILON:
+	if not outcome.get("party") is Dictionary or str(outcome.party.party_id) != token or absf(float(outcome.get("at", -1.0)) - float(interval.game_end)) > RegionSaveSlot.clock_tolerance(float(interval.game_end)) or absf(float(outcome.action_seconds) - accepted) > ACTION_TIME_EPSILON:
 		return _region_preflight_failure(originals, SiteRuntime.fail("TRAVEL_CLOCK_CONTRACT"))
 	# The host is included among the true cold consumers. It is never ticked
 	# separately, and the party original does not run Site work or Sustain again.
@@ -12186,7 +12840,7 @@ func _region_advance_original_travel_interval(request: Dictionary) -> Dictionary
 	var body: Variant = request.party_progress.call(token, selected.party, outcome.party, interval)
 	if not body is Dictionary or not body.get("ok", false) or not body.get("complete", false):
 		return site_controller.latch_original_step_fault(body if body is Dictionary else SiteRuntime.fail("INCOMPLETE_PARTY_PROGRESS"))
-	if body.get("token") != token or absf(float(body.get("game_seconds", -1.0)) - float(interval.game_end)) > 0.00000001 or absf(float(body.get("action_seconds", -1.0)) - float(interval.action_end)) > ACTION_TIME_EPSILON:
+	if body.get("token") != token or absf(float(body.get("game_seconds", -1.0)) - float(interval.game_end)) > RegionSaveSlot.clock_tolerance(float(interval.game_end)) or absf(float(body.get("action_seconds", -1.0)) - float(interval.action_end)) > ACTION_TIME_EPSILON:
 		return site_controller.latch_original_step_fault(SiteRuntime.fail("TRAVEL_CLOCK_CONTRACT"))
 	outcome.party = body.party
 	var recorded := slot.record_completed_region_travel_step(token, prepared, outcome)
@@ -12339,15 +12993,33 @@ func _region_run_due_daily_hooks() -> void:
 	var slot: RegionSaveSlot = site_controller.region_slot
 	if slot == null or restore_only or str(slot.control.active_site_id) != str(terrain.site.get("id", "")): return
 	if site_controller.daily_hooks_due: site_controller.run_daily_hooks()
+	site_controller.run_rest_hooks()
 	# 土匪 B5b: a fence sale's heat waits for the Site at rest, as the daily hooks do (SiteBanditFence.flush).
 	if site_controller.has_meta(&"fence_heat_due"): SiteController.TradeSession.Fence.flush(site_controller)
+	if slot.has_meta(&"bandit_attacked_due"): SiteController.BanditAttacked.flush(site_controller) # Nekki 2026-11-22 B
+	site_controller.flush_battle_effects()
+	SiteController.BanditEnded.check(site_controller, site_controller)
+	SiteController.BanditRaidField.watch(site_controller, site_controller)
+	SiteController.BanditFormula.tell(site_controller)
+	SiteController.BanditFormula.settle_fallen(site_controller, site_controller)
+	if float(terrain.site.get("combat_left", 0.0)) <= 0.0: # each may save (a second or two of stillness): never in a fight
+		SiteController.BanditFormula.day(site_controller)
+		var released: Dictionary = slot.release_idle_cold_owner()
+		if not released.is_empty(): set_meta(&"idle_release_last", released)
+		if released.has("released"): _region_forget_released_sources(str(released.released))
+	slot.release_ended_party_labs() # a journey's own Lab goes once its party has entered (no save, no publish)
 	var owners: Array = slot._region_original_labs.keys()
 	owners.sort()
 	for owner: String in owners:
 		var original: Variant = slot._region_original_labs[owner]
-		if not is_instance_valid(original) or original == self or original.site_controller == null or not original.site_controller.daily_hooks_due: continue
+		if not is_instance_valid(original) or original == self or original.site_controller == null: continue
 		if not original._region_point_pending.is_empty() or original._region_point_consuming: continue
-		original.site_controller.run_daily_hooks()
+		SiteController.BanditEnded.check(original.site_controller, site_controller)
+		SiteController.BanditRaidField.watch(original.site_controller, site_controller)
+		SiteController.BanditFormula.settle_fallen(original.site_controller, site_controller)
+		if original.site_controller.daily_hooks_due: original.site_controller.run_daily_hooks()
+		original.site_controller.run_rest_hooks()
+		original.site_controller.flush_battle_effects(site_controller)
 
 
 func _region_gameplay_endpoint_checkpoint(payload: Dictionary = {}) -> Dictionary:
@@ -12362,9 +13034,9 @@ func _region_gameplay_endpoint_checkpoint(payload: Dictionary = {}) -> Dictionar
 
 func _region_gameplay_player_materialize(event: Dictionary) -> Dictionary:
 	var slot: RegionSaveSlot = site_controller.region_slot
-	if slot == null or float(event.get("at", INF)) > float(slot.control.logical_game_seconds) + 0.00000001:
+	if slot == null or float(event.get("at", INF)) > float(slot.control.logical_game_seconds) + RegionSaveSlot.clock_tolerance(float(slot.control.logical_game_seconds)):
 		return SiteRuntime.fail("STALE_REGION_EVENT")
-	if float(event.at) < float(slot.control.logical_game_seconds) - 0.00000001 and not slot._region_mapped_player_death(event):
+	if float(event.at) < float(slot.control.logical_game_seconds) - RegionSaveSlot.clock_tolerance(float(slot.control.logical_game_seconds)) and not slot._region_mapped_player_death(event):
 		return SiteRuntime.fail("STALE_REGION_EVENT")
 	var queued: Dictionary = {}
 	for original: Dictionary in slot.region_registry().events:
@@ -12690,13 +13362,29 @@ func region_cold_original_inputs() -> Dictionary:
 			and not actor.guarding and actor.guard_transition_left <= 0.0 and actor.guard_break_left <= 0.0 \
 			and actor.projectiles.is_empty() and not site_controller.person_actions.is_busy(actor.person_id)
 		p0_stable = p0_stable and actor.hp > 0.0
+	# A crowd Site's teams are rosters of native people: their rest is read from the native bodies (2026-11-25: with the
+	# rosters counted as marching grid teams no Site with people ever took the long-absence steps, and a village nobody had
+	# opened for a day and a half was replayed step by step for minutes).
+	# Only for a long absence: a shorter one replays every step, as before.
+	var crowd_here: bool = crowd_site != null and crowd_site.active and bool(_region_cold_isolated.get("coarse", false))
 	for team: TerrainArmy in combat_armies:
-		if team.has_army(): actions_stable = false
+		if team.has_army() and not (crowd_here and (_native_original_army(team) or not team.combat_enabled)): actions_stable = false
+	if crowd_here: actions_stable = actions_stable and _region_cold_crowd_quiet()
 	var formal_slot: RegionSaveSlot = _region_cold_formal.get("slot")
 	var generation := int(formal_slot._marker.get("generation", -1)) if formal_slot != null else int(bind.get("generation", -1))
 	return SiteRuntime.ok("", {"inputs": {"p0_stable": p0_stable, "actions_stable": actions_stable,
 		"owner_generation": generation, "source_owner_id": get_instance_id(),
 		"site_id": str(terrain.site.id), "backend": str(bind.backend)}})
+
+## Nobody living in the native crowd is down or getting up, nothing flies and no battle is open: nothing there needs its
+## steps one by one. The dead lie where they lie and prisoners stay held; positions, orders and schedules go on from where
+## they stand in the exact tail.
+func _region_cold_crowd_quiet() -> bool:
+	if crowd_site.battle.open or crowd_site.has_projectiles(): return false
+	for identity: Variant in crowd_site._index_by_id:
+		var state: Dictionary = crowd_site.soldier_state(int(crowd_site._index_by_id[identity]))
+		if float(state.get("hp", 0.0)) > 0.0 and (float(state.get("ko", 0.0)) > 0.0 or float(state.get("getup", 0.0)) > 0.0): return false
+	return true
 
 func _region_cold_quiet_admission() -> Dictionary:
 	var original := region_cold_original_inputs()
@@ -12739,6 +13427,14 @@ func _region_cold_quiet_admission() -> Dictionary:
 func _region_cold_idle_fire_proof(data: TerrainData) -> Dictionary:
 	if data != terrain or data != _region_bound_data or not restore_only or site_controller == null:
 		return SiteRuntime.fail("COLD_ORIGINAL_OWNER_REQUIRED")
+	# A long absence asks that nothing burns and nothing flies. Fire state as such is always there in a world with climate
+	# (the weather's history), and so is the count of arrows shot long ago (2026-11-25).
+	if bool(_region_cold_isolated.get("coarse", false)):
+		if _fire_activity() or not fire_projectiles.is_empty() or not fire_reservations.is_empty() or not siege_projectiles.is_empty() or _fire_committing or _fire_advancing:
+			return SiteRuntime.fail("COLD_ACTIVE_FIRE")
+		var held := capture_fire_owner_state()
+		if not held.ok: return held
+		return SiteRuntime.ok() if held.state.is_empty() else SiteRuntime.fail("COLD_ACTIVE_FIRE_OWNER")
 	if not terrain.site.get("fire", {}).is_empty() or not fire_projectiles.is_empty() or not fire_reservations.is_empty() \
 		or not siege_projectiles.is_empty() or _fire_committing or _fire_advancing:
 		return SiteRuntime.fail("COLD_ACTIVE_FIRE")
@@ -12778,8 +13474,8 @@ func _region_advance_original_quiet_minute(target: float, game_seconds: float) -
 	if not fire_guard.ok: return fire_guard
 	var action_seconds := game_seconds / (60.0 * simulation_speed)
 	if not is_finite(action_seconds) or action_seconds <= 0.0 \
-		or absf(SiteRuntime.game_seconds(action_seconds, combat_left) * simulation_speed - game_seconds) > ACTION_TIME_EPSILON:
-		return SiteRuntime.fail("CLOCK_CONTRACT")
+		or absf(SiteRuntime.game_seconds(action_seconds, combat_left) * simulation_speed - game_seconds) > (maxf(ACTION_TIME_EPSILON, game_seconds * 0.000000001) if coarse else ACTION_TIME_EPSILON):
+		return SiteRuntime.fail("CLOCK_CONTRACT", "cold quiet minute of %s: game %.17f action %.17f (coarse %s)" % [str(terrain.site.get("id", "")), game_seconds, action_seconds, str(coarse)])
 	var original := terrain
 	var action_begin := fire_action_cursor
 	var action_end := action_begin + action_seconds
@@ -12803,6 +13499,8 @@ func _region_advance_original_quiet_minute(target: float, game_seconds: float) -
 			ResidentMood.day(self)
 			CoarseSocial.settle_site(self)
 			ResidentWork.daily_production(terrain.site, _coarse_work_minutes, terrain, _coarse_work_factor, _coarse_skill_work)
+			SiteController.ResidentLife.ration_day(site_controller) # 居民吃飯 F2
+			SiteController.BanditFormula.take_due(terrain, _coarse_raids, _coarse_raids_done)
 		_exchange_phase = fposmod(_exchange_phase + action_seconds, EXCHANGE_QUERY_STEP)
 		for actor: TerrainTestCharacter in combat_actors:
 			if actor_present(actor): actor.advance_combat(action_seconds, true, game_seconds)
@@ -12894,7 +13592,13 @@ func _region_cold_replaced_steps(begin: float, end: float) -> int:
 
 ## Long-absence catch-up (Nekki 11/16 A).
 const COARSE_MIN_SECONDS := 86400.0
+const COARSE_TAIL_SECONDS := 7200.0 # the exact tail (advance_region_cold_actual_fixed's default)
 const COARSE_STEP_SECONDS := 3600.0
+## A settlement whose people farm and eat (居民吃飯) has no quiet hours: a shorter absence was replayed step by step with
+## everybody walking to work, 285 s for a town of 37 over one day (measured 2026-11-26). Its absences are settled by hours
+## and days from one hour up; anything that fights or burns stays exact as everywhere.
+static func _coarse_min_seconds(site: Dictionary) -> float:
+	return COARSE_STEP_SECONDS if SiteController.ResidentLife.meals_on(site) else COARSE_MIN_SECONDS
 ## 平民 C6: a registered resident's work speed offline, as on the live work step (SiteResidentMood).
 func _coarse_work_factor(identity: int) -> float:
 	var person: Dictionary = site_controller.person_actions._person(identity, false)
@@ -12909,8 +13613,12 @@ func _coarse_skill_work(identity: int, line: String, seconds: float) -> float:
 
 ## Work minutes each household put into its job during the coarse prefix (runtime; ResidentWork.daily_production).
 var _coarse_work_minutes: Dictionary = {}
+## The formula raids on this Site since its file (a replay Lab's; RegionBanditFormula.debts) and what they took already.
+var _coarse_raids: Array = []
+var _coarse_raids_done: Dictionary = {}
 
-## Offline, residents on scheduled work stop (the daily formula stands for their work). Returns whether any stopped.
+## Offline, residents on scheduled work stop (the daily formula stands for their work), and timetable walks end
+## (SitePersonActions.end_timetable_walks_offline). Returns whether any stopped.
 func _coarse_release_residents() -> bool:
 	var released := false
 	for identity: Variant in site_controller.work_team.active_ids():
@@ -12918,10 +13626,19 @@ func _coarse_release_residents() -> bool:
 		if SiteHousing.schedule_authority(self, person):
 			site_controller.work_team.cancel(int(identity))
 			released = true
+	if site_controller.person_actions.end_timetable_walks_offline() > 0: released = true
 	return released
 
 ## Hunger that would start to hurt (48 h of deficit) stops the coarse prefix: the exact path settles deaths.
+const COARSE_HUNGER_HELD := 38.0
 func _coarse_hunger_stop() -> String:
+	# 居民吃飯: a settlement that feeds its people and has run out scrapes by while nobody looks (hunger is held just under
+	# what hurts) instead of being replayed step by step, hours for a town over a month; opened, it starves as anywhere.
+	if SiteController.ResidentLife.meals_on(terrain.site):
+		for entry: Variant in terrain.site.get("team_supply", {}).values():
+			if not entry is Dictionary: continue
+			for cohort: Variant in entry.get("sustain", {}).get("cohorts", []):
+				if cohort is Dictionary and float(cohort.get("hunger", 0.0)) > COARSE_HUNGER_HELD: cohort["hunger"] = COARSE_HUNGER_HELD
 	for entry: Variant in terrain.site.get("team_supply", {}).values():
 		if not entry is Dictionary: continue
 		for cohort: Variant in entry.get("sustain", {}).get("cohorts", []):
@@ -12953,7 +13670,12 @@ func _region_cold_quiet_limit(maximum: float) -> float:
 			var meal := float(cohort.meal_until)
 			if meal > at + ACTION_TIME_EPSILON: limit = minf(limit, meal - at)
 			var deficit := 1.0 - float(cohort.coverage)
-			if deficit > 0.0: limit = minf(limit, maxf(0.0, 48.0 - float(cohort.hunger)) / deficit * SiteStore.Sustain.HOUR)
+			if deficit > 0.0:
+				# A starvation boundary a rounding residue ahead is reached (SiteController.starvation_limit): the quiet prefix
+				# ends here and the exact steps take over, as when the hunger is at 48. Such a residue (2.6e-11 game s) is below
+				# the ledger clock's resolution, so a quiet step of it would move nothing and be taken again for ever.
+				var ahead: float = SiteController.starvation_limit(float(cohort.hunger), deficit)
+				limit = minf(limit, ahead if is_finite(ahead) else 0.0)
 	return limit
 
 func region_cold_actual_progress() -> Dictionary:
@@ -13003,7 +13725,7 @@ func _region_advance_original_cold_budget(target: float, budget_usec: int, max_s
 			"logic_action_origin": fire_action_cursor,
 			# Long-absence catch-up (Nekki 2026-11-16 A, NPC AI §10A D5): a gap over a day lets a developed Site take the
 			# quiet prefix in hour steps by its original daily owners; politics (duty AI) does not run offline.
-			"coarse": maxf(float(window.from), target - tail_seconds) - float(window.from) >= COARSE_MIN_SECONDS}
+			"coarse": maxf(float(window.from), target - tail_seconds) - float(window.from) >= _coarse_min_seconds(terrain.site)}
 	if _region_cold_isolated.data != terrain or float(_region_cold_isolated.target) != target or float(_region_cold_isolated.tail) != tail_seconds:
 		return SiteRuntime.fail("BUSY", "原隔離來源／固定目標仍在補算")
 	var steps := 0
@@ -13072,7 +13794,10 @@ func _region_advance_original_cold_budget(target: float, budget_usec: int, max_s
 			# The actual original providers and physical Fire completion just ran.
 			# Consume their existing accepted journal endpoint; never publish world time.
 			if absf(fire_action_cursor - float(journal.action_end)) > ACTION_TIME_EPSILON:
-				return site_controller.latch_original_step_fault(SiteRuntime.fail("CLOCK_CONTRACT"))
+				# The values are in the message (a 15-day long run met this once on day 5 with no detail, 2026-11-29).
+				return site_controller.latch_original_step_fault(SiteRuntime.fail("CLOCK_CONTRACT", "cold quiet replay of %s ended its journal at action %.17f, journal %.17f..%.17f (%d steps, %d quiet steps, coarse %s, game %.17f)" % [
+					str(terrain.site.get("id", "")), fire_action_cursor, float(journal.action_begin), float(journal.action_end), int(journal.get("consumed_steps", 0)),
+					steps, str(bool(_region_cold_isolated.get("coarse", false))), game]))
 			RegionSaveSlot.record_completed_fire_replay(terrain.site, journal)
 			_fire_replay_segment_offset += int(journal.consumed_steps)
 		steps += 1
@@ -13082,8 +13807,19 @@ func _region_advance_original_cold_budget(target: float, budget_usec: int, max_s
 		window = RegionSaveSlot.replay_window(terrain.site, target)
 		if not window.ok: return window
 	var replay: Dictionary = SiteRuntime.ok("", {"status": "PENDING", "pending": float(window.pending), "steps": 0, "data": terrain})
+	if not str(_region_cold_isolated.fallback).is_empty() and not _region_cold_isolated.has("traced"):
+		_region_cold_isolated["traced"] = true
+		var at_fallback: Dictionary = terrain.site.get("fire_settlement", {})
+		var next_row := _next_fire_replay_interval() if _fire_replay_tracking else {}
+		_replay_trace("exact from %.3f of %.3f because %s; cursor %.9f settlement action %.9f game %.6f seq %d; next row %s; coarse %s; prefix steps %d" % [float(window.from), target, str(_region_cold_isolated.fallback),
+			fire_action_cursor, float(at_fallback.get("action_seconds", -1.0)), float(at_fallback.get("game_seconds", -1.0)), int(at_fallback.get("sequence", -1)),
+			JSON.stringify(next_row).left(300), str(_region_cold_isolated.get("coarse", false)), int(_region_cold_isolated.get("prefix_steps", 0))])
 	if (float(window.from) + ACTION_TIME_EPSILON >= float(_region_cold_isolated.prefix_end) or not str(_region_cold_isolated.fallback).is_empty()) \
 		and steps < max_steps and Time.get_ticks_usec() < deadline:
+		# Once the prefix or its exact quanta consumed journal rows, the tail continues the same fixed target: replay_site_to's
+		# saved-boundary guard is for a fresh start. A quantum cut by work leaves the cursor inside its row, ahead of the last
+		# stamped watermark (found 2026-11-26: FIRE_CLOCK_MISMATCH 86.5625 against 86.5439 opening a raided village).
+		if _replay_target < 0.0 and int(_region_cold_isolated.get("prefix_steps", 0)) + int(_region_cold_isolated.get("exact_steps", 0)) > 0: _replay_target = target
 		replay = replay_site_to(target, maxi(1, deadline - Time.get_ticks_usec()), max_steps - steps)
 		if not replay.ok: return replay
 		steps += int(replay.steps)
@@ -13118,7 +13854,9 @@ func advance_region_cold_actual_fixed(source_data: TerrainData, target: float,
 		return SiteRuntime.fail("STALE_COLD_TRANSACTION")
 	if _region_cold_formal.is_empty():
 		var selected := parent._region_selected_bind_source(source_data, slot)
-		if not selected.ok: return replay_site_to(target, budget_usec, max_steps)
+		if not selected.ok:
+			if _replay_target < 0.0: _replay_trace("unselected %s %s" % [str(identity.site_id), JSON.stringify(selected).left(200)])
+			return replay_site_to(target, budget_usec, max_steps)
 		_region_cold_formal = {"slot": slot, "parent": parent, "source_data": source_data,
 			"source_sha256": str(identity.source_sha256), "selected_proof": selected.proof.duplicate(true),
 			"generation": int(slot._marker.get("generation", -1)), "target": target}
@@ -13209,17 +13947,30 @@ func _region_cold_formal_admission() -> Dictionary:
 	if str(slot.control.active_site_id) == site_id: return SiteRuntime.fail("PLAYER_BARRIER")
 	var mode: Dictionary = slot.region_registry().modes.get(site_id, {})
 	var activation: Dictionary = mode.get("activation", {})
-	if str(mode.get("mode", "")) != "cold_exact" or str(mode.get("backend", "")) != region_backend_expected() \
+	# A Site nobody ever opened has no mode yet: its long absence is settled all the same (2026-11-25).
+	var never_opened: bool = mode.is_empty() and bool(_region_cold_isolated.get("coarse", false))
+	# So is a Site that no owner holds in this process and whose record is a cold owner's: one opened in an earlier session
+	# of the game (a loaded slot keeps the records as history and empties every activation; a Site released in this
+	# session keeps its activation and was admitted already). Its catch-up runs before its bind, as a never opened
+	# Site's does, so no activation of this process can be there. (Found 2026-12-02: a band going home after seventeen days in a loaded world. Its lair's record refused the
+	# settlement, every step of the seventeen days was replayed exactly, one of them was refused
+	# REGION_OWNER_UNCLIPPED_ENDPOINT, and the catch-up began again, for good.) A Site an owner holds is asked as before.
+	var unheld: bool = not mode.is_empty() and bool(_region_cold_isolated.get("coarse", false)) and not slot._region_original_labs.has(site_id) \
+		and str(mode.get("mode", "")) == "cold_exact" and str(mode.get("consumer", "")) == "original_replay"
+	if not never_opened and not unheld and (str(mode.get("mode", "")) != "cold_exact" or str(mode.get("backend", "")) != region_backend_expected() \
 		or str(mode.get("consumer", "")) != "original_replay" or int(mode.get("generation", -1)) != int(_region_cold_formal.generation) \
 		or activation.get("complete") != true or activation.get("owners_restored") != true \
-		or str(activation.get("owner", "")) != site_id or int(activation.get("generation", -1)) != int(_region_cold_formal.generation):
+		or str(activation.get("owner", "")) != site_id or int(activation.get("generation", -1)) != int(_region_cold_formal.generation)):
 		return SiteRuntime.fail("COLD_FORMAL_MODE_REQUIRED")
 	if _region_owner_restore_receipt.get("owners_restored") != true or _region_owner_restore_receipt.get("effects_complete") != true \
 		or bool(_region_bind_receipt_value.get("zero_world_only", false)):
 		return SiteRuntime.fail("COLD_EFFECTS_PENDING")
-	# A deferred original world endpoint is never swept through by an idle macro.
+	# A deferred original world endpoint is never swept through by an idle macro. The hour steps of a long absence end at
+	# their prefix, two hours before the target: an event at the target itself (the arrival this catch-up is made for) lies
+	# in the exact tail. Until 2026-11-26 it sent every catch-up for an arriving party down the step-by-step path.
+	var swept_to := float(_region_cold_isolated.prefix_end) if bool(_region_cold_isolated.get("coarse", false)) else float(_region_cold_formal.target)
 	for event: Dictionary in slot.pending_region_events():
-		if float(event.get("at", INF)) <= float(_region_cold_formal.target) + ACTION_TIME_EPSILON:
+		if float(event.get("at", INF)) <= swept_to + ACTION_TIME_EPSILON:
 			return SiteRuntime.fail("COLD_WORLD_ENDPOINT_PENDING")
 	var fire: Dictionary = terrain.site.get("fire_settlement", {})
 	var interval := _next_fire_replay_interval()
@@ -13254,10 +14005,12 @@ func _region_cold_quiet_journal(maximum_game_seconds: float) -> Dictionary:
 	result["game_end"] = float(row.game_end) if count == remaining else float(first.game_begin) + game_step * count
 	result["tactical_seconds"] = 0.0
 	result["consumed_steps"] = count
-	if float(result.game_end) - float(result.game_begin) > maximum_game_seconds + ACTION_TIME_EPSILON \
+	# An hour out of joined rows carries the rounding of thousands of steps: measured as the journal itself is.
+	var tolerance: float = maxf(ACTION_TIME_EPSILON, maximum_game_seconds * 0.000000001) if coarse else ACTION_TIME_EPSILON
+	if float(result.game_end) - float(result.game_begin) > maximum_game_seconds + tolerance \
 		or absf((float(result.action_end) - float(result.action_begin)) * 60.0 * simulation_speed \
-			- (float(result.game_end) - float(result.game_begin))) > ACTION_TIME_EPSILON:
-		return SiteRuntime.fail("CLOCK_CONTRACT")
+			- (float(result.game_end) - float(result.game_begin))) > tolerance:
+		return SiteRuntime.fail("CLOCK_CONTRACT", "joined journal rows %.17f..%.17f action, %.17f..%.17f game, maximum %.17f, %d steps" % [float(result.action_begin), float(result.action_end), float(result.game_begin), float(result.game_end), maximum_game_seconds, count])
 	if _fire_replay_segment_index < _fire_replay_boundaries.size():
 		result["action_end"] = float(_fire_replay_boundaries[_fire_replay_segment_index][_fire_replay_segment_offset + count])
 		result["live_boundaries"] = _fire_replay_boundaries[_fire_replay_segment_index].slice(_fire_replay_segment_offset, _fire_replay_segment_offset + count + 1)
@@ -13982,8 +14735,8 @@ func _region_validate_party_graph(data: TerrainData, party: Dictionary, graph: D
 	if not lab_cursor.ok: return lab_cursor
 	var fire := SiteRuntime.validate_fire_snapshot(data, transport.fire_state, float(lab_cursor.value.fire_action_cursor))
 	if not fire.ok: return fire
-	if absf(float(party.upkeep.get("at", -1.0)) - float(context.game_seconds)) > ACTION_TIME_EPSILON \
-			or absf(float(party.upkeep.get("owner_action_seconds", -1.0)) - float(context.action_seconds)) > ACTION_TIME_EPSILON:
+	if absf(float(party.upkeep.get("at", -1.0)) - float(context.game_seconds)) > RegionSaveSlot.clock_tolerance(float(context.game_seconds)) \
+			or absf(float(party.upkeep.get("owner_action_seconds", -1.0)) - float(context.action_seconds)) > PARTY_CLOCK_EPSILON:
 		return SiteRuntime.fail("UNSETTLED_PARTY_GRAPH")
 	var scene := validate_region_owner_bind_payload(data, _region_party_scene_owners(owners), context)
 	if not scene.ok: return scene
@@ -14003,21 +14756,22 @@ func capture_region_party_owner_graph(token: String, party: Dictionary, slot: Re
 		return SiteRuntime.fail("STALE_REGION_PARTY_OWNER")
 	var clock := _region_party_capture_clock(context)
 	if not clock.ok or not clock.party: return clock if not clock.ok else SiteRuntime.fail("INVALID_REGION_PARTY_CAPTURE")
-	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(context.game_seconds)) > ACTION_TIME_EPSILON \
-			or absf(float(party.upkeep.get("owner_action_seconds", -1.0)) - float(context.action_seconds)) > ACTION_TIME_EPSILON:
+	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(context.game_seconds)) > RegionSaveSlot.clock_tolerance(float(context.game_seconds)) \
+			or absf(float(party.upkeep.get("owner_action_seconds", -1.0)) - float(context.action_seconds)) > PARTY_CLOCK_EPSILON:
 		return SiteRuntime.fail("UNSETTLED_PARTY")
 	# Verify the actual ORIGINAL sparse body/holder closure before serialization.
 	# _capture_positions records existing bodies and does not progress any work.
 	var old_hash := _region_party_input_hash
 	var old_owner: Dictionary = terrain.get_meta(&"region_party_owner", {}).duplicate(true)
-	var original: Dictionary = _region_capture_original_party(self, party, slot, -1.0, -1.0, read_only)
+	var original: Dictionary = _region_capture_original_party(self, party, slot, float(party.upkeep.at), float(party.upkeep.owner_action_seconds), read_only)
 	if not read_only:
 		_region_party_input_hash = old_hash
 		terrain.set_meta(&"region_party_owner", old_owner)
 	if not original.ok: return original
 	# Key order is not part of the closure: a team row restored into this Lab's live TerrainArmy comes back with its
 	# hot fields in the Lab's own order. Values (and their types) must still match exactly.
-	if var_to_bytes(original.party) != var_to_bytes(party) and _region_party_canonical(original.party) != _region_party_canonical(party):
+	if var_to_bytes(original.party) != var_to_bytes(party) and _region_party_canonical(original.party) != _region_party_canonical(party) \
+			and not _region_party_still_bound(original.party):
 		return SiteRuntime.fail("STALE_REGION_PARTY_BODY", "Original body/holder closure differs from submitted party: " + str(_region_party_diff_keys(original.party, party)))
 	var scene := capture_region_owner_state(context)
 	if not scene.ok: return scene
@@ -14031,7 +14785,9 @@ func capture_region_party_owner_graph(token: String, party: Dictionary, slot: Re
 		"context": context.duplicate(true), "owners": owners}
 	var checked := _region_validate_party_graph(terrain, party, graph)
 	if not checked.ok: return checked
-	return SiteRuntime.ok("", {"party": original.party, "original_live_graph": graph})
+	# The graph names the submitted bytes; a party this owner still holds as it restored it is kept in those bytes.
+	var named: Dictionary = original.party if var_to_bytes(original.party) == var_to_bytes(party) else party
+	return SiteRuntime.ok("", {"party": named, "original_live_graph": graph})
 
 func prepare_region_party_live_bind(token: String, candidate: Dictionary, slot: RegionSaveSlot,
 		proof: Dictionary) -> Dictionary:
@@ -14237,7 +14993,7 @@ func _region_selected_party_owner(token: String, party: Dictionary, slot: Region
 	if prior.backend != "gd" or prior.consumer not in ["original_region_travel", "original_party"] \
 			or prior.mode not in ["cold_exact", "live"] or prior.consumer == "original_region_travel" and prior.mode != "cold_exact" \
 			or int(prior.generation) != int(selected.proof.generation) \
-			or absf(float(prior.game_seconds) - float(selected.proof.game_seconds)) > 0.00000001 \
+			or absf(float(prior.game_seconds) - float(selected.proof.game_seconds)) > RegionSaveSlot.clock_tolerance(float(selected.proof.game_seconds)) \
 			or absf(float(prior.action_seconds) - float(selected.proof.action_seconds)) > 0.00000001:
 		return SiteRuntime.fail("STALE_REGION_PARTY_MODE").merged({"handled": true}, true)
 	# Fresh open clears runtime activation; the selected marker retains its
@@ -14968,7 +15724,8 @@ func _capture_shared_vehicle_groups(requests: Array) -> Dictionary:
 				"target_id": facts.target_id, "action": facts.action, "field": facts.field, "sources": [], "person_ids": [],
 				"required_skills": [], "eligible_by_id": {}, "remaining": float(facts.physical_remaining)}
 			_shared_vehicle_groups.append(group)
-		if not is_finite(float(facts.physical_remaining)) or float(facts.physical_remaining) < 0.0 or absf(float(group.remaining) - float(facts.physical_remaining)) > PersonFatigue.WORK_PLAN_EPS: return SiteRuntime.fail("STALE_SHARED_WORK")
+		if not is_finite(float(facts.physical_remaining)) or float(facts.physical_remaining) < 0.0 or absf(float(group.remaining) - float(facts.physical_remaining)) > PersonFatigue.WORK_PLAN_EPS:
+			return SiteRuntime.fail("STALE_SHARED_WORK", "共同工作量不一致 %s：已有 %.9f，%s 的 %.9f（%d 個來源，%s）" % [str(group.key), float(group.remaining), str(request.get("provider", "")), float(facts.physical_remaining), group.sources.size(), str(facts.person_ids)])
 		for identity: int in facts.person_ids:
 			if group.person_ids.has(identity): return SiteRuntime.fail("DUPLICATE_SHARED_WORKER")
 			group.person_ids.append(identity)
@@ -15076,7 +15833,9 @@ func _plan_shared_vehicle_work_interval(requests: Array, seconds: float, project
 		var participants: Array = []
 		var maximum := seconds
 		for source: Dictionary in group.sources:
-			if not _gd_mesh_group_source_accepted(source) and not source.owner.valid_shared_vehicle_work_request_facts(source.request, source.facts): return SiteRuntime.fail("STALE_SHARED_WORK")
+			if not _gd_mesh_group_source_accepted(source) and not source.owner.valid_shared_vehicle_work_request_facts(source.request, source.facts):
+				var change: String = source.owner.shared_vehicle_request_facts_change(source.request, source.facts) if source.owner.has_method("shared_vehicle_request_facts_change") else ""
+				return SiteRuntime.fail("STALE_SHARED_WORK", "共同工作在收集後已變更 %s：%s" % [str(group.key), change])
 			for participant: Dictionary in source.request.participants:
 				participants.append(projection.get(int(participant.person_id), participant))
 			maximum = minf(maximum, maxf(0.0, float(source.request.max_game_seconds) - float(_gd_mesh_work_point.get("elapsed", 0.0))))
@@ -15177,6 +15936,10 @@ func _prepare_native_begin_shared_window(maximum: float, combat_begin: float) ->
 
 func _prepare_native_begin_shared_window_body(maximum: float, combat_begin: float) -> Dictionary:
 	var nb: int = Time.get_ticks_usec() if combat_profile_enabled else 0 # Optional counters only; never a clock.
+	# A plain Site's step wraps its phase by subtraction and can leave -1e-14: that is the round's own beginning. A Site
+	# that becomes a crowd again (a band back in the lair it left empty) was refused INVALID_NATIVE_BEGIN_WINDOW at every
+	# later step (found 2026-11-25).
+	if _exchange_phase < 0.0 and _exchange_phase >= -ACTION_TIME_EPSILON: _exchange_phase = 0.0
 	_wire_fire_ranged()
 	nb = _combat_profile_stage("nb_wire_fire", nb)
 	var input_batches: Array[Dictionary] = []
@@ -15221,7 +15984,16 @@ func _prepare_native_begin_shared_window_body(maximum: float, combat_begin: floa
 	var ranged: Dictionary = prepare_native_begin_ranged(float(window.action_seconds))
 	if not ranged.ok: return ranged
 	nb = _combat_profile_stage("nb_ranged", nb)
-	var accepted: Dictionary = _native_begin_bound(original_requests, float(window.action_seconds), combat_begin, ranged.prepared.preview)
+	# Perf (2026-12-05): _native_begin_bound is a pure read of the Site for (requests, maximum, combat_begin, preview). When
+	# the window is the uncut maximum and the shot preview is the one already bounded above, that bound is this one: a
+	# peaceful step asked the same question twice (溪前鎮 captain, one game day: nb_bound 13 -> 6.4 s, 5470 reuses).
+	var accepted: Dictionary
+	if float(window.action_seconds) == maximum and ranged.prepared.preview == without_query.prepared.preview:
+		accepted = without
+	elif float(window.action_seconds) == maximum and not is_same(with_query, without_query) and ranged.prepared.preview == with_query.prepared.preview:
+		accepted = with_pulse
+	else:
+		accepted = _native_begin_bound(original_requests, float(window.action_seconds), combat_begin, ranged.prepared.preview)
 	if not accepted.ok: return accepted
 	nb = _combat_profile_stage("nb_bound", nb)
 	# No looping/reselection. A mismatch is rejected before the first shot cost.
@@ -15256,7 +16028,7 @@ func _prepare_native_begin_shared_window_body(maximum: float, combat_begin: floa
 	nb = _combat_profile_stage("nb_capture_prefixes", nb)
 	var supplies: Dictionary = site_controller.prepare_native_sustain_point(float(result.game_seconds), result.requests, accepted.lower)
 	if not supplies.ok: return supplies
-	var supply_check: Dictionary = site_controller.validate_native_sustain_point(supplies)
+	var supply_check: Dictionary = site_controller.validate_fresh_native_sustain_point(supplies)
 	if not supply_check.ok: return supply_check
 	result["sustain"] = supplies
 	nb = _combat_profile_stage("nb_sustain", nb)
@@ -15408,11 +16180,13 @@ func _collect_original_shared_work_requests(action_seconds: float, game_seconds:
 	if tactical_seconds > ACTION_TIME_EPSILON and tactical_seconds < action_seconds:
 		action_seconds = tactical_seconds
 		game_seconds = SiteRuntime.game_seconds(action_seconds, tactical_seconds) * simulation_speed
+	var cw: int = Time.get_ticks_usec() if combat_profile_enabled else 0 # Optional sub-stage counters (combat_profile_usec).
 	var supplies: Dictionary = site_controller.shared_supply_event_limit(game_seconds)
 	if not supplies.ok: return supplies
 	game_seconds = minf(game_seconds, float(supplies.game_seconds))
 	var retry := float(site_controller.work_team.next_work_event_seconds())
 	if is_finite(retry) and retry > ACTION_TIME_EPSILON: game_seconds = minf(game_seconds, retry)
+	cw = _combat_profile_stage("cw_supply_retry", cw)
 	if 0.5 - site_controller._work_elapsed > ACTION_TIME_EPSILON:
 		action_seconds = minf(action_seconds, 0.5 - site_controller._work_elapsed)
 	var full_game_seconds: float = SiteRuntime.game_seconds(action_seconds, tactical_seconds) * simulation_speed
@@ -15432,24 +16206,32 @@ func _collect_original_shared_work_requests(action_seconds: float, game_seconds:
 		if native_active and crowd_site.contains_person(actor.person_id): continue
 		if actor is TerrainTestNPC and actor.combat_driven_by_lab and actor.person_id != controlled_person_id(): actor.advance_navigation()
 	_shared_movement_prepared = true
+	cw = _combat_profile_stage("cw_fatigue_movement", cw)
 	site_controller._shared_worker_inputs = site_controller._prepare_original_work_inputs()
+	cw = _combat_profile_stage("cw_worker_inputs", cw)
 	var owners: Array = site_controller.prepare_shared_owner_work_requests(game_seconds)
+	cw = _combat_profile_stage("cw_owner_requests", cw)
 	# Keep original caller order for the shared inventory reservation.
 	for request: Dictionary in owners:
 		if str(request.provider) == "runtime": _shared_work_requests.append(request)
 	var pa_requests: Array = site_controller.person_actions.work_requests(game_seconds)
+	cw = _combat_profile_stage("cw_person_action_requests", cw)
 	_shared_work_requests.append_array(site_controller.work_team.prepare_work_requests(game_seconds, action_seconds, pa_requests))
+	cw = _combat_profile_stage("cw_work_team_requests", cw)
 	_shared_work_requests.append_array(pa_requests)
 	for request: Dictionary in owners:
 		if str(request.provider) != "runtime": _shared_work_requests.append(request)
 	var admitted := _reserve_shared_work_payments(_shared_work_requests)
 	if not admitted.ok: return admitted
+	cw = _combat_profile_stage("cw_payments", cw)
 	var refreshed := _refresh_shared_work_preflight()
 	if not refreshed.ok: return refreshed
+	cw = _combat_profile_stage("cw_preflight", cw)
 	var groups := _capture_shared_vehicle_groups(_shared_work_requests)
 	if not groups.ok: return groups
 	var moving := _shared_movement_requests(game_seconds, _shared_work_requests)
 	_shared_work_requests.append_array(moving)
+	cw = _combat_profile_stage("cw_vehicles_movement", cw)
 	if native_active:
 		var runners: Dictionary = crowd_site.work_fatigue_run_requests(game_seconds, _shared_work_requests)
 		if not runners.ok: return runners
@@ -15457,6 +16239,7 @@ func _collect_original_shared_work_requests(action_seconds: float, game_seconds:
 		_shared_work_requests.append_array(_native_ship_crew_requests(game_seconds, _shared_work_requests))
 		var recovery: Dictionary = crowd_site.prepare_work_fatigue_recovery_inputs()
 		if not recovery.ok: return recovery
+		cw = _combat_profile_stage("cw_runners_recovery", cw)
 	_shared_work_action_seconds = action_seconds
 	_shared_work_game_seconds = game_seconds
 	return SiteRuntime.ok("", {"action_seconds": action_seconds, "game_seconds": game_seconds})
@@ -15499,6 +16282,34 @@ func _native_begin_runner_only_pools(all_requests: Array, run_requests: Array, p
 		if band_end > PersonFatigue.WORK_PLAN_EPS: band_limit = minf(band_limit, band_end)
 	return {"kept": kept, "band_limit": band_limit}
 
+## A fatigue band boundary only possible runners could reach (nobody runs yet) cuts a peaceful window when it lies at
+## least this many game seconds ahead; nearer than that it is not a cut. A fixed length, not a share of the window: the
+## accepted window is bounded again over its own width and must come back the same (NATIVE_BEGIN_WINDOW_CHANGED).
+const NATIVE_RUN_BAND_FLOOR := 0.25
+
+## The pools of `planned` whose fatigue the native World charges by itself: a native formation's pool in which no work
+## participant of `requests` has seconds. crowd_site.prepare_native_begin_work_point sends the native only the pools
+## with work ("NO WORK RUN/recovery stays in World"); a pool of runners alone is charged by World::fatigue_stage on the
+## native's own tactical clock.
+func _native_begin_native_charged_pools(planned: Dictionary, requests: Array, projection: Dictionary) -> Array:
+	var pools := {} # formation -> the plan's pool
+	var worked := {}
+	for request: Dictionary in requests:
+		var seconds: Dictionary = planned.jobs.get(str(request.provider), {}).get(str(request.key), {}).get("participant_seconds", {})
+		for raw: Dictionary in request.participants:
+			var snapshot: Variant = raw.get("native_snapshot")
+			if not snapshot is Dictionary: continue
+			var formation := int(snapshot.get("formation", -1))
+			if str(raw.get("native_effort_kind", "work")) == "work" and float(seconds.get(int(raw.person_id), 0.0)) > 0.0: worked[formation] = true
+			if pools.has(formation): continue
+			var participant: Dictionary = projection.get(int(raw.person_id), raw)
+			var pool: Variant = PersonFatigue._work_plan_body(participant.get("body")).get("original_pool")
+			if pool is Dictionary: pools[formation] = pool
+	var result: Array = []
+	for formation: Variant in pools:
+		if not worked.has(formation): result.append(pools[formation])
+	return result
+
 func _native_begin_bound(requests: Array, maximum: float, combat_begin: float, preview: PackedFloat64Array) -> Dictionary:
 	var pb := Time.get_ticks_usec() if combat_profile_enabled else 0 # Optional sub-stage counters (combat_profile_usec).
 	var combat: float = combat_begin
@@ -15537,9 +16348,26 @@ func _native_begin_bound(requests: Array, maximum: float, combat_begin: float, p
 	if not lower.ok: return lower
 	var upper: Dictionary = _plan_shared_vehicle_work_interval(runner_split.kept, seconds, projection)
 	if not upper.ok: return upper
-	limit = minf(limit, float(runner_split.band_limit))
+	# A band boundary cuts the window so that a plan the native takes from here (a pool with work: its fatigue is this
+	# plan's, charged per world game second) changes band at a step's end. A pool of runners alone is not such a plan:
+	# the native World charges it by itself, on its tactical clock (World::tactical_dt), and nothing here reads where it
+	# crosses a band. Cutting for it was also futile in combat. A step cut before the combat clock's end is charged
+	# 1/60 of the world rate the boundary was computed with, so the cut step covers 1/60 (1/120 with half the possible
+	# runners running) of the way, and the next window is cut again: hundreds of windows for one boundary. When the
+	# runner then stops inside that approach, the pool stays a hair under 30 and every later window is cut at the same
+	# 1e-4 game second boundary for ever. A cold crowd owner needed 70 000 pieces for one 8 game second interval and
+	# failed REGION_CROWD_REPLAY_STALLED after 4096 (found 2026-11-24, 官方剿匪 at an unwatched lair: about one fight in
+	# four); a watched Site grinds through the same pieces inside its frames. So for a pool the native charges by itself:
+	# - in combat no band boundary cuts the window;
+	# - at peace (the native charges the world rate, the boundary is exact) the boundary of the people who run now still
+	#   cuts it, and a boundary only possible runners could reach cuts it when it lies NATIVE_RUN_BAND_FLOOR game seconds
+	#   ahead or more (nobody may run, and then a nearer boundary would cut every window at the same place).
+	var run_floor: float = NATIVE_RUN_BAND_FLOOR
+	if combat <= 0.0 and float(runner_split.band_limit) >= run_floor: limit = minf(limit, float(runner_split.band_limit))
 	pb = _combat_profile_stage("nbb_plan", pb)
+	var plan_index := 0
 	for planned: Dictionary in [lower, upper]:
+		var native_charged: Variant = null # Read on the first band boundary inside the window.
 		for group: Dictionary in planned.pools:
 			for segment: Dictionary in group.segments:
 				var end: float = float(segment.begin) + float(segment.seconds)
@@ -15551,8 +16379,19 @@ func _native_begin_bound(requests: Array, maximum: float, combat_begin: float, p
 				var band_end := INF
 				if rate > 0.0 and start < 30.0: band_end = (30.0 - start) / rate
 				elif rate > 0.0 and start < 100.0: band_end = (100.0 - start) / rate
-				if band_end > PersonFatigue.WORK_PLAN_EPS: limit = minf(limit, band_end)
+				if band_end > PersonFatigue.WORK_PLAN_EPS and band_end < limit:
+					if native_charged == null: native_charged = _native_begin_native_charged_pools(planned, interval_requests if plan_index == 0 else runner_split.kept, projection)
+					var own := false
+					for pool: Variant in native_charged:
+						if is_same(pool, group.original_pool): own = true; break
+					# The upper plan adds the possible runners' effort: its boundary is one only they could reach, and nearer than
+					# the run floor it is not a cut for any pool. A work pool's upper boundary 1e-4 game seconds ahead (29.99999 of 30,
+					# the plan's 0.085/s where the native charged 0.5 % of it) cut every window again at a shrinking distance:
+					# windows of 6e-7 game seconds, which the Site clock does not count and the supply ledgers do, so a town's save
+					# was refused (供養時鐘超前 Site) and the world stood still (found 2026-11-27, fast-forward walking).
+					if (plan_index == 0 or band_end >= run_floor) and (not own or combat <= 0.0): limit = band_end
 				break
+		plan_index += 1
 	# A successful pulse sets the original formation's charged_this_step flag;
 	# safe_fatigue_rest is therefore false for that pool in the actual next step.
 	# Other native pools keep their exact original no-pulse rest-limit query.
@@ -15597,10 +16436,10 @@ func _native_begin_ranged_window(phase: float, maximum: float, without_pulse: fl
 	# held WORK effort and the actual unpulsed clock, plus exact previewed pulses.
 	# Unknown future RUN/P5 upper bounds provide NO minimum-effort witness.
 	for value: float in [phase,maximum,without_pulse,with_pulse]:
-		if not is_finite(value) or value<0.0: return SiteRuntime.fail("INVALID_NATIVE_BEGIN_WINDOW")
-	if maximum<=0.0 or maximum>EXCHANGE_ACTION_STEP+ACTION_TIME_EPSILON \
+		if not is_finite(value) or value<0.0: return SiteRuntime.fail("INVALID_NATIVE_BEGIN_WINDOW", "phase %s maximum %s bounds %s %s" % [phase, maximum, without_pulse, with_pulse])
+	if maximum<=0.0 or maximum>EXCHANGE_ACTION_STEP+ACTION_WIDTH_EPSILON \
 		or without_pulse>maximum or with_pulse>maximum:
-		return SiteRuntime.fail("INVALID_NATIVE_BEGIN_WINDOW")
+		return SiteRuntime.fail("INVALID_NATIVE_BEGIN_WINDOW", "phase %s maximum %s bounds %s %s" % [phase, maximum, without_pulse, with_pulse])
 	var no_due: bool = (phase+without_pulse)+ACTION_TIME_EPSILON>=EXCHANGE_QUERY_STEP
 	var pulse_due: bool = (phase+with_pulse)+ACTION_TIME_EPSILON>=EXCHANGE_QUERY_STEP
 	if not no_due:
@@ -15661,7 +16500,8 @@ func prepare_native_begin_ranged(action_seconds: float, register_candidate: bool
 	if crowd_site == null or not crowd_site.active or crowd_site.crowd == null: return SiteRuntime.fail("CLOCK_NOT_READY")
 	if _fire_committing or _fire_advancing or terrain == null or not physical_ranged_enabled \
 		or not exchange_enabled or not is_finite(action_seconds) or action_seconds <= 0.0 \
-		or action_seconds > EXCHANGE_ACTION_STEP + ACTION_TIME_EPSILON: return SiteRuntime.fail("INVALID_NATIVE_BEGIN_WINDOW")
+		or action_seconds > EXCHANGE_ACTION_STEP + ACTION_WIDTH_EPSILON:
+		return SiteRuntime.fail("INVALID_NATIVE_BEGIN_WINDOW", "site %s action %s fire %s/%s ranged %s exchange %s" % [str(terrain.site.get("id", "")) if terrain != null else "", action_seconds, _fire_committing, _fire_advancing, physical_ranged_enabled, exchange_enabled])
 	if query_override not in [-1, 0, 1] or register_candidate and query_override != -1: return SiteRuntime.fail("INVALID_NATIVE_BEGIN_WINDOW")
 	var rp: int = Time.get_ticks_usec() if combat_profile_enabled else 0 # Optional counters only; never a clock.
 	var people: Array[Dictionary] = _siege_people()
@@ -15795,6 +16635,10 @@ func _settle_native_checked_point_endpoint() -> Dictionary:
 	if endpoint.is_empty() or bool(endpoint.get("finished", false)): return SiteRuntime.ok()
 	# Original queue life effects have now committed. Current alive/scope/source
 	# authority decides products/receipts; it cannot erase paid positive prefix.
+	# The battle log (2026-11-24): CrowdSite.step ticks its battle tracker only outside a native work point, and every crowd
+	# step runs one, so no battle was ever opened (no log, no records, no plunder, no civilian harm). It is ticked here with
+	# the Site's own combat countdown, before the events of this step, so the step that starts a battle counts in it.
+	crowd_site._battle_tick(float(terrain.site.get("combat_left", 0.0)))
 	if not crowd_site.finish_work_fatigue_point_events(): return crowd_site.last_event_error
 	site_controller.person_actions.finish_native_fire_point(endpoint.fire)
 	_finish_original_shared_prefixes(endpoint.checked, false)
@@ -16801,7 +17645,11 @@ func _advance_original_shared_step(elapsed: float, replay_target: float = -1.0,
 		_audio_batch_serial += 1
 		view.begin_batch()
 		if crowd_site != null and crowd_site.active: crowd_site._audio_native_prepare()
+	# One Region step's slot reads: its known commit's files are checked once (RegionSaveSlot._recover_known_files).
+	var step_slot: RegionSaveSlot = site_controller.region_slot if site_controller != null else null
+	if step_slot != null: step_slot.begin_region_step_reads()
 	var result := _audio_original_shared_step(elapsed, replay_target, fire_replay_interval, formula_interval)
+	if step_slot != null: step_slot.end_region_step_reads()
 	_audio_shared_step_active = false
 	if is_instance_valid(view):
 		if replay_target < 0.0 and terrain == original and result.get("ok", false) and result.get("completed", false) \

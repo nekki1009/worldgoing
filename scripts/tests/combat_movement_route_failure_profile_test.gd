@@ -43,6 +43,8 @@ func _run() -> void:
 		"Disabled profiling must leave all profile counters untouched"): return
 	print("COMBAT MOVEMENT ROUTE FAILURE PROFILE PASS")
 	army.free()
+	TerrainArmy.release_contact_source() # Headless teardown: free the shared contact source before exit.
+	await process_frame
 	quit(0)
 
 func _require(ok: bool, message: String) -> bool:

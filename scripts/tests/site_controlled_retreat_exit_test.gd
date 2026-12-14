@@ -61,4 +61,7 @@ func _run() -> void:
 	if not _check(bool(blocked.combat_hot_get(0, &"surrender_pending", false)) and not bool(blocked.combat_hot_get(0, &"site_exited", false)) and blocked.cells[0] == Vector2i(7, 7), "Controlled original row without a legal exit/refuge must await capture in place"): return
 	blocked.free()
 	print("SITE CONTROLLED RETREAT EXIT PASS: row and Actor leave only after explicit outward input; sealed route surrenders in place")
+	# Release the shared contact source and let one frame pass before quitting (else "material is null" at exit, 12/05).
+	TerrainArmy.release_contact_source()
+	await process_frame
 	quit(0)

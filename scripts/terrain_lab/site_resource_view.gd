@@ -40,6 +40,7 @@ var heat := PackedColorArray()
 var animation_time := 0.0
 var _animation_elapsed := 0.0
 var _seen_revision := -1
+var _seen_quiet_revision := 0 # data.environment_quiet_revision at the last refresh
 var retain_static_rows := true # Same-owner reference switch; no resource state is cached.
 var building_preview: Dictionary = {} # Derived presentation, never added to Site features.
 var building_draws_by_row: Dictionary = {}
@@ -277,6 +278,7 @@ func step_display(budget_usec: int = 2000, max_units: int = 256) -> bool:
 		elif job.stage == "runs":
 			if int(job.row) >= rows.size():
 				_seen_revision = data.environment_revision
+				_seen_quiet_revision = data.environment_quiet_revision
 				queue_redraw()
 				if is_instance_valid(_building_ground): _building_ground.queue_redraw()
 				_display_job = {}; return true
@@ -367,6 +369,7 @@ func refresh() -> void:
 			color.a = 0.38
 			heat[i] = color
 	_seen_revision = data.environment_revision
+	_seen_quiet_revision = data.environment_quiet_revision
 	queue_redraw()
 	if is_instance_valid(_building_ground): _building_ground.queue_redraw()
 	for row: Node2D in rows:
@@ -406,7 +409,11 @@ func animate(delta: float) -> void:
 		rows[row].queue_redraw()
 	data.ground_loot_dirty_rows.clear()
 	if data.environment_revision != _seen_revision:
-		refresh()
+		# Bumps that only moved a work counter draw nothing new; any other bump rebuilds as before.
+		if data.environment_revision - data.environment_quiet_revision != _seen_revision - _seen_quiet_revision: refresh()
+		else:
+			_seen_revision = data.environment_revision
+			_seen_quiet_revision = data.environment_quiet_revision
 	if bool(data.site.paused):
 		return
 	animation_time += delta
@@ -961,10 +968,14 @@ func building_part_draws(feature: Dictionary, geometry: Dictionary = {}) -> Arra
 				rubble.color = _civil_building_tint(feature)
 				result.append(rubble)
 		else:
+			var worst := 1.0
+			for identity: String in geometry.parts:
+				var piece: Dictionary = geometry.parts[identity]
+				worst = minf(worst, clampf(float(piece.hp) / maxf(1.0, float(piece.max_hp)), 0.0, 1.0))
 			for part: Dictionary in result:
 				part.part_id = "body"
-				part["state"] = "damaged" if float(body.hp) < float(body.max_hp) else "standing"
-				part.color = _civil_building_tint(feature)
+				part["state"] = "damaged" if worst < 1.0 else "standing"
+				part.color = Color.WHITE.lerp(Color(0.53, 0.46, 0.36), 1.0 - worst)
 	var complete := str(feature.get("stage", "")) == "complete"
 	for part: Dictionary in result:
 		if not complete: part.color = Color(part.color, 0.38)
@@ -1580,6 +1591,13 @@ func _draw_irrigation_channel(canvas: Node2D, feature: Dictionary, row_index: in
 func _fire_component_presentation(feature: Dictionary, geometry: Dictionary) -> bool:
 	if int(feature.get("fire_layout_version", 0)) != Runtime.FIRE_LAYOUT_VERSION: return false
 	if str(feature.kind) == "warehouse": return true
+	if int(feature.get("civil_version", 0)) == Runtime.CIVIL_VERSION and geometry.parts.has("body"):
+		# 12/06 A: a standing civil body keeps its approved PNG (tinted); a fallen body keeps the
+		# PNG ground rubble. Separate parts are drawn only when a roof is gone over a standing body.
+		if float(geometry.parts.body.hp) <= 0.0: return false
+		for identity: String in geometry.parts:
+			if identity != "body" and float(geometry.parts[identity].hp) <= 0.0: return true
+		return false
 	for part: Dictionary in geometry.parts.values():
 		if float(part.hp) < float(part.max_hp): return true
 	return false

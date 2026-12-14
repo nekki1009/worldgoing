@@ -1,4 +1,5 @@
 extends SceneTree
+## 12/06 base only (Nekki approved the old-test retirement): not run on its own; four Region tests extend this file. Its own GD controlled-death scenario is covered under crowd by region_crowd_controlled_death_test.
 ## Actual original PackedScene / Slot / Store / Family controlled-death proof.
 ## Pure Travel mapping supplies only a valid accepted endpoint fixture; this is
 ## not a complete travel-arrival test. No consumer, owner receipt or timer stub.

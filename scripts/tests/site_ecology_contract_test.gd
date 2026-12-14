@@ -441,12 +441,18 @@ func _restore_zero_stock_admission(data: TerrainData, key: String, cell: Vector2
 
 func _legacy_recovery_restart() -> bool:
 	var data := _synthetic(Env.Kind.WILDLIFE, 2)
-	var cells: Array[int] = [int(data.resource_base.eco_source.cells[1])]
+	# Store validation admits only original "kind:cell" or author keys (map editor P2B, 10/16): this fixture re-keys
+	# its synthetic source before saving through Store.
+	var key := "%d:%d" % [Env.Kind.WILDLIFE, int(data.resource_base.eco_source.cell)]
+	data.resource_base[key] = data.resource_base.eco_source
+	data.resource_base.erase("eco_source")
+	Env.rebuild_indexes(data)
+	var cells: Array[int] = [int(data.resource_base[key].cells[1])]
 	var road := Runtime.request_build(data, "road", cells)
 	assert(road.ok, str(road))
-	Env.change(data, "eco_source", {"remaining": 1, "next_recovery": -1})
+	Env.change(data, key, {"remaining": 1, "next_recovery": -1})
 	for field: String in ["eco_mode", "eco_resting"]:
-		data.site.changes.eco_source.erase(field)
+		data.site.changes[key].erase(field)
 	data.site.erase("ecology_version")
 	var original := JSON.stringify(data.site, "", true, true)
 	assert(not Runtime.ecology_reconcile(data).ok, "Live legacy data cannot silently upgrade before admission")
@@ -455,14 +461,14 @@ func _legacy_recovery_restart() -> bool:
 	assert(candidate.ok and bool(candidate.changed), str(candidate))
 	assert(JSON.stringify(data.site, "", true, true) == original, "Migration must publish a private candidate only")
 	var upgraded := Env.navigation_for_state(data, candidate.state)
-	var resource := Env.resource(upgraded, "eco_source")
+	var resource := Env.resource(upgraded, key)
 	assert(int(upgraded.site.ecology_version) == 1 and int(resource.remaining) == 1 and int(resource.next_recovery) == int(resource.recover))
-	assert(bool(upgraded.site.changes.eco_source.eco_resting))
+	assert(bool(upgraded.site.changes[key].eco_resting))
 	Runtime.advance(upgraded, float(resource.recover))
-	assert(int(Env.resource(upgraded, "eco_source").remaining) == 2 and not bool(upgraded.site.changes.eco_source.eco_resting))
-	Env.change(upgraded, "eco_source", {"remaining": 1, "next_recovery": int(upgraded.site.minute) + 17, "eco_resting": true})
+	assert(int(Env.resource(upgraded, key).remaining) == 2 and not bool(upgraded.site.changes[key].eco_resting))
+	Env.change(upgraded, key, {"remaining": 1, "next_recovery": int(upgraded.site.minute) + 17, "eco_resting": true})
 	assert(Runtime.ecology_reconcile(upgraded).ok)
-	assert(int(Env.resource(upgraded, "eco_source").next_recovery) == int(upgraded.site.minute) + 17, "Reconciliation preserves an existing deadline")
+	assert(int(Env.resource(upgraded, key).next_recovery) == int(upgraded.site.minute) + 17, "Reconciliation preserves an existing deadline")
 	_groups += 1
 	return true
 

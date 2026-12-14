@@ -1,4 +1,5 @@
 extends SceneTree
+## 12/06 base only (Nekki approved the old-test retirement): not run on its own; other tests extend or load this file.
 
 const Env = preload("res://scripts/terrain_lab/site_environment.gd")
 const Atlas = preload("res://scripts/terrain_lab/terrain_army_equipment_atlas.gd")

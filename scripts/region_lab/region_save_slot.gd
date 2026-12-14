@@ -63,9 +63,27 @@ static func _new_fire_clock(base_game_seconds: float) -> Dictionary:
 		"action_seconds": 0.0, "sequence": 0, "base_sequence": 0, "base_action_seconds": 0.0,
 		"base_game_seconds": base_game_seconds, "journal": [], "index": {}}
 
+## The start of a world born as a scenario's own person (選現成人物), from its creation record; {} for any other world.
+func _recorded_scenario_start(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path): return {}
+	var read := _read_document(path, 16384)
+	if not read.ok: return {}
+	var context: Variant = read.payload.get("author_context")
+	var start: Variant = context.get("start") if context is Dictionary else null
+	if not start is Dictionary or start.get("mode") != "scenario_person" or not RegionTerrainAdapter.author_start_valid(start): return {}
+	return {"mode": "scenario_person", "site": [int(start.site[0]), int(start.site[1])], "cell": [int(start.cell[0]), int(start.cell[1])], "name": str(start.name)}
+
 func open_map(map_data: RegionData, world_instance_id: String, slot_id: String, prepare_new: bool = false, initial_context: Dictionary = {}) -> Dictionary:
 	if not prepare_new and not initial_context.is_empty(): return fail("INVALID_INITIAL_SCENARIO")
 	if map_data == null or map_data.manifest.is_empty(): return fail("MISSING_BASE")
+	# 選現成人物 (found 2026-12-01): a world born as a scenario's own person is reopened with the start it was born with.
+	# That start is the menu's pick (RegionData.author_start_override), never in the package, and only the creating
+	# request carried it: every later opening compared the package's own start with the recorded one and refused the
+	# world (INITIAL_PIN_CONFLICT), so such a world could never be continued. The recorded start is taken only when the
+	# opener gave none; the package identity, the Site, the cell and the name are still compared with the record below.
+	if not prepare_new and map_data.author_start_override.is_empty() and _safe_part(world_instance_id) and _safe_part(slot_id):
+		var born_start := _recorded_scenario_start("user://region_lab/worlds/%s/slots/%s/manifest.pending.json" % [world_instance_id, slot_id])
+		if not born_start.is_empty(): map_data.author_start_override = born_start
 	var author_context: Dictionary = map_data.author_initial_context()
 	_opening_author_context = author_context
 	if not author_context.is_empty():
@@ -77,22 +95,32 @@ func open_map(map_data: RegionData, world_instance_id: String, slot_id: String, 
 			if not FileAccess.file_exists(unborn_location.path_join("manifest.json")) and not FileAccess.file_exists(unborn_location.path_join("manifest.pending.json")) and not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(unborn_location)): return fail("AUTHOR_MULTI_SITE_UNSUPPORTED")
 		# P5C-S2: every expected initial Site projects before any file IO, so a
 		# damaged companion never leaves a partial birth behind.
+		# 開局速度 (2026-11-27): their tile builds first, on worker threads (RegionData.prebuild_fixed_bases); a refusal is
+		# left to the loop below, which meets it in the same order and refuses as before.
+		if map_data.get_script() == RegionData: map_data.prebuild_fixed_bases(author_initial_site_order(author_context))
 		for coordinate: Vector2i in author_initial_site_order(author_context):
-			var projected: Dictionary = map_data.project_terrain(coordinate, "author_initial")
+			# 示範劇本 birth speed: the check reads each authored body once (validated, read only) instead of projecting it
+			# with its eight neighbours; the birth projects every Site again before it writes anything.
+			var projected: Dictionary = map_data.author_initial_body(coordinate)
+			PerfTraceSlot.mark("open_body")
 			if not projected.ok: return projected
 			# P5C-S3C: every authored resident must name a house that exists on its own Site, refused before any IO.
 			var residents: Array = projected.data.site.get("residents", [])
 			if not residents.is_empty():
-				# Same view the birth roster uses: navigation rebuilds the indexes that house_layout reads.
-				var housed: TerrainData = Env.navigation_for_state(projected.data, projected.data.site.duplicate(true))
+				# Same view the birth roster uses: the authored body is already the navigation view of its state
+				# (RegionData._initial_body ends with navigation_for_state), whose indexes house_layout reads; it is
+				# only read here.
 				for row: Variant in residents:
-					if not row is Dictionary or not Runtime.house_layout(housed, str(row.get("house", ""))).ok: return fail("AUTHOR_RESIDENT_HOUSE_MISSING", "居民住宅不存在；未寫入")
+					if not row is Dictionary or not Runtime.house_layout(projected.data, str(row.get("house", ""))).ok: return fail("AUTHOR_RESIDENT_HOUSE_MISSING", "居民住宅不存在；未寫入")
+				PerfTraceSlot.mark("open_housed")
 		if prepare_new and not same_author_initial_context(initial_context, author_context): return fail("INITIAL_SCENARIO_CONFLICT")
 		var start_site: Vector2i = Vector2i(int(author_context.starting_site[0]), int(author_context.starting_site[1]))
 		var initial: Dictionary = map_data.project_terrain(start_site, "author_initial")
+		PerfTraceSlot.mark("open_start_projected")
 		if not initial.ok: return initial
 		if not initial.data.site.is_empty():
 			var buildings: Dictionary = Runtime.validate_author_buildings(initial.data)
+			PerfTraceSlot.mark("open_start_buildings")
 			if not buildings.ok: return buildings
 		if not initial.data.contains(Vector2i(int(author_context.start.cell[0]), int(author_context.start.cell[1]))) or not initial.data.is_walkable(Vector2i(int(author_context.start.cell[0]), int(author_context.start.cell[1]))): return fail("NO_BIRTH_GROUND")
 	elif initial_context.get("mode") == "author": return fail("INITIAL_PIN_CONFLICT")
@@ -192,8 +220,12 @@ func open_map(map_data: RegionData, world_instance_id: String, slot_id: String, 
 	source = map_data
 	pin = expected
 	folder = location
+	_verified_site_files.clear() # verified against the previous source and pin
+	_verified_site_file_order.clear()
 	_initialization = pending_record
+	PerfTraceSlot.mark("open_pinned")
 	var recovered := _recover_control()
+	PerfTraceSlot.mark("open_recovered")
 	if not recovered.ok: return recovered
 	if not manifest_exists and _initialization.is_empty():
 		# Never treat an arbitrary partial directory as a new world. This path
@@ -221,7 +253,9 @@ func open_map(map_data: RegionData, world_instance_id: String, slot_id: String, 
 			if not finalized.ok: return finalized
 		elif not prepare_new:
 			return fail("INITIALIZATION_PENDING", "原開局尚無已提交世代，請接續同一建立請求")
+	PerfTraceSlot.mark("open_initialized")
 	var persons: Dictionary = _open_person_allocator(prepare_new)
+	PerfTraceSlot.mark("open_persons")
 	if not persons.ok: return persons
 	return {"ok": true, "person_upgrade": persons.get("upgrade_refused", {}), "path": manifest_path, "initialization_pending": initialization_pending(), "initialization_committed": not _marker.is_empty()}
 
@@ -285,8 +319,14 @@ func site_path(site: Vector2i) -> String:
 ## 2026-11-10: the player arrived at a besieged Site; the Site just left was saved under the arrival's barrier by the
 ## travelling Slot, the arrival completed in the reopened world's Slot, and the left Site's next evaluation was refused.)
 ## A barrier with an endpoint payload, an event of this Site, or any event not yet complete stays a barrier.
+## The file a commit stored the Site to (region_dematerialize: an NPC arrival's destination, a dispatch's source) carries
+## that barrier's context too, with the event the commit itself completed, often the Site's own, still listed as pending.
+## It is the very state the committed owner went on from in memory, so once the registry shows every listed event complete
+## it settles forward the same way. (Found 2026-12-08: a band came home to its lair, the game ended before the next save,
+## and the continued world stood still at the lair's next evaluation, REGION_RECOVERY_REQUIRED.)
 func _resolve_foreign_region_barrier(data: TerrainData, context: Dictionary) -> bool:
-	if str(context.get("mode", "")) != "cold_exact" or str(context.get("purpose", "")) != "region_barrier": return false
+	var stored_by_commit := str(context.get("purpose", "")) == "region_dematerialize"
+	if str(context.get("mode", "")) != "cold_exact" or (str(context.get("purpose", "")) != "region_barrier" and not stored_by_commit): return false
 	if bool(context.get("effects_complete", true)) or not context.get("endpoint_payload") is Dictionary or not context.endpoint_payload.is_empty(): return false
 	if float(context.game_seconds) > float(control.logical_game_seconds): return false
 	var events: Variant = context.get("events")
@@ -296,7 +336,7 @@ func _resolve_foreign_region_barrier(data: TerrainData, context: Dictionary) -> 
 	var committed := {}
 	for event: Dictionary in region_registry().events: committed[str(event.id)] = event
 	for event: Variant in events:
-		if not event is Dictionary or str(event.get("owner", "")) == owner: return false
+		if not event is Dictionary or (str(event.get("owner", "")) == owner and not stored_by_commit): return false
 		var now: Variant = committed.get(str(event.get("id", "")))
 		if not now is Dictionary or str(now.get("status", "")) != "complete" or str(now.get("owner", "")) != str(event.owner) 				or str(now.get("kind", "")) != str(event.get("kind", "")) or int(now.get("sequence", -1)) != int(event.get("sequence", -2)): return false
 	# The owner graph carries the same context beside the snapshot's own; both resolve together.
@@ -316,10 +356,20 @@ func _resolve_foreign_region_barrier(data: TerrainData, context: Dictionary) -> 
 	return Store.validate_region_snapshot(data, {}).ok
 
 
+## The Site file whose catch-up is being settled slice by slice: {key: [path, sha256, target], data}. Every slice used to read,
+## rebuild and check the same file again (2.8 of 3.05 seconds a slice, measured 2026-11-25). The data is the loaded body as
+## it was read; a settlement works on its own detached copy. Static: a resumed arrival opens the slot anew for each retry.
+static var _open_pending: Dictionary = {}
+
 func open_site(site: Vector2i, starter: bool = true) -> Dictionary:
 	if pin.is_empty() or source == null:
 		return fail("INVALID_SLOT", "存檔尚未開啟")
 	var path := site_path(site)
+	var pending_key: Array = [ProjectSettings.globalize_path(path), str(_marker.get("sites", {}).get(_site_key(site), {}).get("sha256", "")), float(control.logical_game_seconds)]
+	if not str(pending_key[1]).is_empty() and _open_pending.get("key") == pending_key and FileAccess.file_exists(path):
+		var going := _settle_cold_candidate(_open_pending.data, float(control.logical_game_seconds))
+		if str(going.get("code", "")) != "PENDING": _open_pending = {}
+		return {"ok": true, "data": going.data} if going.ok else going
 	if FileAccess.file_exists(path):
 		var loaded: Dictionary = Store.load_site(path, func(saved_base: Dictionary) -> Dictionary:
 			if not _matches_base(saved_base, site):
@@ -340,17 +390,19 @@ func open_site(site: Vector2i, starter: bool = true) -> Dictionary:
 		if loaded.data.site.has("fire_settlement"):
 			var fire_settlement := validate_fire_settlement(loaded.data.site, control.fire_clock)
 			if not fire_settlement.ok: return fire_settlement
+			restore_exact_fire_watermark(loaded.data.site, control.fire_clock)
 		if loaded.data.site.has("region_snapshot"):
 			var hot: Dictionary = Store.validate_region_snapshot(loaded.data, {})
 			if not hot.ok: return hot
 			if not bool(hot.context.effects_complete) or str(hot.context.mode) in ["materializing", "dematerializing", "committed-unbound"]:
-				if absf(float(hot.context.game_seconds) - float(control.logical_game_seconds)) > 0.00000001:
+				if absf(float(hot.context.game_seconds) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)):
 					if not _resolve_foreign_region_barrier(loaded.data, hot.context):
 						return fail("REGION_RECOVERY_REQUIRED", "內部端點須先由已提交原 owner 接續")
 				else:
 					loaded["region_commit"] = region_bind_proof(loaded.data)
 					return loaded
 		var settled := _settle_cold_candidate(loaded.data, float(control.logical_game_seconds))
+		_open_pending = {"key": pending_key, "data": loaded.data} if str(settled.get("code", "")) == "PENDING" and not str(pending_key[1]).is_empty() else {}
 		if not settled.ok: return settled
 		loaded.data = settled.data
 		return loaded
@@ -430,6 +482,11 @@ func save_site(data: TerrainData) -> Dictionary:
 	# In particular, a BUSY active save cannot first commit a newer cold epoch.
 	var pending_cold := _collect_cold_checkpoint(generation, sites, next_control)
 	if not pending_cold.ok: return pending_cold
+	# The NPC parties on the road are saved at this endpoint too, as a region checkpoint saves them: their clocks go on
+	# in memory every step, and a commit that kept a party's older file could not be loaded (a party behind the world
+	# clock is refused UNSETTLED_PARTY at every step: found 2026-12-10, a band's raid on the road at a daily save).
+	var parties := collect_region_party_checkpoint(generation, next_control)
+	if not parties.ok: return parties
 	var published := _publish(sites, next_control, str(_marker.get("transfer_token", "")), _marker.get("journey", {}))
 	if published.ok:
 		for identity: String in pending_cold.identities: _fire_cold_candidates.erase(identity)
@@ -490,17 +547,70 @@ func _coordinate(data: TerrainData) -> Dictionary:
 	if not policy_guard.ok: return policy_guard
 	return {"ok": true, "site": site}
 
+## Verified Site files (Nekki 2026-12-09 「照建議」, plan B of reports/raid-day-cost-plan-20261209.md): a Site file this slot
+## read and verified in full is remembered by its path, its exact bytes (SHA-256, taken before and after the read) and the
+## Site it was read for. A later read of the same bytes gets a deep copy of that verified result: no decompress, parse or
+## re-check (a raid day read the same few files again and again, 50–120 ms each). Changed bytes have another digest and
+## are read and verified in full. The kept result is never handed out; every copy still takes the world pin check and the
+## person allocator below. The native crowd candidate of a load is not kept: no caller of the slot reads it (an owner's
+## restore validates its body again and builds its own).
+const VERIFIED_SITE_FILE_LIMIT := 16
+var _verified_site_files: Dictionary = {} # absolute path -> {digest, site, loaded (kept copy)}
+var _verified_site_file_order: Array[String] = [] # least recently used first
+var verified_site_file_hits := 0 # for tests
+
 func _load_checked(path: String, site: Vector2i) -> Dictionary:
+	var digest := FileAccess.get_sha256(path) if FileAccess.file_exists(path) else ""
+	var kept: Dictionary = _verified_site_files.get(path, {})
+	if not digest.is_empty() and str(kept.get("digest", "")) == digest and kept.get("site") == site:
+		_verified_site_file_order.erase(path)
+		_verified_site_file_order.append(path)
+		verified_site_file_hits += 1
+		var copied := _verified_site_copy(kept.loaded)
+		var admitted := _admit_world_pin(copied.data)
+		if admitted.ok: restore_exact_fire_watermark(copied.data.site, control.get("fire_clock", {}))
+		return copied if admitted.ok else admitted
 	var loaded := Store.load_site(path, func(base: Dictionary) -> Dictionary:
+		PerfTraceSlot.mark("load_parsed") # 示範劇本 birth speed (--perf-trace only): parse / base rebuild / state checks
 		if not _matches_base(base, site): return fail("SAVE_VERSION", "提交候選使用另一固定地圖")
 		var rebuilt: Dictionary = RegionRoute.fresh_fixed_base(source, site)
+		PerfTraceSlot.mark("load_base_rebuilt")
 		if not bool(rebuilt.get("ok", false)) or not _matches_base(rebuilt.get("base", {}), site) \
 				or str(rebuilt.base.terrain_fingerprint) != str(base.get("terrain_fingerprint", "")):
 			return fail("SAVE_VERSION", "提交候選的固定來源不可重建")
 		return rebuilt, 1, true)
+	PerfTraceSlot.mark("load_done")
 	if not loaded.ok: return loaded
+	if not digest.is_empty() and FileAccess.get_sha256(path) == digest:
+		_verified_site_files[path] = {"digest": digest, "site": site, "loaded": _verified_site_copy(loaded)}
+		_verified_site_file_order.erase(path)
+		_verified_site_file_order.append(path)
+		while _verified_site_file_order.size() > VERIFIED_SITE_FILE_LIMIT: _verified_site_files.erase(_verified_site_file_order.pop_front())
 	var policy_guard := _admit_world_pin(loaded.data)
+	if policy_guard.ok: restore_exact_fire_watermark(loaded.data.site, control.get("fire_clock", {}))
 	return loaded if policy_guard.ok else policy_guard
+
+## A deep copy of a verified load result: every TerrainData script variable (containers and packed arrays duplicated),
+## its metas, and every other field of the result except the native crowd candidate.
+static func _verified_site_copy(loaded: Dictionary) -> Dictionary:
+	var copy := {}
+	for key: Variant in loaded:
+		if key == "data" or key == "crowd_native": continue
+		var value: Variant = loaded[key]
+		copy[key] = value.duplicate(true) if value is Dictionary or value is Array else value
+	var original: TerrainData = loaded.data
+	var data := TerrainData.new()
+	for property: Dictionary in original.get_property_list():
+		if (int(property.usage) & PROPERTY_USAGE_SCRIPT_VARIABLE) == 0: continue
+		var value: Variant = original.get(property.name)
+		if value is Dictionary or value is Array: value = value.duplicate(true)
+		elif typeof(value) in RegionRoute._PACKED_TYPES: value = value.duplicate()
+		data.set(property.name, value)
+	for meta: StringName in original.get_meta_list():
+		var value: Variant = original.get_meta(meta)
+		data.set_meta(meta, value.duplicate(true) if value is Dictionary or value is Array else value)
+	copy["data"] = data
+	return copy
 
 func _save_checked(data: TerrainData, site: Vector2i, path: String, reuse_entry: Dictionary = {}) -> Dictionary:
 	return _save_checked_owner_capture(data, site, path, reuse_entry, false)
@@ -589,6 +699,11 @@ func _file_entry(path: String) -> Dictionary:
 func _generation_path(generation: int, site: Vector2i) -> String:
 	return folder.path_join("generations/%020d_%d_%d_%d.json" % [generation, site.x, site.y, Time.get_ticks_usec()])
 
+## A commit record holds the whole control clock. A scenario world's fire journal passed the 1 MB every other document may
+## have within two game days: the record was written, could not be read back and every later save was refused SAVE_IO
+## (found 2026-11-25). The journal is compacted now; the limit is what a file may reasonably be.
+const COMMIT_DOCUMENT_BYTES := 64 * 1024 * 1024
+
 func _read_document(path: String, maximum: int = 1048576) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null or file.get_length() > maximum: return fail("SAVE_IO", "存檔槽記錄無法讀取")
@@ -672,7 +787,7 @@ func _recover_read_latest(preserve_live: bool, live_control: Dictionary) -> Dict
 	files.sort()
 	# A fully renamed marker is a commit. Corruption of its selected generation
 	# is an error; falling back would resurrect ownership from an older Site.
-	var latest := _read_document(folder.path_join("commits").path_join(files.back()))
+	var latest := _read_document(folder.path_join("commits").path_join(files.back()), COMMIT_DOCUMENT_BYTES)
 	if not latest.ok: return latest
 	var recorded: Dictionary = latest.payload
 	if recorded.size() != 7 or not _whole(recorded.get("format"), 1, 2) \
@@ -747,6 +862,46 @@ func _recover_read_latest(preserve_live: bool, live_control: Dictionary) -> Dict
 		if sources.registry.entries != clock.faction_registry.entries or int(sources.registry.next_faction_id) != int(clock.faction_registry.next_faction_id): return fail("CORRUPT_SAVE", "faction marker/source disagreement")
 	return {"ok": true, "recorded": recorded, "name": files.back()}
 
+## Perf (2026-12-07, two_npc_sea friendly): a Region step proves each travelling NPC party's original owner about seven
+## times, and every proof recovers control, which opened and hashed the known commit file and looked for its successor
+## (about 0.45 ms a time: 39 s of the test's 477 s, 14 recoveries a step for two fleets). Inside one Region step
+## (TerrainLab._advance_original_shared_step opens it with begin_region_step_reads) the files of the same known commit
+## are checked once. The step runs on the main thread, so meanwhile only this slot writes its commits folder, and its own
+## publish records a new known commit (a new Dictionary), which is checked again. Outside a step every call reads the files.
+var _region_step_read_depth := 0
+var _region_step_known_files: Array = [] # [known commit, commits path, name, sha256, generation, intact, no successor]
+
+func begin_region_step_reads() -> void:
+	if _region_step_read_depth == 0:
+		_region_step_known_files = []
+		_region_step_party_proofs.clear()
+		_region_step_route_previews.clear()
+	_region_step_read_depth += 1
+
+func end_region_step_reads() -> void:
+	_region_step_read_depth = maxi(0, _region_step_read_depth - 1)
+	if _region_step_read_depth == 0:
+		_region_step_known_files = []
+		_region_step_party_proofs.clear()
+		_region_step_route_previews.clear()
+
+## [intact, no successor] of the known commit: its file still holds the bytes it was validated with, and the next
+## generation's file does not exist (no successor is looked for when it is not intact).
+func _recover_known_files(known: Dictionary, commits_path: String) -> Array:
+	if known.is_empty(): return [false, false]
+	var file_name := str(known.get("name", ""))
+	var digest := str(known.get("sha256", ""))
+	var generation := int(known.get("generation", -1))
+	var memo := _region_step_known_files
+	if _region_step_read_depth > 0 and memo.size() == 7 and is_same(memo[0], known) and memo[1] == commits_path \
+			and memo[2] == file_name and memo[3] == digest and memo[4] == generation:
+		return [memo[5], memo[6]]
+	var path := commits_path.path_join(file_name)
+	var intact := FileAccess.file_exists(path) and FileAccess.get_sha256(path) == digest
+	var no_successor := intact and not FileAccess.file_exists(commits_path.path_join("%020d.json" % (generation + 1)))
+	if _region_step_read_depth > 0: _region_step_known_files = [known, commits_path, file_name, digest, generation, intact, no_successor]
+	return [intact, no_successor]
+
 func _recover_control_from_files() -> Dictionary:
 	var live_control: Dictionary = control
 	# Recovery detaches _marker before validation; retain the original read-only owner.
@@ -763,8 +918,13 @@ func _recover_control_from_files() -> Dictionary:
 	var scope := _faction_cache_context()
 	var known: Dictionary = _recover_known_commit.get(folder, {})
 	var commits_path := folder.path_join("commits")
-	if not known.is_empty() and known.get("scope") == scope and FileAccess.file_exists(commits_path.path_join(str(known.name))) \
-			and not FileAccess.file_exists(commits_path.path_join("%020d.json" % (int(known.generation) + 1))):
+	# The known commit is reused only while its file still holds the bytes it was validated with (2026-12-04: a commit
+	# rewritten on disk after this slot wrote it was taken as valid by the live recovery; a sha256 of the ~4 MB file costs
+	# about 10 ms, the full re-read 0.35 s). Inside one Region step the files are checked once (_recover_known_files).
+	var known_files := _recover_known_files(known, commits_path)
+	var known_intact: bool = known_files[0]
+	var no_successor: bool = known_files[1]
+	if known_intact and known.get("scope") == scope and no_successor:
 		# The live owner of this same generation equals the validated record: the full
 		# path below would keep the live control (same generation) and the RAM marker
 		# (equivalent record). Keep both without copying the record first.
@@ -772,6 +932,7 @@ func _recover_control_from_files() -> Dictionary:
 			_marker = live_marker
 			control = live_control
 			return {"ok": true}
+	if known_intact and not bool(known.get("written", false)) and known.get("scope") == scope and no_successor:
 		recorded = known.recorded.duplicate(true)
 	else:
 		# Only the file read can leave this placeholder (an empty folder); the known
@@ -781,7 +942,8 @@ func _recover_control_from_files() -> Dictionary:
 		if not read.ok: return read
 		if read.get("empty", false): return {"ok": true}
 		recorded = read.recorded
-		_recover_known_commit[folder] = {"name": str(read.name), "generation": int(recorded.generation), "recorded": recorded.duplicate(true), "scope": scope}
+		_recover_known_commit[folder] = {"name": str(read.name), "generation": int(recorded.generation), "recorded": recorded.duplicate(true), "scope": scope,
+			"sha256": FileAccess.get_sha256(commits_path.path_join(str(read.name)))}
 	var clock: Dictionary = recorded.control
 	_marker = recorded
 	# The live control is kept exactly when it is ahead of, or of the same generation
@@ -817,7 +979,7 @@ static func _normalize_journey(value: Dictionary) -> Dictionary:
 ## The control a given commit recorded, decoded and checked as _recover_read_latest
 ## checks the latest one. Read-only: nothing here touches the live control.
 func region_commit_control(generation: int) -> Dictionary:
-	var document := _read_document(folder.path_join("commits").path_join("%020d.json" % generation))
+	var document := _read_document(folder.path_join("commits").path_join("%020d.json" % generation), COMMIT_DOCUMENT_BYTES)
 	if not document.ok: return document
 	var recorded: Dictionary = document.payload
 	if not _whole(recorded.get("generation"), 1, 2147483647) or int(recorded.generation) != generation or not _same_pin(recorded.get("pin"), pin) \
@@ -866,12 +1028,17 @@ func _publish(sites: Dictionary, clock: Dictionary, transfer_token: String = "",
 	if next_clock.has("region_gameplay"):
 		var gameplay_check := GameplayClock.validate_registry(next_clock.region_gameplay, float(next_clock.logical_game_seconds))
 		if not gameplay_check.ok: return gameplay_check
+		# 帳本整理: with the journal's own exact span, the evaluations a formal replay can no longer start from go.
+		GameplayClock.prune_completed_evaluations(next_clock.region_gameplay, float(next_clock.logical_game_seconds) - FIRE_JOURNAL_EXACT_SECONDS)
 	if not next_clock.has("fire_clock"): next_clock.fire_clock = control.fire_clock.duplicate(true)
 	if not next_clock.fire_clock.has("base_sequence") and not next_clock.fire_clock.has("base_action_seconds"):
 		next_clock.fire_clock.base_sequence = 0
 		next_clock.fire_clock.base_action_seconds = 0.0
 	var fire_clock_check := validate_fire_clock(next_clock.get("fire_clock"), next_clock.get("logical_game_seconds"))
 	if not fire_clock_check.ok: return fire_clock_check
+	if compact_fire_journal(next_clock.fire_clock, float(next_clock.logical_game_seconds) - FIRE_JOURNAL_EXACT_SECONDS) > 0:
+		fire_clock_check = validate_fire_clock(next_clock.fire_clock, next_clock.logical_game_seconds)
+		if not fire_clock_check.ok: return fire_clock_check
 	var next_fire_clock: Dictionary = next_clock.fire_clock
 	var previous_active := str(control.get("active_site_id", ""))
 	var next_active := str(next_clock.get("active_site_id", ""))
@@ -883,7 +1050,9 @@ func _publish(sites: Dictionary, clock: Dictionary, transfer_token: String = "",
 		for value: Dictionary in next_clock.region_gameplay.modes.values():
 			value.generation = generation
 			if not value.activation.is_empty(): value.activation.generation = generation
+	PerfTraceSlot.mark("publish_scan_begin")
 	var faction_scan: Dictionary = _faction_scan(sites, next_clock, journey, next_clock.get("faction_registry", {}), [], true, person_allocator_enabled() or control.has("person_allocator"))
+	PerfTraceSlot.mark("publish_scanned")
 	if not faction_scan.ok: return faction_scan
 	next_clock.faction_registry = faction_scan.registry
 	if person_allocator_enabled() or control.has("person_allocator"):
@@ -896,11 +1065,18 @@ func _publish(sites: Dictionary, clock: Dictionary, transfer_token: String = "",
 	if initialization_pending() and expected == 0:
 		var initial_guard := _check_initial_record(record)
 		if not initial_guard.ok: return initial_guard
-	# Keep the logical record in RAM; encode only its persisted control clock.
-	var wire_record := record.duplicate(true)
+	# Keep the logical record in RAM; encode only its persisted control clock. The wire record is only serialized, so it
+	# shares the record's other fields (a deep copy also copied the 3 MB control it then replaced: ~20 ms a save).
+	var wire_record := record.duplicate(false)
 	wire_record.control = {"encoding": "godot_var_v1", "value": Marshalls.raw_to_base64(var_to_bytes(next_clock))}
-	var committed := _write_new_document(folder.path_join("commits/%020d.json" % generation), wire_record)
+	var commit_path := folder.path_join("commits/%020d.json" % generation)
+	var committed := _write_new_document(commit_path, wire_record)
 	if not committed.ok: return committed
+	# The replay guards read this file's token from here instead of reading the file again (_commit_tokens).
+	var written := FileAccess.open(commit_path, FileAccess.READ)
+	if written != null:
+		_commit_token_cache[commit_path] = [written.get_length(), FileAccess.get_modified_time(commit_path), str(transfer_token)]
+		written.close()
 	_marker = record
 	control = next_clock
 	if next_clock.has("person_allocator"):
@@ -913,7 +1089,60 @@ func _publish(sites: Dictionary, clock: Dictionary, transfer_token: String = "",
 			manifested.committed = true
 			manifested.generation = 1
 			return manifested
+	# The commit just written (and read back byte for byte) is the latest: the next publish's _recover_control keeps this
+	# slot's marker and clock without reading it, checking its Site files and scanning its factions again. That re-read
+	# took about 0.35 s of every 1.1 s save on the 30th day of a long run (2026-12-03). The usual checks still hold: a
+	# successor file or another scope reads from disk, and so does a marker changed in RAM since ("written"). The record is
+	# copied shallowly: nothing changes the marker's nested values in place, and a deep copy of its 3 MB control cost
+	# about 40 ms a save; a field of the marker set anew (as a test's generation) still differs.
+	_recover_known_commit[folder] = {"name": "%020d.json" % generation, "generation": generation, "recorded": record.duplicate(false),
+		"scope": _faction_cache_context(), "written": true, "sha256": FileAccess.get_sha256(commit_path)}
+	_prune_commits(generation)
 	return {"ok": true, "generation": generation}
+
+## Nekki 2026-12-02 「A」: a slot keeps its newest KEPT_COMMITS commit files. Every commit was kept (about 3.6 MB each, a
+## few a game day: 659 MB after thirty days, about 8 GB a year), while a load reads only the newest. Also kept:
+## - generation 1 (the birth's own marker: a folder without its manifests is recovered from it);
+## - every generation that published the body a Site has now (`_marker.sites`, the generation prefix of its file): a
+##   Site's cold catch-up reads the region_gameplay of the commit that published its body (TerrainLab.
+##   _region_formal_duty_setup, region_commit_control). In a thirty-day world that is 3 generations (most Sites still
+##   have the birth's).
+## The transfer tokens of the commits deleted (a ship journey's, a ground crossing's) are written first to
+## pruned_tokens/<generation>.json, so the replay guards (_commit_tokens) still find them; when that write is refused
+## nothing is deleted. Best effort: a commit stands whether or not its pruning went through.
+const KEPT_COMMITS := 10
+
+func _prune_commits(generation: int) -> void:
+	if generation <= KEPT_COMMITS + 1: return
+	var commits_path := folder.path_join("commits")
+	var commits := DirAccess.open(commits_path)
+	if commits == null: return
+	var keep := {1: true}
+	for key: Variant in _marker.get("sites", {}):
+		var entry: Variant = _marker.sites[key]
+		var name := str(entry.get("path", "")).get_file() if entry is Dictionary else ""
+		var prefix := name.get_slice("_", 0)
+		if prefix.is_valid_int(): keep[int(prefix)] = true
+	var doomed: Array[String] = []
+	for name: String in commits.get_files():
+		if not name.ends_with(".json") or name.trim_suffix(".json").length() != 20 or not name.trim_suffix(".json").is_valid_int(): continue
+		var number := int(name.trim_suffix(".json"))
+		if number > generation - KEPT_COMMITS or keep.has(number): continue
+		doomed.append(name)
+	if doomed.is_empty(): return
+	doomed.sort()
+	var tokens: Array[String] = []
+	var already := _pruned_tokens() # a token several commits carried is written once
+	for name: String in doomed:
+		var token: Variant = _commit_file_token(commits_path.path_join(name))
+		if token == null: return # unreadable: leave every file as it is
+		if not str(token).is_empty() and not tokens.has(str(token)) and not already.has(str(token)): tokens.append(str(token))
+	if not tokens.is_empty():
+		var kept_tokens := _write_new_document(folder.path_join("pruned_tokens/%020d.json" % generation), {"version": 1, "tokens": tokens})
+		if not kept_tokens.ok: return
+	for name: String in doomed:
+		var path := commits_path.path_join(name)
+		if DirAccess.remove_absolute(ProjectSettings.globalize_path(path)) == OK: _commit_token_cache.erase(path)
 
 func advance_world_time(delta: float) -> float:
 	if not is_finite(delta) or delta < 0.0:
@@ -1265,24 +1494,59 @@ func _request(token: String) -> Dictionary:
 
 func _was_committed(token: String) -> bool:
 	if str(_marker.get("transfer_token", "")) == token: return true
-	var commits := DirAccess.open(folder.path_join("commits"))
-	if commits == null: return false
-	for name: String in commits.get_files():
-		if not name.ends_with(".json") or not name.trim_suffix(".json").is_valid_int(): continue
-		var document := _read_document(folder.path_join("commits").path_join(name))
-		if document.ok and str(document.payload.get("transfer_token", "")) == token: return true
-	return false
+	return _commit_tokens().has(token)
 
 func _was_cancelled(token: String) -> bool:
 	var receipt := "cancelled:" + token
 	if str(_marker.get("transfer_token", "")) == receipt: return true
-	var commits := DirAccess.open(folder.path_join("commits"))
-	if commits == null: return false
+	return _commit_tokens().has(receipt)
+
+## The transfer tokens of the readable commit files of this slot: {token: true}. The journey replay guards above asked
+## for them by reading and checking every commit file in full (about 3.6 MB each, a few a game day): on the 30th day
+## of a long run, 187 files, each guard took 13 s, and a ground crossing or a ship journey stood that long (2026-12-02).
+## A commit file is written once under its own generation number and never changed (_write_new_document refuses an
+## existing file), so its token is read once and kept by path, length and modified time; a file that cannot be read is
+## read again next time, as before.
+static var _commit_token_cache := {}
+
+func _commit_tokens() -> Dictionary:
+	var tokens := {}
+	var commits_path := folder.path_join("commits")
+	var commits := DirAccess.open(commits_path)
+	if commits == null: return tokens
 	for name: String in commits.get_files():
 		if not name.ends_with(".json") or not name.trim_suffix(".json").is_valid_int(): continue
-		var document := _read_document(folder.path_join("commits").path_join(name))
-		if document.ok and str(document.payload.get("transfer_token", "")) == receipt: return true
-	return false
+		var token: Variant = _commit_file_token(commits_path.path_join(name))
+		if token != null: tokens[str(token)] = true
+	tokens.merge(_pruned_tokens()) # the tokens of commits deleted by _prune_commits
+	return tokens
+
+## The transfer tokens written for deleted commits (pruned_tokens/*.json): {token: true}.
+func _pruned_tokens() -> Dictionary:
+	var tokens := {}
+	var pruned_path := folder.path_join("pruned_tokens")
+	if not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(pruned_path)): return tokens
+	for name: String in DirAccess.get_files_at(pruned_path):
+		if not name.ends_with(".json"): continue
+		var document := _read_document(pruned_path.path_join(name), COMMIT_DOCUMENT_BYTES)
+		if not document.ok or not document.payload.get("tokens") is Array: continue
+		for token: Variant in document.payload.tokens: tokens[str(token)] = true
+	return tokens
+
+## The transfer token of one commit file ("" for none), read once and kept by path, length and modified time; null when
+## the file cannot be read.
+func _commit_file_token(path: String) -> Variant:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null: return null
+	var stamp := [file.get_length(), FileAccess.get_modified_time(path)]
+	file.close()
+	var known: Variant = _commit_token_cache.get(path)
+	if known is Array and known.size() == 3 and known[0] == stamp[0] and known[1] == stamp[1]: return str(known[2])
+	var document := _read_document(path, COMMIT_DOCUMENT_BYTES)
+	if not document.ok: return null
+	var token := str(document.payload.get("transfer_token", ""))
+	_commit_token_cache[path] = [stamp[0], stamp[1], token]
+	return token
 
 ## 時間與氣候 TC11 (day-weather-season plan §4.7, D8 A): with the world's climate on, no ship puts out from a Site whose
 ## weather slot is a storm. {} when ships may leave, else the refusal.
@@ -1816,7 +2080,7 @@ func _sync_cold_fire_sites() -> Dictionary:
 		var result_data: TerrainData = settled.data
 		var result_settlement: Dictionary = result_data.site.get("fire_settlement", {})
 		if str(result_settlement.get("epoch", "")) != epoch or int(result_settlement.get("sequence", -1)) != sequence \
-				or absf(float(result_settlement.get("game_seconds", -1.0)) - target) > 0.00000001:
+				or absf(float(result_settlement.get("game_seconds", -1.0)) - target) > clock_tolerance(target):
 			return fail("CLOCK_CONTRACT", "冷火場候選未到固定共同水印")
 		var fire_active := bool(result_data.get_meta(&"region_fire_active", Runtime.fire_active(result_data))) \
 			or bool(row.get("fire_active", false)) and float(result_data.site.get("combat_left", 0.0)) > 0.0
@@ -1956,7 +2220,7 @@ func _region_stamp_siege_contact(identity: String, at: float, owner: String, pay
 		or witness.get("source_generation") != int(_marker.generation) or witness.get("runtime_revision") != int(region_registry().revision) \
 		or witness.get("game_seconds") != float(control.logical_game_seconds) or witness.get("action_seconds") != float(control.fire_clock.action_seconds): return fail("INVALID_ORIGINAL_PARTY_PROOF")
 	var battle: Dictionary = region_registry().battles.get(str(payload.get("battle_id", "")), {})
-	var original: TerrainLab = _region_original_labs.get(owner)
+	var original: TerrainLab = _region_siege_original_lab(owner)
 	if battle.get("kind") != "siege" or battle.get("phase") == "finished" or battle.get("site_id") != owner or not is_instance_valid(original) or _region_bound_original_lab(original.terrain) != original: return fail("COMMITTED_UNBOUND")
 	var person: Dictionary = original.site_controller.person_actions._person(int(witness.get("person_id", -1)), false)
 	var traveller: Dictionary = actual.lab.site_controller.person_actions._person(int(selected.party.leader_person_id), false)
@@ -1989,7 +2253,7 @@ func _region_stamp_siege_contact(identity: String, at: float, owner: String, pay
 	return {"ok": true, "payload": stamped}
 
 func queue_region_event(identity: String, kind: String, at: float, owner: String, payload: Dictionary = {}, player: bool = false) -> Dictionary:
-	if at < float(control.logical_game_seconds) - 0.00000001: return fail("REGION_EVENT", "新事件不能倒填已完成區間")
+	if at < float(control.logical_game_seconds) - clock_tolerance(float(control.logical_game_seconds)): return fail("REGION_EVENT", "新事件不能倒填已完成區間")
 	if kind == "player_encounter" and player and payload.get("contact_receipt", {}).get("kind") == "siege_channel" and payload.has("player_token"):
 		var prior: Dictionary = {}
 		for event: Dictionary in region_registry().events:
@@ -2062,8 +2326,15 @@ func preview_region_interval(elapsed: float, scale: float, local_tactical: float
 func _prune_recoverable_fire_journal() -> int:
 	if folder.is_empty(): return prune_fire_clock_prefix(control.fire_clock) # Isolated legacy clock tests.
 	var clock: Dictionary = control.fire_clock
-	var recovery: Dictionary = clock.duplicate(true)
 	var durable: Dictionary = _marker.get("control", {}).get("fire_clock", {}).get("index", {})
+	# Nothing to prune while the oldest Site has not passed the base: the journal copy below grows with every unopened
+	# Site's dormant day (a scenario world: 3.4 MB on day 3, copied at every step; found 2026-11-25).
+	if clock.get("index", {}).is_empty(): return 0
+	var oldest := int(clock.sequence)
+	for identity: String in clock.index:
+		oldest = mini(oldest, mini(int(clock.index[identity].sequence), int(durable.get(identity, {}).get("sequence", clock.get("base_sequence", 0)))))
+	if oldest <= int(clock.get("base_sequence", 0)): return 0
+	var recovery: Dictionary = clock.duplicate(true)
 	for identity: String in recovery.index:
 		# Volatile completion is not a restartable snapshot. Keep history through
 		# the oldest durable original, including newly registered owners at base.
@@ -2098,16 +2369,20 @@ var _route_context_cache: Dictionary = {} # source key -> detached TerrainData
 var _route_context_cache_order: Array[String] = []
 var _route_context_file_navigation: Dictionary = {} # file key -> source navigation_revision
 
-## Site fields that move every step and never reach a route snapshot's navigation:
-## Env.navigation_for_state and RegionRoute read none of them (only ecology_info
-## reads minute/phase). Measured on carried blocked (4,800 calls): phase,
-## fire_settlement and simulation_settlement changed on 4,799, minute on 40.
-const ROUTE_CONTEXT_CLOCK_FIELDS := ["phase", "minute", "fire_settlement", "simulation_settlement"]
+## The only Site fields a route snapshot's readers use (Q2, Nekki 2026-12-07): Env.navigation_for_state rebuilds its
+## indexes from `features` (with SiteRuntime.feature_geometry), `vehicles` (siege tower surfaces and their claims) and the
+## resource index (`changes` merged over resource_base); RegionRoute reads `vehicles` (moored ships in sea action steps)
+## and whether the Site is empty; every other reader (route tables, components, contact navigation, party frame geometry)
+## reads the rebuilt layers only. Hashing the whole live Site (people, stores, work, accounts: 0.33 ms, 7 times a step
+## for one travelling land party next to it) also rebuilt the snapshot whenever any of those moved. A kept snapshot
+## still carries the Site copy it was built with; no reader looks past these fields. A reader of another Site field
+## must add it here.
+const ROUTE_CONTEXT_SITE_FIELDS := ["features", "vehicles", "changes"]
 
 static func _live_route_key(original: TerrainData) -> String:
-	var site: Dictionary = original.site.duplicate()
-	for field: String in ROUTE_CONTEXT_CLOCK_FIELDS: site.erase(field)
-	return "live|%d|%d|%d|%d|%d" % [original.get_instance_id(), original.navigation_revision, hash(site), hash(original.parameters), hash(original.resource_base)]
+	var read: Array = [original.site.is_empty()]
+	for field: String in ROUTE_CONTEXT_SITE_FIELDS: read.append(original.site.get(field))
+	return "live|%d|%d|%d|%d|%d" % [original.get_instance_id(), original.navigation_revision, hash(read), hash(original.parameters), hash(original.resource_base)]
 
 func clear_route_context_cache() -> void:
 	for cached: TerrainData in _route_context_cache.values(): RegionRoute.unregister_readonly_body(cached)
@@ -2125,8 +2400,20 @@ func _route_context_detached(original: TerrainData, cache_key: String, use_cache
 		_route_context_cache[cache_key] = detached
 		RegionRoute.register_readonly_body(detached, "%d|%s" % [get_instance_id(), cache_key])
 		_route_context_cache_order.append(cache_key)
-		while _route_context_cache_order.size() > ROUTE_CONTEXT_CACHE_LIMIT:
-			var evicted: String = _route_context_cache_order.pop_front()
+		# Perf (2026-11-29, a village of demo A at x16: 7 Site files read and parsed again on every route context, 1,447 a
+		# game day, ~90 s): the cache held 32 bodies for a world of 46 Sites plus the live ones, so a context asking for
+		# every Site evicted the files it then had to read again. The cache now holds every Site of the marker (and 16
+		# more), and a full cache gives up a live body first: a live key changes with its Site every step, while a file's
+		# (path and SHA-256) stays until the file is written again.
+		var limit := maxi(ROUTE_CONTEXT_CACHE_LIMIT, _marker.get("sites", {}).size() + 16)
+		while _route_context_cache_order.size() > limit:
+			var at := 0
+			for index: int in _route_context_cache_order.size():
+				if _route_context_cache_order[index].begins_with("live|"):
+					at = index
+					break
+			var evicted: String = _route_context_cache_order[at]
+			_route_context_cache_order.remove_at(at)
 			RegionRoute.unregister_readonly_body(_route_context_cache.get(evicted))
 			_route_context_cache.erase(evicted)
 			_route_context_file_navigation.erase(evicted)
@@ -2327,6 +2614,30 @@ const SETTLEMENT_FIELD := "simulation_settlement"
 
 static func _fail(code: String, message: String) -> Dictionary:
 	return {"ok": false, "code": code, "message": message}
+
+## Two world times that are one endpoint: the world clock and a journal end reach it by different sums, and past 2^26 s
+## (day 776.7) one unit in the last place of it is 1.49e-8, over the 1e-8 these checks allowed. They allow 1e-8 or
+## 1e-15 of the time (4.5 to 9 units in the last place, as TerrainLab._replay_pending_residue), whichever is more.
+## Found 2026-12-12: the chief 8 world loaded on day 833 refused its first step at the minute end CLOCK_CONTRACT
+## (原 consumer 完成端點), the world clock 71971260.0 and the step's journal end 71971259.999999985 one ULP apart.
+## Every check that two world times are one endpoint uses it: a party, event, contact, mode or watermark carried to an
+## interval's end against the world clock, and the pending time of a settled Site.
+static func clock_tolerance(a: float, b: float = 0.0) -> float:
+	return maxf(0.00000001, maxf(absf(a), absf(b)) * 0.000000000000001)
+
+## How far a fire journal row's game seconds may stand from its action seconds times the rate and speed. Each of the
+## row's steps added its game seconds to the world clock and its action seconds to the action clock, and each sum rounds
+## by up to half a unit in the last place of that clock; the row's differences carry all of them. The old allowance was
+## 1e-8 or 1e-9 of the row's game seconds: past 2^26 game seconds (day 776.7) one unit of the world clock is 1.49e-8, and
+## past 2^16 action seconds one unit of the action clock times 60 x 16 is 1.4e-8, so a short step at a minute end (a few
+## game seconds, under the 1e-8 floor) could miss by 1.4e-8 and the journal was refused for good.
+## Found 2026-12-12: the leader 7 world (day 788) and the head 10 world (day 796) stood still, CORRUPT_FIRE_JOURNAL
+## 區間時鐘不符, at about one short step in twenty past those clocks. Now a row of n steps also allows n whole units of
+## both clocks (twice what they can round by), whichever is more: 3e-8 a step at the found clocks, over the old 1e-8
+## only once the game clock and 60 x speed x the action clock together pass 4.5e7 (about day 260 of a world at x16).
+static func fire_row_tolerance(expected: float, steps: int, game_end: float, action_end: float, scale: float) -> float:
+	var rounding := float(maxi(1, steps)) * (absf(game_end) + Runtime.GAME_RATE * absf(scale) * absf(action_end)) * 0.0000000000000002220446049250313
+	return maxf(maxf(0.00000001, expected * 0.000000001), rounding)
 
 static func _seconds(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value) >= 0.0
@@ -2916,6 +3227,10 @@ func commit_ground_crossing(request: Dictionary, source_data: TerrainData, compl
 # OUTPUT ONLY / NOT RUN. Append to the ORIGINAL RegionSaveSlot owner.
 # Journal records completed original intervals. It never advances simulation.
 const FIRE_CLOCK_VERSION := 1
+## Rows the journal may hold (about 280 bytes each). A Site nobody opens keeps the journal's first rows, so in a scenario
+## world it grows by about 4000 rows a game day at speed 16: at 65536 such a world ended in CORRUPT_FIRE_CLOCK on day 16
+## (found 2026-11-25). Raised to a year; what pins the rows is a known issue of its own.
+const FIRE_JOURNAL_LIMIT := 1048576
 const FIRE_CLOCK_FIELDS := ["version", "epoch", "action_seconds", "sequence", "base_game_seconds", "journal", "index"]
 const FIRE_CLOCK_BASE_FIELDS := ["base_sequence", "base_action_seconds"]
 const FIRE_CLOCK_SEGMENT_FIELDS := ["first_sequence", "last_sequence", "action_begin", "action_end", "game_begin", "game_end", "scale", "tactical_seconds", "steps"]
@@ -2936,7 +3251,7 @@ static func validate_fire_clock(value: Variant, world_game: Variant) -> Dictiona
 		or not has_base_sequence and value.size() != FIRE_CLOCK_FIELDS.size(): return _fail("CORRUPT_FIRE_CLOCK", "火攻歷程基點欄位")
 	if not _whole(value.version, 1, FIRE_CLOCK_VERSION) or not value.epoch is String or value.epoch.is_empty() \
 		or not _seconds(value.action_seconds) or not _whole(value.sequence, 0, 2147483647) \
-		or not _seconds(value.base_game_seconds) or not value.journal is Array or value.journal.size() > 65536 \
+		or not _seconds(value.base_game_seconds) or not value.journal is Array or value.journal.size() > FIRE_JOURNAL_LIMIT \
 		or not value.index is Dictionary or value.index.size() > 65536: return _fail("CORRUPT_FIRE_CLOCK", "火攻共同時間版本")
 	if not _whole(value.get("base_sequence", 0), 0, int(value.sequence)) or not _seconds(value.get("base_action_seconds", 0.0)):
 		return _fail("CORRUPT_FIRE_CLOCK", "火攻歷程基點型別非法")
@@ -2962,7 +3277,7 @@ static func validate_fire_clock(value: Variant, world_game: Variant) -> Dictiona
 			or float(row.tactical_seconds) > float(row.action_end) - previous_action + 0.000000001:
 			return _fail("CORRUPT_FIRE_JOURNAL", "區間不連續或倍率非法")
 		var expected := (float(row.action_end) - previous_action) * 60.0 * float(row.scale)
-		if not Runtime.interval_game_ok(float(row.game_end) - previous_game, float(row.action_end) - previous_action, float(row.tactical_seconds), float(row.scale), maxf(0.00000001, expected * 0.000000001)): return _fail("CORRUPT_FIRE_JOURNAL", "雙時間不一致")
+		if not Runtime.interval_game_ok(float(row.game_end) - previous_game, float(row.action_end) - previous_action, float(row.tactical_seconds), float(row.scale), fire_row_tolerance(expected, int(row.steps), float(row.game_end), float(row.action_end), float(row.scale))): return _fail("CORRUPT_FIRE_JOURNAL", "雙時間不一致")
 		previous_sequence = int(row.last_sequence)
 		previous_action = float(row.action_end)
 		previous_game = float(row.game_end)
@@ -2990,6 +3305,41 @@ static func _fire_watermark_after_clock(watermark: Variant, clock_action: Varian
 	var read_back: Variant = JSON.parse_string(JSON.stringify(float(clock_action), "", false, true))
 	return not ((read_back is float or read_back is int) and float(read_back) == float(watermark))
 
+## A Site file is JSON, and Godot's JSON round trip gives some doubles back one ULP off (2026-12-10: 1,087 of 200,000
+## random seconds below 20,000; Godot reads "9683.203125001313" as the double below it), while the world's
+## fire clock and its per-Site index are kept exactly (var_to_bytes). Past 8,192 action seconds one ULP (1.8e-12 s) is
+## more than ACTION_TIME_EPSILON, so a live Site whose watermark came back one ULP below the world clock was refused by
+## the interval guard at every frame and the world stood still after the load (a leader's world kept on day 105; 4 of
+## its last 10 commits had such a Site file). The index holds the watermark as it was in memory when the file was
+## saved: at the same epoch and sequence, and within the validated tolerance (validate_fire_settlement: 1e-8 action
+## seconds, clock_tolerance game seconds, so a game watermark one unit off past 2^26 s is restored too), the
+## loaded watermark takes the index's exact seconds. Any other index (another sequence, another epoch, a farther
+## value) leaves the watermark as loaded. True when it changed the watermark.
+## A field the reader moved across an integer is left as loaded too (as RegionCheckpoint.keep_exact_fire_watermark leaves
+## it when a capture is settled): integers hash exactly and other numbers at 12 significant digits, so the exact value
+## hashes differently from the one the written snapshot authenticates. Found 2026-12-12: a Site watermark at
+## 1973.9999999999998 game seconds was written, read back as 1974.0 and restored, and the checkpoint's own readback
+## refused it CORRUPT_REGION_SNAPSHOT (hash); past a minute end of a long world a step's journal end can stand one ULP
+## below the minute (71971259.999999985) the same way.
+static func restore_exact_fire_watermark(state: Dictionary, clock: Dictionary) -> bool:
+	var watermark: Variant = state.get("fire_settlement")
+	var index: Variant = clock.get("index")
+	if not watermark is Dictionary or not index is Dictionary: return false
+	var exact: Variant = index.get(str(state.get("id", "")))
+	if not exact is Dictionary or str(watermark.get("epoch", "")) != str(clock.get("epoch", "")) \
+		or not (exact.get("sequence") is int or exact.get("sequence") is float) or not (watermark.get("sequence") is int or watermark.get("sequence") is float) \
+		or int(exact.sequence) != int(watermark.sequence): return false
+	for field: String in ["action_seconds", "game_seconds"]:
+		if not _seconds(exact.get(field)) or not _seconds(watermark.get(field)) \
+			or absf(float(exact[field]) - float(watermark[field])) > (clock_tolerance(float(exact[field])) if field == "game_seconds" else 0.00000001): return false
+	var changed := false
+	for field: String in ["action_seconds", "game_seconds"]:
+		if watermark[field] is float and float(watermark[field]) == float(exact[field]): continue
+		if not RegionCheckpoint.same_hash_number(float(watermark[field]), float(exact[field])): continue
+		watermark[field] = float(exact[field])
+		changed = true
+	return changed
+
 static func validate_fire_settlement(state: Dictionary, clock: Dictionary) -> Dictionary:
 	var value: Variant = state.get("fire_settlement")
 	if not value is Dictionary or value.size() != FIRE_SETTLEMENT_FIELDS.size(): return _fail("MISSING_FIRE_HISTORY", "火攻地點缺少雙時間水印")
@@ -3001,7 +3351,8 @@ static func validate_fire_settlement(state: Dictionary, clock: Dictionary) -> Di
 	if journal is Array and not journal.is_empty():
 		var last: Variant = journal.back()
 		if last is Dictionary: clock_game = last.get("game_end")
-	var clock_check: Dictionary = validate_fire_clock(clock, clock_game)
+	# Each bound cold Site is checked at every step's commit, on the same live clock (2026-11-25).
+	var clock_check: Dictionary = validate_fire_clock_grown(clock, clock_game)
 	if not clock_check.ok: return clock_check
 	if not _whole(value.version, 1, 1) or value.epoch != clock.epoch \
 		or not _whole(value.sequence, 0, int(clock.sequence)) or not _seconds(value.action_seconds) or not _seconds(value.game_seconds) \
@@ -3011,17 +3362,29 @@ static func validate_fire_settlement(state: Dictionary, clock: Dictionary) -> Di
 	var previous_action := float(clock.get("base_action_seconds", 0.0))
 	if int(value.sequence) < base_sequence: return _fail("MISSING_FIRE_HISTORY", "Site 水印早於保留歷程")
 	if int(value.sequence) == base_sequence:
-		if absf(float(value.action_seconds) - previous_action) > 0.00000001 or absf(float(value.game_seconds) - previous_game) > 0.00000001: return _fail("CORRUPT_FIRE_SETTLEMENT", "原 epoch 基點")
+		if absf(float(value.action_seconds) - previous_action) > 0.00000001 or absf(float(value.game_seconds) - previous_game) > clock_tolerance(previous_game): return _fail("CORRUPT_FIRE_SETTLEMENT", "原 epoch 基點")
 		return {"ok": true}
-	for row: Dictionary in clock.journal:
-		if int(value.sequence) > int(row.last_sequence): continue
+	# The rows stand in sequence order, each beginning one after the last (validate_fire_clock above), so the first row
+	# whose last_sequence reaches the watermark is found by halving. A live Site's watermark stands in the newest row:
+	# walking from the start read the whole journal (about 6,000 rows after two days at x16) once for every bound cold
+	# Site at every step (2026-12-09).
+	var rows: Array = clock.journal
+	var wanted := int(value.sequence)
+	var low := 0
+	var high := rows.size()
+	while low < high:
+		var middle := (low + high) >> 1
+		if wanted > int(rows[middle].last_sequence): low = middle + 1
+		else: high = middle
+	if low < rows.size():
+		var row: Dictionary = rows[low]
 		# Aggregation is permitted only for uniform full tactical/peace segments;
 		# every original fixed slice boundary remains recoverable from steps.
 		var offset := int(value.sequence) - int(row.first_sequence) + 1
 		var ratio := float(offset) / int(row.steps)
 		previous_action = lerpf(float(row.action_begin), float(row.action_end), ratio)
 		previous_game = lerpf(float(row.game_begin), float(row.game_end), ratio)
-		if absf(float(value.action_seconds) - previous_action) > 0.00000001 or absf(float(value.game_seconds) - previous_game) > 0.00000001: return _fail("CORRUPT_FIRE_SETTLEMENT", "水印不在原完成區間")
+		if absf(float(value.action_seconds) - previous_action) > 0.00000001 or absf(float(value.game_seconds) - previous_game) > clock_tolerance(previous_game): return _fail("CORRUPT_FIRE_SETTLEMENT", "水印不在原完成區間")
 		return {"ok": true}
 	return _fail("MISSING_FIRE_HISTORY", "火攻結算歷程缺失")
 
@@ -3051,8 +3414,111 @@ static func fire_replay_segments(state: Dictionary, clock: Dictionary, world_gam
 	if next_sequence != int(clock.sequence) + 1: return _fail("MISSING_FIRE_HISTORY", "冷地點雙時鐘區間不連續")
 	return {"ok": true, "from_sequence": sequence, "to_sequence": int(clock.sequence), "segments": segments}
 
+## validate_fire_clock for the clock a live step previews, several times a step. The journal only grows at its end (the last
+## row is extended or a row is appended; pruning replaces the array), so rows checked before are not read again: only from
+## the last row the previous check ended on. The index and the whole fields are checked every time. A different clock, a
+## different journal array or anything else than growth takes the full check, and so does every 512th call; loads, saves
+## and restores always take the full check themselves. Before, every preview read the whole journal, several times a
+## step: a scenario world grew by 38 ms a frame every quarter game day (found 2026-11-25).
+static var _fire_clock_memo: Dictionary = {}
+
+static func validate_fire_clock_grown(value: Variant, world_game: Variant) -> Dictionary:
+	if not value is Dictionary or not value.get("journal") is Array: return validate_fire_clock(value, world_game)
+	var memo := _fire_clock_memo
+	var journal: Array = value.journal
+	var known: bool = memo.get("clock") is Dictionary and is_same(memo.clock, value) and memo.get("journal") is Array and is_same(memo.journal, journal) \
+		and int(memo.rows) <= journal.size() and int(memo.calls) < 512 \
+		and memo.base == [value.get("base_sequence", 0), value.get("base_action_seconds", 0.0), value.get("base_game_seconds", 0.0), value.get("epoch", "")]
+	if not known:
+		var full := validate_fire_clock(value, world_game)
+		_fire_clock_memo = {} if not full.ok else {"clock": value, "journal": journal, "rows": journal.size(), "calls": 0,
+			"base": [value.get("base_sequence", 0), value.get("base_action_seconds", 0.0), value.get("base_game_seconds", 0.0), value.get("epoch", "")]}
+		if full.ok: _fire_clock_memo_tail(value)
+		return full
+	# The rows up to the one before the last known row are unchanged; the last known row may have been extended.
+	var from := maxi(0, int(memo.rows) - 1)
+	var checked := _fire_journal_rows(value, world_game, from, memo)
+	if not checked.ok: return checked
+	memo.rows = journal.size()
+	memo.calls = int(memo.calls) + 1
+	_fire_clock_memo_tail(value)
+	return {"ok": true}
+
+## Remembers where the row before the last one ends, the start of the next incremental check.
+static func _fire_clock_memo_tail(value: Dictionary) -> void:
+	var journal: Array = value.journal
+	var keep := journal.size() - 1
+	if keep <= 0:
+		_fire_clock_memo["previous"] = [int(value.get("base_sequence", 0)), float(value.get("base_action_seconds", 0.0)), float(value.base_game_seconds)]
+		return
+	var row: Dictionary = journal[keep - 1]
+	_fire_clock_memo["previous"] = [int(row.last_sequence), float(row.action_end), float(row.game_end)]
+
+## The same row rules as validate_fire_clock for the rows from `from` on, and the same end and index checks.
+static func _fire_journal_rows(value: Dictionary, world_game: Variant, from: int, memo: Dictionary) -> Dictionary:
+	if not _seconds(world_game) or not _whole(value.version, 1, FIRE_CLOCK_VERSION) or not _seconds(value.action_seconds) or not _whole(value.sequence, 0, 2147483647) \
+		or value.journal.size() > FIRE_JOURNAL_LIMIT or not value.index is Dictionary or value.index.size() > 65536: return _fail("CORRUPT_FIRE_CLOCK", "火攻共同時間版本")
+	var base_sequence := int(value.get("base_sequence", 0))
+	var base_action := float(value.get("base_action_seconds", 0.0))
+	if base_sequence > int(value.sequence) or base_action > float(value.action_seconds) or float(value.base_game_seconds) > float(world_game): return _fail("CORRUPT_FIRE_CLOCK", "火攻歷程基點非法")
+	var previous: Array = memo.previous if from > 0 else [base_sequence, base_action, float(value.base_game_seconds)]
+	var previous_sequence := int(previous[0])
+	var previous_action := float(previous[1])
+	var previous_game := float(previous[2])
+	for at: int in range(from, value.journal.size()):
+		var row: Variant = value.journal[at]
+		if not row is Dictionary or row.size() != FIRE_CLOCK_SEGMENT_FIELDS.size(): return _fail("CORRUPT_FIRE_JOURNAL", "區間欄位")
+		for field: String in FIRE_CLOCK_SEGMENT_FIELDS:
+			if not row.has(field): return _fail("CORRUPT_FIRE_JOURNAL", "區間欄位")
+		for field: String in ["action_begin", "action_end", "game_begin", "game_end", "tactical_seconds", "scale"]:
+			if not _seconds(row[field]): return _fail("CORRUPT_FIRE_JOURNAL", "區間非有限秒")
+		if not _whole(row.first_sequence, 1, 2147483647) or not _whole(row.last_sequence, 1, 2147483647) \
+			or not _whole(row.steps, 1, 2147483647) or int(row.first_sequence) != previous_sequence + 1 \
+			or int(row.last_sequence) - int(row.first_sequence) + 1 != int(row.steps) \
+			or float(row.action_begin) != previous_action or float(row.game_begin) != previous_game \
+			or float(row.action_end) <= previous_action or float(row.game_end) <= previous_game \
+			or float(row.scale) not in [0.5, 1.0, 2.0, 4.0, 8.0, 16.0] \
+			or float(row.tactical_seconds) > float(row.action_end) - previous_action + 0.000000001:
+			return _fail("CORRUPT_FIRE_JOURNAL", "區間不連續或倍率非法")
+		var expected := (float(row.action_end) - previous_action) * 60.0 * float(row.scale)
+		if not Runtime.interval_game_ok(float(row.game_end) - previous_game, float(row.action_end) - previous_action, float(row.tactical_seconds), float(row.scale), fire_row_tolerance(expected, int(row.steps), float(row.game_end), float(row.action_end), float(row.scale))): return _fail("CORRUPT_FIRE_JOURNAL", "區間時鐘不符")
+		previous_sequence = int(row.last_sequence)
+		previous_action = float(row.action_end)
+		previous_game = float(row.game_end)
+	if previous_sequence != int(value.sequence) or previous_action != float(value.action_seconds) or previous_game != float(world_game): return _fail("CORRUPT_FIRE_JOURNAL", "共同完成端點不一致")
+	# An index entry this incremental check passed before and that is unchanged since (Dictionary == is exact: same keys,
+	# types and values) is not checked again: on this path the base is the same and the journal only grew, so its bounds
+	# only widened and it passes again. A new or changed entry is checked in full. Perf (2026-12-11): the index of every
+	# Site of the world was checked field by field several times a step, about 2 s of a 60 s profiled village day.
+	# The bounds an entry passed under are kept: an entry is skipped only while every bound is at least as wide (a shortened
+	# last row narrows them, and then every entry is checked again). Only String keys and Dictionary entries are skipped (a
+	# StringName key finds a String key's entry).
+	var bounds := [base_sequence, previous_sequence, previous_action, previous_game]
+	var seen: Dictionary = memo.get("index_seen", {})
+	var seen_bounds: Variant = memo.get("index_bounds")
+	if not seen_bounds is Array or int(seen_bounds[0]) != base_sequence or previous_sequence < int(seen_bounds[1]) \
+		or previous_action < float(seen_bounds[2]) or previous_game < float(seen_bounds[3]): seen = {}
+	var passed := {}
+	for identity: Variant in value.index:
+		var entry: Variant = value.index[identity]
+		if identity is String and entry is Dictionary and seen.has(identity) and seen[identity] == entry:
+			passed[identity] = seen[identity]
+			continue
+		if not identity is String or identity.is_empty() or not entry is Dictionary or entry.size() not in [5, 6] \
+			or not entry.get("coordinate") is Array or entry.coordinate.size() != 2 \
+			or not entry.get("active") is bool or not _whole(entry.get("sequence"), base_sequence, previous_sequence) \
+			or entry.size() == 6 and not entry.get("fire_active") is bool \
+			or not _seconds(entry.get("action_seconds")) or not _seconds(entry.get("game_seconds")) \
+			or float(entry.action_seconds) > previous_action + maxf(0.00000001, previous_action * 0.000000001) \
+			or float(entry.game_seconds) > previous_game + maxf(0.00000001, previous_game * 0.000000001):
+			return _fail("CORRUPT_FIRE_INDEX", "原 Site 活動索引非法")
+		passed[identity] = entry.duplicate(true)
+	memo["index_seen"] = passed
+	memo["index_bounds"] = bounds # skipped entries passed under bounds no wider than these, the others under these
+	return {"ok": true}
+
 static func preview_fire_interval(clock: Dictionary, game_begin: float, action_seconds: float, scale: float, tactical_seconds: float) -> Dictionary:
-	var clock_check := validate_fire_clock(clock, game_begin)
+	var clock_check := validate_fire_clock_grown(clock, game_begin)
 	if not clock_check.ok: return clock_check
 	if not _seconds(action_seconds) or action_seconds <= 0.0 \
 		or action_seconds > 1.0 / 30.0 + 0.000000001 or scale not in [0.5, 1.0, 2.0, 4.0, 8.0, 16.0] \
@@ -3105,6 +3571,40 @@ static func _fire_row_width(last: Dictionary, interval: Dictionary) -> float:
 		if steps > 1 and absf((float(last.action_end) - float(last.action_begin)) / steps - width) >= 0.0000000001: continue
 		return width
 	return 0.0
+
+## How much of the journal keeps every step's width: a Site away shorter than a day replays it exactly.
+const FIRE_JOURNAL_EXACT_SECONDS := 2.0 * 86400.0
+
+## Joins neighbouring quiet rows (no tactical time, the same speed) that ended before `before_game` and stand between no
+## Site's watermarks. A Site that still needs them has been away longer than a day and is settled by day and hour steps
+## (Nekki 2026-11-16 A), which need where the quiet time begins and ends, not each step's width. An unopened Site pins the
+## journal for as long as it stays unopened; without this a scenario world's save grew by about 1.1 MB a game day.
+## Returns how many rows went.
+static func compact_fire_journal(clock: Dictionary, before_game: float) -> int:
+	var marks := {}
+	for value: Variant in clock.get("index", {}).values():
+		if not value is Dictionary or not _whole(value.get("sequence"), 0, 2147483647): return 0
+		marks[int(value.sequence)] = true
+	var kept: Array = []
+	for source_row: Variant in clock.journal:
+		var row: Dictionary = source_row
+		var last: Dictionary = kept.back() if not kept.is_empty() else {}
+		# A watermark inside either row is measured by that row's own steps (validate_fire_settlement): such a row stays as it is.
+		if not last.is_empty() and float(row.game_end) <= before_game and float(last.tactical_seconds) == 0.0 and float(row.tactical_seconds) == 0.0 \
+				and float(last.scale) == float(row.scale) and not marks.has(int(last.last_sequence)) and not _marked_inside(marks, last) and not _marked_inside(marks, row):
+			last["last_sequence"] = int(row.last_sequence)
+			last["action_end"] = float(row.action_end)
+			last["game_end"] = float(row.game_end)
+			last["steps"] = int(last.steps) + int(row.steps)
+		else: kept.append(row.duplicate())
+	var removed: int = clock.journal.size() - kept.size()
+	if removed > 0: clock["journal"] = kept
+	return removed
+
+static func _marked_inside(marks: Dictionary, row: Dictionary) -> bool:
+	for mark: int in marks:
+		if mark >= int(row.first_sequence) and mark < int(row.last_sequence): return true
+	return false
 
 static func prune_fire_clock_prefix(clock: Dictionary) -> int:
 	# Every indexed Fire Site must have reached the prefix; a dormant old Site pins it safely.
@@ -3618,7 +4118,7 @@ func commit_region_arrival(destination_data: TerrainData, bind_guard: Callable =
 	if not status.ok: return status
 	var own_final_arrival := bool(status.get("arrived", false))
 	if not endpoint.is_empty():
-		if not endpoint.get("event") is Dictionary or absf(float(endpoint.event.get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001 \
+		if not endpoint.get("event") is Dictionary or absf(float(endpoint.event.get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)) \
 				or not endpoint.get("site") is Vector2i or not endpoint.get("player_location") is Dictionary:
 			return fail("INVALID_JOINT_ENDPOINT", "joint入界須原同刻事件／位置證明")
 		status.arrived = true
@@ -4040,7 +4540,12 @@ func prepare_npc_region_dispatch(lab: TerrainLab, nation_id: String, team_id: in
 	# moves. The probe is the bind preflight's own canonical source check, so the
 	# publish decision and the bind decision share one capture rule.
 	var source_check: Dictionary = lab._region_selected_bind_source(lab.terrain, self)
-	if not source_check.ok and str(source_check.get("code", "")) in ["STALE_REGION_CONTEXT", "STALE_REGION_SOURCE_OWNERS", "STALE_REGION_SOURCE_BODY"]:
+	# (2026-11-25: a cold owner bound from its unopened file, a lair going out on its first raid, was refused
+	# REGION_BACKEND_UNADMITTED: that file still carries the retired grid's capture, or none at all. It is published first
+	# too, as an arrival there does.)
+	var dispatch_behind: bool = not source_check.ok and (str(source_check.get("code", "")) in ["STALE_REGION_CONTEXT", "STALE_REGION_SOURCE_OWNERS", "STALE_REGION_SOURCE_BODY", "REGION_BACKEND_UNADMITTED"] \
+		or str(source_check.get("code", "")) == "CORRUPT_REGION_SNAPSHOT" and str(source_check.get("check", "")) == "size" and int(source_check.get("snapshot_size", -1)) == 0)
+	if dispatch_behind:
 		if not region_original_endpoint_checkpoint.is_valid(): return fail("MISSING_REGION_ADAPTER", "缺含原活動 Lab 的共同端點 checkpoint")
 		var clocks := [float(control.logical_game_seconds), float(control.fire_clock.action_seconds), int(control.fire_clock.sequence)]
 		var published: Variant = region_original_endpoint_checkpoint.call({"region_source_publish": "npc_dispatch", "token": token})
@@ -4203,6 +4708,18 @@ func commit_npc_region_dispatch(prepared: Dictionary) -> Dictionary:
 		var fault := fail("COMMITTED_UNBOUND", "移交已提交，原完整 bind 未完成；凍結至真 bind")
 		prepared.lab.site_controller.latch_original_step_fault(fault)
 		return fault
+	# A cold owner its last people left has another backend now (no crowd): its mode follows, as at a bind
+	# (TerrainLab._region_gameplay_owner_lab), or every later check of it is refused REGION_BACKEND_UNADMITTED (2026-11-25).
+	var source_id := str(prepared.lab.terrain.site.id)
+	var source_mode: Dictionary = region_registry().modes.get(source_id, {})
+	if source_id != str(control.active_site_id) and str(source_mode.get("mode", "")) == "cold_exact" and str(source_mode.get("backend", "")) != prepared.lab.region_backend_expected():
+		var receipt: Dictionary = prepared.lab.region_bind_receipt(prepared.lab.terrain)
+		if not receipt.get("complete", false): return receipt
+		receipt["mode"] = "cold_exact"
+		receipt["consumer"] = str(source_mode.consumer)
+		receipt["generation"] = int(_marker.get("generation", 0))
+		var reactivated := activate_region_mode(source_id, "cold_exact", str(source_mode.consumer), receipt, str(receipt.backend))
+		if not reactivated.ok: return reactivated
 	_region_npc_party_runtime[token] = prepared.party
 	_region_npc_plan_runtime[token] = prepared.plan
 	return {"ok": true, "token": token, "generation": published.generation, "binding": bound}
@@ -4218,7 +4735,7 @@ func _region_cold_unpublished(original: TerrainLab) -> bool:
 	if _fire_cold_candidates.has(str(original.terrain.site.id)): return true
 	var context: Variant = original.terrain.site.get("region_snapshot", {}).get("context", {})
 	if not context is Dictionary or not context.has("game_seconds"): return false
-	return float(context.game_seconds) < float(control.logical_game_seconds) - 0.00000001
+	return float(context.game_seconds) < float(control.logical_game_seconds) - clock_tolerance(float(control.logical_game_seconds))
 
 func prepare_npc_region_arrival(event: Dictionary) -> Dictionary:
 	var token := str(event.get("payload", {}).get("token", ""))
@@ -4242,7 +4759,14 @@ func prepare_npc_region_arrival(event: Dictionary) -> Dictionary:
 	var identity := Grid.site_id(str(pin.atlas_id), to)
 	var requested_mode := "live" if identity == str(control.active_site_id) else "cold_exact"
 	var original: Dictionary = region_owner_lab.call(identity, requested_mode)
-	if not original.get("ok", false) or not original.get("lab") is TerrainLab: return fail("COMMITTED_UNBOUND", "目的地原 owner 尚未完整 bind")
+	# A destination nobody has opened since it was last settled (a scenario Site since the birth) first catches up by
+	# its own bounded cold replay; that PENDING result is the dispatcher's retained endpoint
+	# (TerrainLab._region_original_cold_pending retries it), not a failed bind. Found 2026-11-24: a 官方剿匪 expedition
+	# entering a lair Site unopened since the birth latched COMMITTED_UNBOUND as a step fault.
+	if not original.get("ok", false) and str(original.get("code", "")) == "PENDING" and original.get("cold_replay") is Dictionary: return original
+	# The owner's own refusal goes with it (the bare code named nothing; found 2026-12-02: a band going home stood at its
+	# lair's gate for good).
+	if not original.get("ok", false) or not original.get("lab") is TerrainLab: return fail("COMMITTED_UNBOUND", "目的地原 owner 尚未完整 bind（%s：%s）" % [str(original.get("code", "")), str(original.get("message", "")).left(400)])
 	var lab: TerrainLab = original.lab
 	if str(lab.terrain.site.id) != identity: return fail("WRONG_SITE", "到站原 owner 不同")
 	var window := validate_settlement(lab.terrain.site, control.logical_game_seconds)
@@ -4251,10 +4775,49 @@ func prepare_npc_region_arrival(event: Dictionary) -> Dictionary:
 	# A cold destination advanced by accepted intervals since its last joint
 	# publication is published at this same point first; no clock moves. The
 	# bind preflight below still requires that exact published frame.
-	if requested_mode == "cold_exact" and _region_cold_unpublished(lab):
+	# A cold owner bound just now from its own cold replay (a destination nobody had opened) stands at the world clock, so
+	# the time test above reads it as published, yet its selected publication is still the older file, or the plain body
+	# of the scenario birth, which was never a region checkpoint: the bind preflight below then refused it for ever
+	# (STALE_REGION_SOURCE_BODY, or CORRUPT_REGION_SNAPSHOT size 0 for the plain body; found 2026-11-24). It is published
+	# here like any cold owner whose publication is behind, as the live branch below already does by the same reading.
+	var cold_behind: bool = requested_mode == "cold_exact" and _region_cold_unpublished(lab)
+	if requested_mode == "cold_exact" and not cold_behind:
+		# Read as the live branch reads it: the owner's body is captured first (the capture the insertion below takes
+		# anyway), then its selected publication is compared with it.
+		var cold_capture: Dictionary = lab.site_controller.capture_region_checkpoint("region_barrier", false,
+			{"npc_arrival": true, "token": token, "event": str(event.get("id", ""))}, token)
+		if not cold_capture.ok: return cold_capture
+		var cold_source: Dictionary = lab._region_selected_bind_source(lab.terrain, self)
+		var cold_code := str(cold_source.get("code", ""))
+		# A Site nobody ever visited has no file at all (2026-11-25: UNSELECTED_REGION_SOURCE stopped the world when a
+		# household that left, or a band on its way to the lair it moved to, arrived there).
+		cold_behind = not cold_source.get("ok", false) and (cold_code in ["UNSELECTED_REGION_SOURCE", "STALE_REGION_CONTEXT", "STALE_REGION_SOURCE_OWNERS", "STALE_REGION_SOURCE_BODY"] or cold_code == "CORRUPT_REGION_SNAPSHOT" and str(cold_source.get("check", "")) == "size" and int(cold_source.get("snapshot_size", -1)) == 0)
+	if cold_behind:
 		if not region_original_endpoint_checkpoint.is_valid(): return fail("MISSING_REGION_ADAPTER", "缺含原活動 Lab 的共同端點 checkpoint")
 		var clocks := [float(control.logical_game_seconds), float(control.fire_clock.action_seconds), int(control.fire_clock.sequence)]
 		var published: Variant = region_original_endpoint_checkpoint.call({"region_source_publish": "npc_arrival", "event": str(event.get("id", ""))})
+		# The joint publication captures the active Site too. While that Site's own completed point is still open (this
+		# arrival is dispatched inside it), a Site that carries fire state (always, in a world with climate) stands with
+		# that state at the interval's end and its settlement a step behind, and its capture is refused
+		# (INVALID_FIRE_BARRIER; found 2026-11-24). Only then the active Site's point is closed, and the cold owners'
+		# points, as a live arrival and a live departure do, and the publication is taken again. A publication that
+		# went through is left as it was (the active Site keeps its open point's progress for its own next publication).
+		# The same open point is refused UNBOUND_REGION_REFERENCE, before the fire state is even looked at, when a work team
+		# has a job in it (a household on its field, resting at night too): the point's unfinished endpoint keeps the step's
+		# checked prefixes, whose work-team entries hold that step's own occupancy lambda, which no owner snapshot can hold.
+		# Nothing closed the point, the arrival was tried again every frame and the world stood still for good (found
+		# 2026-12-01: a village head's world, day 11, when a band's raid party reached a settlement nobody had opened).
+		if published is Dictionary and not published.get("ok", false) and str(published.get("code", "")) in ["INVALID_FIRE_BARRIER", "UNBOUND_REGION_REFERENCE"]:
+			var active_owner: Variant = region_owner_lab.call(str(control.active_site_id), "live") if not str(control.active_site_id).is_empty() else {}
+			if active_owner is Dictionary and active_owner.get("ok", false) and active_owner.get("lab") is TerrainLab:
+				var active_lab: TerrainLab = active_owner.lab
+				if not active_lab._region_point_pending.is_empty() and not active_lab._region_point_consuming:
+					var active_closed: Dictionary = active_lab.region_close_point_for_transfer()
+					if not active_closed.ok: return active_closed
+					var behind_points: Dictionary = _close_original_cold_region_points()
+					if not behind_points.get("ok", false): return behind_points
+					if not behind_points.get("complete", false): return fail("REGION_POINT_INCOMPLETE", "原冷 owner endpoint 尚未完成，未移交")
+					published = region_original_endpoint_checkpoint.call({"region_source_publish": "npc_arrival", "event": str(event.get("id", ""))})
 		if not published is Dictionary or not published.get("ok", false): return published if published is Dictionary else fail("INVALID_REGION_RECEIPT")
 		if clocks != [float(control.logical_game_seconds), float(control.fire_clock.action_seconds), int(control.fire_clock.sequence)]: return fail("CLOCK_CONTRACT", "到站前發布不得推進時鐘")
 	# A live destination (the Site the player stands in) first closes its own completed point, then publishes the progress
@@ -4280,7 +4843,7 @@ func prepare_npc_region_arrival(event: Dictionary) -> Dictionary:
 			if live_clocks != [float(control.logical_game_seconds), float(control.fire_clock.action_seconds), int(control.fire_clock.sequence)]: return fail("CLOCK_CONTRACT", "到站前發布不得推進時鐘")
 			reference = region_registry().parties.get(token, {})
 	var party: Dictionary = loaded.party
-	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001:
+	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)):
 		return fail("UNSETTLED_PARTY", "原到站 party 與世界端點不同")
 	var contact_entry := str(event.get("payload", {}).get("contact_receipt", {}).get("kind", "")) == "npc_siege_channel"
 	if contact_entry:
@@ -4567,6 +5130,32 @@ func _profile_stage(stage: String, started: int) -> int:
 	profile_usec[stage] = int(profile_usec.get(stage, 0)) + now - started
 	return now
 
+## Queues an event the travelling NPC party `token` is forecast to meet inside the coming step. The step may still be cut
+## short before it (a work point, fatigue, a seam), and the next step forecasts it again: the same event then stands a last
+## digit apart, or elsewhere after a change of pace, and was refused REGION_EVENT_CONFLICT at every later frame, the world
+## standing still (found 2026-11-25). Nothing has used an event that lies ahead: the new forecast takes its place.
+func _queue_region_forecast(kept: Dictionary, identity: String, kind: String, at: float, owner: String, payload: Dictionary, player: bool = false) -> Dictionary:
+	kept[identity] = true
+	var events: Array = region_registry().events
+	for index: int in events.size():
+		var prior: Dictionary = events[index]
+		if str(prior.id) != identity: continue
+		if str(prior.status) == "pending" and float(prior.at) > float(control.logical_game_seconds) + clock_tolerance(float(control.logical_game_seconds)) \
+				and (float(prior.at) != at or str(prior.kind) != kind or str(prior.owner) != owner or bool(prior.player) != player or prior.payload != payload):
+			events.remove_at(index)
+		break
+	return queue_region_event(identity, kind, at, owner, payload, player)
+
+## The forecasts of an earlier, cut step that the coming one no longer makes (the party was held up) lie ahead unused: they go.
+func _drop_region_forecasts(token: String, kept: Dictionary) -> void:
+	var events: Array = region_registry().events
+	var now := float(control.logical_game_seconds) + clock_tolerance(float(control.logical_game_seconds))
+	for index: int in range(events.size() - 1, -1, -1):
+		var prior: Dictionary = events[index]
+		var id := str(prior.id)
+		if str(prior.status) != "pending" or float(prior.at) <= now or kept.has(id): continue
+		if id.begins_with("npc:%s:arrival" % token) or id.begins_with("npc:%s:life:" % token) or id.begins_with("npc:%s:player-contact:" % token): events.remove_at(index)
+
 func queue_region_gameplay_endpoints(unclipped_game_end: float, interval: Dictionary = {}) -> Dictionary:
 	var qe: int = Time.get_ticks_usec() if profile_enabled else 0 # Optional counters only.
 	var retried := _region_retry_blocked_npc_land_entries()
@@ -4578,6 +5167,7 @@ func queue_region_gameplay_endpoints(unclipped_game_end: float, interval: Dictio
 	for token: String in tokens:
 		if str(registry.parties[token].get("phase", "")) != "travelling": continue
 		qe = _profile_stage("qe_misc", qe)
+		var kept := {} # the ids of this step's own forecasts
 		var forecast := _preview_npc_party_to(token, unclipped_game_end, interval)
 		qe = _profile_stage("qe_preview", qe)
 		if not forecast.ok: return forecast
@@ -4593,19 +5183,20 @@ func queue_region_gameplay_endpoints(unclipped_game_end: float, interval: Dictio
 			# A band's earlier stop at this same node is complete (paid and expired): the next one is a new event.
 			if _region_toll_band(token) >= 0 and registry.events.any(func(prior: Dictionary) -> bool: return str(prior.id) == contact_identity and str(prior.status) == "complete"):
 				contact_identity += ":day%d" % _region_toll_day()
-			var queued_contact := queue_region_event(contact_identity,
+			var queued_contact := _queue_region_forecast(kept, contact_identity,
 				"player_encounter", float(contact.at), str(contact.site_id), {"token": token, "site": contact.site.duplicate(), "component": int(contact.component), "contact_receipt": contact.get("contact_receipt", {}).duplicate(true)}, true)
 			if not queued_contact.ok: return queued_contact
 		for event: Dictionary in forecast.events:
-			var queued := queue_region_event("npc:%s:life:%d" % [token, int(event.sequence)], "life", float(event.at), "travel:" + token,
+			var queued := _queue_region_forecast(kept, "npc:%s:life:%d" % [token, int(event.sequence)], "life", float(event.at), "travel:" + token,
 				{"token": token, "event": event.duplicate(true)})
 			if not queued.ok: return queued
 		if bool(forecast.arrived):
 			var owner := Grid.site_id(str(pin.atlas_id), Vector2i(int(forecast.position.site[0]), int(forecast.position.site[1])))
 			var player_present := owner == str(control.active_site_id)
-			var queued := queue_region_event(_region_arrival_attempt_id(token, forecast.party, false), "player_arrival" if player_present else "arrival", float(forecast.at), owner,
+			var queued := _queue_region_forecast(kept, _region_arrival_attempt_id(token, forecast.party, false), "player_arrival" if player_present else "arrival", float(forecast.at), owner,
 				{"token": token, "site": forecast.position.site.duplicate(), "component": int(forecast.position.component)}, player_present)
 			if not queued.ok: return queued
+		_drop_region_forecasts(token, kept)
 	qe = _profile_stage("qe_party_events", qe)
 	for first_index: int in tokens.size():
 		for second_index: int in range(first_index + 1, tokens.size()):
@@ -4762,7 +5353,7 @@ func prepare_region_gameplay_interval(interval: Dictionary) -> Dictionary:
 func advance_prepared_region_formula_progress(prepared: Dictionary) -> Dictionary:
 	if not prepared.get("ok", false) or int(prepared.generation) != int(_marker.get("generation", 0)) or int(prepared.revision) != int(region_registry().revision):
 		return fail("STALE_REGION_PERMIT", "原 Region progress 候選過期")
-	if absf(float(control.logical_game_seconds) - float(prepared.interval.game_begin)) > 0.00000001:
+	if absf(float(control.logical_game_seconds) - float(prepared.interval.game_begin)) > clock_tolerance(float(prepared.interval.game_begin)):
 		return fail("CLOCK_CONTRACT", "原 progress 已非共同區間起点")
 	for owner: String in prepared.permits:
 		var checked := GameplayClock.check_permit(region_registry(), prepared.permits[owner], int(_marker.get("generation", 0)),
@@ -4778,12 +5369,12 @@ func advance_prepared_region_formula_progress(prepared: Dictionary) -> Dictionar
 		var original: TerrainLab = prepared.cold_labs[owner]
 		var progressed: Dictionary = region_formula_progress.call(original, {}, prepared.interval)
 		if not progressed.get("ok", false): return progressed
-		if not progressed.get("complete", false): return fail("INCOMPLETE_REGION_PROGRESS", "原 cold stages 未完成共同區間")
+		if not progressed.get("complete", false): return fail("INCOMPLETE_REGION_PROGRESS", "原 cold stages 未完成共同區間 %s %s" % [owner, JSON.stringify(progressed).left(600)])
 	for token: String in prepared.parties:
 		var candidate: Dictionary = prepared.parties[token]
 		if not region_original_party_progress.is_valid(): return fail("MISSING_REGION_PARTY_PROGRESS")
 		var progressed: Variant = region_original_party_progress.call(token, candidate.source_party, candidate.party, prepared.interval)
-		if not progressed is Dictionary or not progressed.get("ok", false) or not progressed.get("complete", false) or progressed.get("token") != token or absf(float(progressed.get("game_seconds", -1.0)) - float(prepared.interval.game_end)) > 0.00000001 or absf(float(progressed.get("action_seconds", -1.0)) - float(prepared.interval.action_end)) > 0.00000001:
+		if not progressed is Dictionary or not progressed.get("ok", false) or not progressed.get("complete", false) or progressed.get("token") != token or absf(float(progressed.get("game_seconds", -1.0)) - float(prepared.interval.game_end)) > clock_tolerance(float(prepared.interval.game_end)) or absf(float(progressed.get("action_seconds", -1.0)) - float(prepared.interval.action_end)) > 0.00000001:
 			return progressed if progressed is Dictionary and not progressed.get("ok", false) else fail("INCOMPLETE_PARTY_PROGRESS")
 		candidate.party = progressed.party
 	prepared.progress_complete = true
@@ -4804,7 +5395,7 @@ func _region_snap_cold_fire_endpoint(original: TerrainLab) -> void:
 	var clock_game := float(control.logical_game_seconds)
 	var over := float(watermark.get("action_seconds", 0.0)) - clock_action
 	if over <= 0.0 or over > TerrainLab.ACTION_TIME_EPSILON: return
-	if absf(float(watermark.get("game_seconds", 0.0)) - clock_game) > 0.00000001: return
+	if absf(float(watermark.get("game_seconds", 0.0)) - clock_game) > clock_tolerance(clock_game): return
 	if absf(original.fire_action_cursor - float(watermark.action_seconds)) > TerrainLab.ACTION_TIME_EPSILON: return
 	watermark.action_seconds = clock_action
 	watermark.game_seconds = clock_game
@@ -4815,7 +5406,7 @@ func commit_region_gameplay_progress(prepared: Dictionary) -> Dictionary:
 	if not prepared.get("ok", false) or int(prepared.generation) != int(_marker.get("generation", 0)) or int(registry.revision) != int(prepared.revision) + 1:
 		return fail("STALE_REGION_PERMIT", "原 Region consumer 須接同一次原時鐘發布")
 	var interval: Dictionary = prepared.interval
-	if absf(float(control.logical_game_seconds) - float(interval.game_end)) > 0.00000001 or absf(float(control.fire_clock.action_seconds) - float(interval.action_end)) > 0.00000001 or str(control.fire_clock.epoch) != str(interval.epoch) or int(control.fire_clock.sequence) != int(interval.sequence):
+	if absf(float(control.logical_game_seconds) - float(interval.game_end)) > clock_tolerance(float(interval.game_end)) or absf(float(control.fire_clock.action_seconds) - float(interval.action_end)) > 0.00000001 or str(control.fire_clock.epoch) != str(interval.epoch) or int(control.fire_clock.sequence) != int(interval.sequence):
 		return fail("CLOCK_CONTRACT", "原 consumer 完成端點與已發布 journal 不同")
 	if (not prepared.battles.is_empty() or not prepared.get("cold_labs", {}).is_empty()) and not bool(prepared.get("progress_complete", false)):
 		return fail("INCOMPLETE_REGION_PROGRESS", "原公式 progress 尚未完成")
@@ -4835,7 +5426,7 @@ func commit_region_gameplay_progress(prepared: Dictionary) -> Dictionary:
 		var fire_check := validate_fire_settlement(original.terrain.site, control.fire_clock)
 		if not fire_check.ok: return fire_check
 		var watermark: Dictionary = original.terrain.site.fire_settlement
-		if int(watermark.sequence) != int(interval.sequence) or absf(float(watermark.action_seconds) - float(interval.action_end)) > 0.00000001 or absf(float(watermark.game_seconds) - float(interval.game_end)) > 0.00000001: return fail("INCOMPLETE_REGION_PROGRESS")
+		if int(watermark.sequence) != int(interval.sequence) or absf(float(watermark.action_seconds) - float(interval.action_end)) > 0.00000001 or absf(float(watermark.game_seconds) - float(interval.game_end)) > clock_tolerance(float(interval.game_end)): return fail("INCOMPLETE_REGION_PROGRESS")
 		var coordinate := _coordinate(original.terrain)
 		if not coordinate.ok: return coordinate
 		var grace := original._fire_activity() or original._fire_replay_keep_tactical and float(original.terrain.site.get("combat_left", 0.0)) > 0.0
@@ -5117,7 +5708,7 @@ func collect_region_party_checkpoint(generation: int, next_control: Dictionary, 
 		var party: Dictionary = _region_npc_party_runtime[token]
 		var upkeep: Dictionary = party.get("upkeep", {})
 		if not _seconds(upkeep.get("at")) or not _seconds(upkeep.get("owner_action_seconds")) \
-				or absf(float(upkeep.at) - float(next_control.logical_game_seconds)) > 0.00000001 \
+				or absf(float(upkeep.at) - float(next_control.logical_game_seconds)) > clock_tolerance(float(next_control.logical_game_seconds)) \
 				or absf(float(upkeep.owner_action_seconds) - float(next_control.fire_clock.action_seconds)) > 0.00000001:
 			var refused := fail("UNSETTLED_PARTY", "共同 checkpoint 不能選定未完成同一雙時間端點的原 party")
 			refused.diagnostic = {"token": token, "phase": str(reference.phase), "generation": generation,
@@ -5137,6 +5728,128 @@ func collect_region_party_checkpoint(generation: int, next_control: Dictionary, 
 		# Capture verifies the same party bytes; checkpoint publication must retain
 		# its runtime identity for original callers spanning this common marker.
 	return {"ok": true}
+
+## Game seconds a bound cold Site must have been of no use before it is released.
+const IDLE_RELEASE_SECONDS := 6.0 * 3600.0
+var _idle_since: Dictionary = {} # Site id -> the game second since which nothing needed its bound Lab.
+var _idle_checked := -INF # the last look (once a game minute)
+
+## Why the bound cold Site `owner` may not be released now ("" when it may). Anything that still needs its live bodies keeps
+## it: combat, fire, a region battle or an open event there, a traveller's team on its way there, a guest team standing
+## there (an expedition or a raid that has to go home), an open raid, unfinished effects or a resting point.
+func idle_release_block(owner: String) -> String:
+	if owner == str(control.active_site_id): return "ACTIVE"
+	var original: TerrainLab = _region_original_labs.get(owner)
+	if not is_instance_valid(original) or original.terrain == null or str(original.terrain.site.id) != owner: return "NOT_BOUND"
+	if str(region_registry().modes.get(owner, {}).get("mode", "")) != "cold_exact": return "NOT_COLD"
+	if not original._region_point_pending.is_empty() or original._region_point_consuming or original._region_point_dispatching: return "POINT_OPEN"
+	if float(original.terrain.site.get("combat_left", 0.0)) > 0.0 or original._fire_activity() or bool(control.fire_clock.get("index", {}).get(owner, {}).get("fire_active", false)): return "COMBAT"
+	if not original.site_controller._pending_deaths.is_empty() or not original.site_controller.battle_effects_due.is_empty(): return "EFFECTS"
+	if original.crowd_site != null and original.crowd_site.active and original.crowd_site.battle.open: return "BATTLE_OPEN"
+	for battle: Dictionary in region_registry().battles.values():
+		if str(battle.get("phase", "")) != "finished" and str(battle.get("site_id", "")) == owner: return "REGION_BATTLE"
+	for event: Dictionary in region_registry().events:
+		if str(event.get("owner", "")) == owner and str(event.get("status", "")) == "pending" and str(event.get("kind", "")) != "evaluation": return "EVENT"
+	# Teams on their way to it, or sent from it (they come back): binding it again when they arrive costs far more.
+	for token: String in region_registry().parties:
+		var party: Dictionary = region_registry().parties[token]
+		if str(party.get("phase", "")) not in ["travelling", "pending_life", "materializing"]: continue
+		var from: Variant = party.get("origin")
+		if not from is Array or from.size() != 2 or Grid.site_id(str(pin.atlas_id), Vector2i(int(from[0]), int(from[1]))) == owner: return "PARTY_OUT"
+		var plan := _region_npc_plan(token)
+		if not plan.ok: return "PARTY"
+		var last: Array = plan.plan.steps.back().site
+		if Grid.site_id(str(pin.atlas_id), Vector2i(int(last[0]), int(last[1]))) == owner: return "PARTY"
+	for mission: Dictionary in region_registry().get("caravans", {}).get("missions", []):
+		if owner in [str(mission.get("from_site", "")), str(mission.get("to_site", ""))]: return "CARAVAN"
+	for route: Dictionary in region_registry().get("tax_routes", {}).get("routes", []):
+		if owner == str(route.get("home_site", "")) or route.get("stops", []).has(owner): return "TAX"
+	for raid: Dictionary in TollBandit.open_raids(self).values():
+		if str(raid.get("site_id", "")) == owner and not bool(raid.get("done", false)): return "RAID"
+	# A lair bound to go out (region_bandit_formula.gd) keeps its bodies over the next day's move.
+	if int(float(control.logical_game_seconds) / 86400.0) - int(get_meta(&"bandit_musters", {}).get(owner, -100)) <= 1: return "MUSTER"
+	var settlement_owner := int(original.terrain.site.get("settlement", {}).get("owner_faction", -1))
+	if original.crowd_site != null and original.crowd_site.active:
+		for team: Dictionary in original.crowd_site.teams:
+			if bool(team.get("departed", false)) or team.get("person_ids", []).is_empty(): continue
+			# A team of the dead is no guest (2026-12-13): a band's ten fell to the last man raiding a village, and their
+			# team kept the village bound for good (a village head's world went from 40 to 130 s a day).
+			if not team.person_ids.any(func(person: Variant) -> bool: return _crowd_person_alive(original.crowd_site, int(person))): continue
+			var faction := int(team.get("faction", -1))
+			if faction == settlement_owner or faction == RegionFactionQuery.NEUTRAL_FACTION_ID: continue
+			var lair: Variant = RegionFactionQuery.bandit_of(control.faction_registry, faction).get("lair") if RegionFactionQuery.is_bandit(control.faction_registry, faction) else null
+			if lair is Dictionary and str(lair.get("site_id", "")) == owner: continue # a band at home
+			return "GUESTS"
+	return ""
+
+static func _crowd_person_alive(crowd: Variant, person: int) -> bool:
+	var index := int(crowd._index_by_id.get(person, -1))
+	return index >= 0 and float(crowd.soldier_state(index).get("hp", 0.0)) > 0.0
+
+## Releases bound cold Sites that nobody has needed for IDLE_RELEASE_SECONDS, one a call: every bound Site is published
+## together with the active one, then its Lab is freed and forgotten. A later need binds it again from its saved file,
+## as after loading a save. Called at rest by the active Site's owner. Returns {released: owner} or {}.
+func release_idle_cold_owner() -> Dictionary:
+	if not region_original_endpoint_checkpoint.is_valid() or str(control.active_site_id).is_empty(): return {}
+	var now := float(control.logical_game_seconds)
+	if now - _idle_checked < 60.0: return {}
+	_idle_checked = now
+	for owner: String in _region_original_labs.keys():
+		if idle_release_block(owner) != "" or not _idle_since.has(owner):
+			_idle_since[owner] = now
+			continue
+		var since := float(_idle_since[owner])
+		if now - since < IDLE_RELEASE_SECONDS: continue
+		# Its hourly evaluations end with it: a due one would bind it again at once. They return with the next bind.
+		var registry := region_registry()
+		var events: Array = registry.events
+		registry["events"] = events.filter(func(event: Dictionary) -> bool: return not (str(event.owner) == owner and str(event.kind) == "evaluation" and str(event.status) == "pending"))
+		var published: Variant = region_original_endpoint_checkpoint.call({"region_source_publish": "idle_release", "token": owner})
+		if not published is Dictionary or not published.get("ok", false):
+			region_registry()["events"] = events
+			_idle_since[owner] = now # not again at every step: the next try is IDLE_RELEASE_SECONDS away
+			return {"refused": owner, "result": published}
+		var original: TerrainLab = _region_original_labs[owner]
+		_region_original_labs.erase(owner)
+		_fire_cold_candidates.erase(owner)
+		_idle_since.erase(owner)
+		original.queue_free()
+		return {"released": owner}
+	return {}
+
+var _party_labs_checked := -INF # the last look (once a game minute)
+
+## The private Labs of parties whose journey is over are freed (2026-12-09). A party on its way owns a whole Lab
+## (TerrainLab.prepare_region_party_original_owner and the party binds, listed in the meta `region_party_owner_labs`).
+## Nothing let go of it when the party entered its destination or joined another party: every raid, expedition and
+## return left a hidden scene of about 2,000 nodes and tens of MB behind for good (found in a 19-day run: three raids
+## on one village left six of them, 13,000 nodes and 300 MB).
+## A journey is over when the registry holds the party as entered or joined, with no mode left for its frame. Only a
+## Lab that is that party's own frame is freed: a restore-only child of another Lab still bound to "travel:<token>",
+## never a Site's Lab and never the scene in front. Called at rest by the active Site's owner. Returns the tokens.
+func release_ended_party_labs() -> Array:
+	var released: Array = []
+	var now := float(control.logical_game_seconds)
+	if now >= _party_labs_checked and now - _party_labs_checked < 60.0: return released
+	_party_labs_checked = now
+	var cached: Dictionary = get_meta(&"region_party_owner_labs", {})
+	if cached.is_empty(): return released
+	var registry := region_registry()
+	var sites: Array = _region_original_labs.values()
+	for token: Variant in cached.keys():
+		var original: Variant = cached[token]
+		if not is_instance_valid(original):
+			cached.erase(token) # freed with the Lab that bound it
+			continue
+		if str(registry.get("parties", {}).get(str(token), {}).get("phase", "")) not in ["entered", "joined"] or registry.get("modes", {}).has("travel:" + str(token)): continue
+		if not original is TerrainLab or not original.restore_only or sites.has(original) or not original.get_parent() is TerrainLab: continue
+		if original.terrain == null or str(original.terrain.site.get("id", "")) != "travel:" + str(token) or str(original._region_party_token) != str(token): continue
+		if original.get_children().any(func(child: Node) -> bool: return child is TerrainLab): continue # it bound a Lab of its own: that one lives on
+		original.get_parent()._region_party_bind_candidates.erase(original.get_instance_id())
+		cached.erase(token)
+		original.queue_free()
+		released.append(str(token))
+	return released
 
 func _close_original_cold_region_points() -> Dictionary:
 	for owner: String in _region_original_labs:
@@ -5215,6 +5928,19 @@ var _region_npc_plan_runtime: Dictionary = {}
 
 # Only an actual existing bound original can prepare a new context. Durable
 # unbound readbacks may only retain their already validated exact snapshot.
+## The original Lab of a siege's Site: its cached original, or for the active Site the bound main Lab. Only a player's
+## arrival caches the active Site; a born or reopened world owns it through the main Lab (as the family transition target
+## resolves it). Every siege contact producer and validator looks the Site up here: the NPC contact producer looked only in
+## the cache, so in the captain 2 soak world (day 45) bandit band 102, going home from the player's village while the
+## raid's siege there was still open, met that Site at its first route point and the step was refused
+## COMMITTED_UNBOUND at every frame: the world stood still (found 2026-12-13).
+func _region_siege_original_lab(owner: String) -> TerrainLab:
+	var original: TerrainLab = _region_original_labs.get(owner)
+	if not is_instance_valid(original) and owner == str(control.active_site_id) and region_owner_lab.is_valid():
+		var main_owner: Object = region_owner_lab.get_object()
+		if main_owner is TerrainLab and main_owner.terrain != null and str(main_owner.terrain.site.id) == owner: original = main_owner
+	return original
+
 func _region_bound_original_lab(data: TerrainData) -> TerrainLab:
 	if data == null or data.site.is_empty(): return null
 	var identity := str(data.site.id)
@@ -5760,7 +6486,7 @@ func consume_region_party_endpoint(event: Dictionary) -> Dictionary:
 	var wire_payload: Dictionary = event.get("payload", {})
 	var payload: Dictionary = wire_payload.get("event", wire_payload)
 	var owner := str(event.get("owner", ""))
-	if not owner.begins_with("travel:") or absf(float(event.get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001:
+	if not owner.begins_with("travel:") or absf(float(event.get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)):
 		return fail("STALE_REGION_EVENT", "不是此刻原旅隊生命端點")
 	var token := owner.trim_prefix("travel:")
 	var player: bool = region_travel_journey().get("token") == token
@@ -5781,9 +6507,9 @@ func consume_region_party_endpoint(event: Dictionary) -> Dictionary:
 	var after: Variant = consumed.get("party")
 	var receipt: Variant = consumed.get("receipt")
 	if not after is Dictionary or after.get("party_id") != token or not RegionTravel.validate_identity(after.get("content", {}).get("travel_identity")) \
-			or absf(float(after.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001 \
+			or absf(float(after.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)) \
 			or not receipt is Dictionary or receipt.get("token") != token or not bool(receipt.get("effects_complete", false)) \
-			or absf(float(receipt.get("game_seconds", -1.0)) - float(control.logical_game_seconds)) > 0.00000001 \
+			or absf(float(receipt.get("game_seconds", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)) \
 			or absf(float(receipt.get("action_seconds", -1.0)) - float(control.fire_clock.action_seconds)) > 0.00000001:
 		return fail("INVALID_REGION_RECEIPT", "原旅隊效果／捕獲不是同一完成 epoch")
 	if player:
@@ -6114,7 +6840,7 @@ func _region_contact_position(party: Dictionary, plan: Dictionary, route_positio
 func _region_contact_land_points(party: Dictionary, plan: Dictionary, to: float, moving: bool,
 		idle: Dictionary, context: Dictionary, cache: Dictionary) -> Dictionary:
 	var begin := float(control.logical_game_seconds)
-	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - begin) > 0.00000001:
+	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - begin) > clock_tolerance(begin):
 		return fail("UNSETTLED_PARTY", "接觸預檢不是共同完成端點")
 	if plan.is_empty():
 		var located := _region_contact_position(party, {}, idle, context, cache)
@@ -6131,7 +6857,7 @@ func _region_contact_land_points(party: Dictionary, plan: Dictionary, to: float,
 		if not points.is_empty() and float(points.back().at) == at: continue
 		var original := _region_route_position_at(party, plan, at, moving)
 		if not original.ok: return original
-		if absf(float(original.at) - at) > 0.00000001: break
+		if absf(float(original.at) - at) > clock_tolerance(at): break
 		var located := _region_contact_position(party, plan, original.position, context, cache)
 		if not located.ok: return located
 		var point := {"at": at, "position": located.position}
@@ -6148,7 +6874,7 @@ func _region_contact_sea_points(party: Dictionary, plan: Dictionary, to: float,
 		context: Dictionary, cache: Dictionary, interval: Dictionary) -> Dictionary:
 	for field: String in ["game_begin", "game_end", "action_begin", "action_end", "scale", "tactical_seconds"]:
 		if not interval.has(field) or not GameplayClock.seconds(interval[field]): return fail("MISSING_REGION_INTERVAL")
-	if to > float(interval.game_end) + 0.00000001: return fail("CONTACT_INTERVAL")
+	if to > float(interval.game_end) + clock_tolerance(float(interval.game_end)): return fail("CONTACT_INTERVAL")
 	var candidate := party.duplicate(true)
 	var now := float(control.logical_game_seconds)
 	var action_at := float(control.fire_clock.action_seconds)
@@ -6191,7 +6917,7 @@ func _region_contact_sea_points(party: Dictionary, plan: Dictionary, to: float,
 		if end <= now + 0.0000000001: return {"ok": true, "points": points, "until": now}
 		var advanced := RegionTravel.advance_upkeep(candidate, end, options)
 		if not advanced.ok: return advanced
-		if absf(float(advanced.at) - end) > 0.00000001:
+		if absf(float(advanced.at) - end) > clock_tolerance(end):
 			return {"ok": true, "points": points, "until": float(advanced.at)}
 		candidate = advanced.party
 		cursor = candidate.upkeep.sea_cursor
@@ -6247,8 +6973,8 @@ func _region_accept_player_travel_interval(token: String, accepted: Dictionary) 
 	var interval: Dictionary = accepted.interval
 	var outcome: Dictionary = accepted.outcome
 	if not outcome.get("party") is Dictionary or str(outcome.party.party_id) != token \
-			or absf(float(outcome.party.upkeep.at) - float(interval.game_end)) > 0.00000001 \
-			or absf(float(control.logical_game_seconds) - float(interval.game_end)) > 0.00000001 \
+			or absf(float(outcome.party.upkeep.at) - float(interval.game_end)) > clock_tolerance(float(interval.game_end)) \
+			or absf(float(control.logical_game_seconds) - float(interval.game_end)) > clock_tolerance(float(interval.game_end)) \
 			or absf(float(control.fire_clock.action_seconds) - float(interval.action_end)) > 0.00000001:
 		return fail("CLOCK_CONTRACT", "所有真原owner與原旅隊須完成同一世界截段")
 	var planned := region_travel_plan()
@@ -6343,8 +7069,8 @@ func _preview_npc_sea_party_to(token: String, party: Dictionary, plan: Dictionar
 	for field: String in ["game_begin", "game_end", "action_begin", "action_end", "scale", "tactical_seconds"]:
 		if not interval.has(field) or not GameplayClock.seconds(interval[field]): return fail("MISSING_REGION_INTERVAL", "原NPC船需真ACTION／tactical／scale")
 	var world := float(control.logical_game_seconds)
-	if absf(float(interval.game_begin) - world) > 0.00000001 or absf(float(interval.action_begin) - float(control.fire_clock.action_seconds)) > 0.00000001:
-		return fail("CLOCK_CONTRACT")
+	if absf(float(interval.game_begin) - world) > clock_tolerance(world) or absf(float(interval.action_begin) - float(control.fire_clock.action_seconds)) > 0.00000001:
+		return fail("CLOCK_CONTRACT", "ship interval %.17f/%.17f, world %.17f/%.17f" % [float(interval.game_begin), float(interval.action_begin), world, float(control.fire_clock.action_seconds)])
 	var cursor: Dictionary = party.upkeep.get("sea_cursor", {})
 	var index := int(cursor.get("action_index", -1))
 	if index < 0 or index > plan.get("action_steps", []).size(): return fail("CORRUPT_SEA_CURSOR")
@@ -6405,9 +7131,10 @@ static func _initial_context_ok(context: Variant) -> bool:
 	if author_initial_context_valid(context): return true
 	return context is Dictionary and context.size() == 2 and context.get("starting_site") is Array and context.starting_site.size() == 2 and _whole(context.starting_site[0], -10000000, 10000000) and _whole(context.starting_site[1], -10000000, 10000000) and context.get("initial_scenario_id") is String and str(context.initial_scenario_id) in ["", InitialArtisans.PRIMARY, InitialArtisans.THREE_FACTIONS]
 
-# P5C-S1: schema cap for one authored birth package. open_map still admits
-# exactly one Site until the P5C-S2 birth transaction lands.
-const AUTHOR_INITIAL_SITE_LIMIT := 16
+# P5C-S1: schema cap for one authored birth package. 示範劇本 A (Nekki 11/22: 30 settlements and 15 bands, 46 Sites
+# with the start) raised it from 16 to 64; a package's files (a static and an initial file per Site) stay within
+# RegionData.AUTHOR_MAX_FILES (128).
+const AUTHOR_INITIAL_SITE_LIMIT := 64
 
 static func author_initial_context_valid(context: Variant) -> bool:
 	# This schema is admitted only with the same loaded package identity and start.
@@ -6433,6 +7160,7 @@ static func same_author_initial_context(left: Variant, right: Variant) -> bool:
 	if not RegionTerrainAdapter.same_author_identity(left.author_identity, right.author_identity) or not _initial_site_same(left.starting_site, right.starting_site): return false
 	if left.start.mode != right.start.mode or not _initial_site_same(left.start.site, right.start.site) or not _initial_site_same(left.start.cell, right.start.cell): return false
 	if left.start.mode == "existing_person" and int(left.start.person_id) != int(right.start.person_id): return false
+	if left.start.mode == "scenario_person" and str(left.start.name) != str(right.start.name): return false
 	# P5C-S2: the birth set is a set. Compare canonical order, not the stored list order.
 	return author_initial_site_order(left) == author_initial_site_order(right)
 
@@ -6604,6 +7332,7 @@ func prepare_initial_site(data: TerrainData) -> Dictionary:
 		for other: Vector2i in _initial_site_coordinates():
 			if other == coordinate.site: continue
 			var companion: Dictionary = _author_companion_candidate(other)
+			PerfTraceSlot.mark("slot_companion_candidate")
 			if not companion.ok: return companion
 			companions.append(companion)
 	var original_control := control.duplicate(true)
@@ -6635,6 +7364,7 @@ func prepare_initial_site(data: TerrainData) -> Dictionary:
 			return companion_saved
 		var companion_entry: Dictionary = _file_entry(companion_path)
 		sites[_site_key(prepared_companion.coordinate)] = companion_entry
+		_initial_readbacks[companion_path] = {"sha256": str(companion_entry.sha256), "data": companion_saved.data}
 		written.append({"coordinate": prepared_companion.coordinate, "path": companion_path, "sha256": str(companion_entry.sha256),
 			"id": str(prepared_companion.data.site.id), "fire": prepared_companion.data.site.fire_settlement.duplicate(true)})
 	var record: Dictionary = {"format": 1, "generation": 1, "pin": pin.duplicate(true), "sites": sites,
@@ -6685,7 +7415,9 @@ func _initial_site_coordinates() -> Array:
 # P5C-S2: companion birth state. Terrain only; any authored population is refused
 # here and waits for P5C-S3. Mirrors open_site's fresh genesis for an uncontrolled Site.
 func _author_companion_candidate(site: Vector2i) -> Dictionary:
+	PerfTraceSlot.mark("candidate_begin")
 	var projected: Dictionary = source.project_terrain(site, "author_initial")
+	PerfTraceSlot.mark("candidate_projected")
 	if not projected.ok: return projected
 	if not _matches_base(projected.base, site): return fail("SAVE_VERSION", "固定地圖版本已變更")
 	var data: TerrainData = projected.data
@@ -6701,7 +7433,9 @@ func _author_companion_candidate(site: Vector2i) -> Dictionary:
 	var refreshed: Dictionary = _refresh_boundaries(data, site)
 	if not refreshed.ok: return refreshed
 	data.site.world_pin = pin.duplicate(true)
+	PerfTraceSlot.mark("candidate_refreshed")
 	var genesis: Dictionary = _settle_cold_candidate(data, float(control.logical_game_seconds))
+	PerfTraceSlot.mark("candidate_settled")
 	if not genesis.ok: return genesis
 	data = genesis.data
 	if not _fire_history_empty(data.site): return fail("INVALID_NEW_SITE", "新地點已存在原火攻歷史")
@@ -6721,13 +7455,32 @@ func _author_companion_candidate(site: Vector2i) -> Dictionary:
 
 
 # P5C-S2: checks one companion file of the generation-1 record.
+## 示範劇本 birth speed (Nekki 11/22 B): a birth's companion checks, by file path. _check_initial_record runs four or five
+## times in one birth (publish guard, commit, manifest, finish) and each run loaded and validated every companion file
+## again; a passed check of the same bytes (same path and sha256, checked again each call) is not repeated. Its data is
+## only read (person ids). Cleared when the birth finishes.
+var _initial_companion_checks: Dictionary = {}
+## The read-back body of each companion file this birth wrote (_save_checked already loads every written file back
+## through _load_checked), by path with its sha256: the first companion check reads it instead of loading the same
+## bytes again. Cleared when the birth finishes.
+var _initial_readbacks: Dictionary = {}
+
 func _check_author_companion_state(record: Dictionary, coordinate: Vector2i) -> Dictionary:
 	var key: String = _site_key(coordinate)
 	if not record.sites.has(key): return fail("INVALID_INITIAL_GENERATION")
 	var entry: Dictionary = record.sites[key]
 	var path: String = folder.path_join(str(entry.get("path", "")))
 	if not str(entry.get("path", "")).begins_with("generations/") or FileAccess.get_sha256(path) != str(entry.get("sha256", "")): return fail("INVALID_INITIAL_GENERATION")
-	var loaded: Dictionary = _load_checked(path, coordinate)
+	var cached: Dictionary = _initial_companion_checks.get(path, {})
+	if str(cached.get("sha256", "")) == str(entry.sha256) and str(cached.get("control", "")) == JSON.stringify(record.control.get("fire_clock", {})): return cached.result
+	var checked := _check_author_companion_file(record, coordinate, path)
+	if checked.ok: _initial_companion_checks[path] = {"sha256": str(entry.sha256), "control": JSON.stringify(record.control.get("fire_clock", {})), "result": checked}
+	return checked
+
+func _check_author_companion_file(record: Dictionary, coordinate: Vector2i, path: String) -> Dictionary:
+	var readback: Dictionary = _initial_readbacks.get(path, {})
+	var same_bytes: bool = not readback.is_empty() and str(readback.sha256) == str(record.sites[_site_key(coordinate)].get("sha256", ""))
+	var loaded: Dictionary = {"ok": true, "data": readback.data} if same_bytes else _load_checked(path, coordinate)
 	if not loaded.ok: return loaded
 	var state: Dictionary = loaded.data.site
 	if state.has("initial_scenario") or state.has("crowd") or state.has("family") or int(state.get("minute", -1)) != 0 or float(state.get("phase", -1.0)) != 0.0: return fail("INVALID_INITIAL_POPULATION")
@@ -6757,7 +7510,9 @@ func commit_initial_site() -> Dictionary:
 		var fire: Dictionary = companion.fire
 		clock.fire_clock.index[str(companion.id)] = {"coordinate": [companion.coordinate.x, companion.coordinate.y], "active": false, "fire_active": false,
 			"sequence": int(fire.sequence), "action_seconds": float(fire.action_seconds), "game_seconds": float(fire.game_seconds)}
+	PerfTraceSlot.mark("commit_hashed")
 	var committed: Dictionary = _publish(sites, clock)
+	PerfTraceSlot.mark("commit_published")
 	if not committed.ok: return committed
 	return _check_initial_record(_marker)
 
@@ -6783,6 +7538,8 @@ func finish_initial_birth(receipt: Dictionary) -> Dictionary:
 		if not completed.ok: return completed
 	_initialization = {}
 	_initial_candidate = {}
+	_initial_companion_checks = {}
+	_initial_readbacks = {}
 	return {"ok": true, "generation": 1}
 
 # _publish anchor edits, AFTER constructing record and BEFORE _write_new_document:
@@ -6808,7 +7565,7 @@ func record_completed_region_travel_step(token: String, prepared: Dictionary, ou
 	if not str(control.active_site_id).is_empty() or token != str(region_travel_journey().get("token", "")) or not prepared.get("ok", false) or not prepared.get("progress_complete", false) or int(prepared.get("generation", -1)) != int(_marker.get("generation", 0)) or int(prepared.get("revision", -1)) != int(region_registry().revision):
 		return fail("STALE_REGION_PERMIT")
 	var interval: Dictionary = prepared.interval
-	if float(control.logical_game_seconds) != float(interval.game_begin) or float(control.fire_clock.action_seconds) != float(interval.action_begin): return fail("CLOCK_CONTRACT")
+	if float(control.logical_game_seconds) != float(interval.game_begin) or float(control.fire_clock.action_seconds) != float(interval.action_begin): return fail("CLOCK_CONTRACT", "journey interval %.17f/%.17f, world %.17f/%.17f" % [float(interval.game_begin), float(interval.action_begin), float(control.logical_game_seconds), float(control.fire_clock.action_seconds)])
 	# Endpoints already accepted by the original graph can lose low bits when
 	# their ACTION difference is reconstructed. Keep its original interval;
 	# use the original graph bounds only to validate this round trip.
@@ -6816,17 +7573,17 @@ func record_completed_region_travel_step(token: String, prepared: Dictionary, ou
 	var tactical_seconds := float(interval.tactical_seconds)
 	if not _seconds(action_delta) or action_delta <= 0.0 or action_delta > 1.0 / 30.0 + 0.000000001 \
 			or not _seconds(tactical_seconds) or tactical_seconds > action_delta + 0.000000000001:
-		return fail("CLOCK_CONTRACT")
+		return fail("CLOCK_CONTRACT", "journey action %.17f tactical %.17f" % [action_delta, tactical_seconds])
 	var expected := preview_fire_interval(control.fire_clock, float(control.logical_game_seconds), maxf(action_delta, tactical_seconds), float(interval.scale), tactical_seconds)
 	if not expected.ok or not _seconds(interval.action_end) or not _seconds(interval.game_end) \
 			or float(interval.game_end) <= float(interval.game_begin) \
 			or absf(float(expected.action_end) - float(interval.action_end)) > 0.000000000001 \
-			or absf(float(expected.game_end) - float(interval.game_end)) > 0.00000001:
-		return fail("CLOCK_CONTRACT")
+			or absf(float(expected.game_end) - float(interval.game_end)) > clock_tolerance(float(interval.game_end)):
+		return fail("CLOCK_CONTRACT", "journey end %.17f/%.17f, expected %.17f/%.17f" % [float(interval.action_end), float(interval.game_end), float(expected.action_end), float(expected.game_end)])
 	expected.action_end = interval.action_end
 	expected.game_end = interval.game_end
-	if expected != interval: return fail("CLOCK_CONTRACT")
-	if not outcome.get("party") is Dictionary or str(outcome.party.get("party_id", "")) != token or absf(float(outcome.party.get("upkeep", {}).get("at", -1.0)) - float(interval.game_end)) > 0.00000001:
+	if expected != interval: return fail("CLOCK_CONTRACT", "journey interval %s, expected %s" % [JSON.stringify(interval).left(400), JSON.stringify(expected).left(400)])
+	if not outcome.get("party") is Dictionary or str(outcome.party.get("party_id", "")) != token or absf(float(outcome.party.get("upkeep", {}).get("at", -1.0)) - float(interval.game_end)) > clock_tolerance(float(interval.game_end)):
 		return fail("INCOMPLETE_PARTY_PROGRESS")
 	if not region_original_travel_interval.is_valid(): return fail("MISSING_TRAVEL_HOST")
 	var host: Object = region_original_travel_interval.get_object()
@@ -6852,11 +7609,12 @@ func record_completed_region_travel_step(token: String, prepared: Dictionary, ou
 		if not is_instance_valid(original) or _region_original_labs.get(owner) != original: return fail("COMMITTED_UNBOUND")
 		var settled := validate_settlement(original.terrain.site, float(interval.game_end))
 		var fire: Dictionary = original.terrain.site.get("fire_settlement", {})
-		if not settled.ok or settled.legacy or float(settled.pending) > 0.00000001 or fire.get("epoch") != interval.epoch or int(fire.get("sequence", -1)) != int(interval.sequence) or float(fire.get("action_seconds", -1.0)) != float(interval.action_end) or float(fire.get("game_seconds", -1.0)) != float(interval.game_end) or not original._region_point_pending.get("interval_complete", false):
+		if not settled.ok or settled.legacy or float(settled.pending) > clock_tolerance(float(control.logical_game_seconds)) or fire.get("epoch") != interval.epoch or int(fire.get("sequence", -1)) != int(interval.sequence) or float(fire.get("action_seconds", -1.0)) != float(interval.action_end) or float(fire.get("game_seconds", -1.0)) != float(interval.game_end) or not original._region_point_pending.get("interval_complete", false):
 			return fail("INCOMPLETE_REGION_PROGRESS")
 	var delta := float(interval.game_end) - float(interval.game_begin)
+	var world_before := float(control.logical_game_seconds)
 	var now := advance_world_time(delta)
-	if now != float(interval.game_end): return fail("CLOCK_CONTRACT")
+	if now != float(interval.game_end): return fail("CLOCK_CONTRACT", "world %.17f + %.17f = %.17f, interval end %.17f" % [world_before, delta, now, float(interval.game_end)])
 	append_completed_fire_interval(control.fire_clock, interval)
 	region_registry().revision = int(region_registry().revision) + 1
 	_travel_party_runtime = outcome.party
@@ -6916,7 +7674,7 @@ func _region_player_endpoint_location(status: Dictionary, party: Dictionary, coo
 	if not contact.is_empty():
 		# Same-point tolerance (1e-8) as every other endpoint consumer: a crowd Site's clock is never a round number and
 		# lands within ulps of the queued contact time (found 2026-11-10).
-		if absf(float(contact.get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001: return fail("STALE_REGION_CONTACT")
+		if absf(float(contact.get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)): return fail("STALE_REGION_CONTACT")
 		var position: Dictionary = contact.get("second", {}).get("position", {})
 		if not joint_pair_equals(position.get("site"), coordinate) or status.site != coordinate:
 			return _region_original_boundary_location("player", status.token, party, coordinate, event)
@@ -6936,7 +7694,7 @@ func _region_npc_endpoint_location(token: String, coordinate: Vector2i, event: D
 	var planned := _region_npc_plan(token)
 	if not planned.ok: return planned
 	var party: Dictionary = loaded.party
-	if absf(float(party.upkeep.at) - float(control.logical_game_seconds)) > 0.00000001: return fail("UNSETTLED_PARTY")
+	if absf(float(party.upkeep.at) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)): return fail("UNSETTLED_PARTY")
 	if str(party.get("mode", "land")) == "sea": return _region_endpoint_sea_location(planned.plan, party, coordinate)
 	var position := _region_current_land_position(party, planned.plan, str(region_registry().parties[token].plan_path))
 	var contact: Dictionary = event.get("payload", {}).get("contact_receipt", {})
@@ -6945,7 +7703,7 @@ func _region_npc_endpoint_location(token: String, coordinate: Vector2i, event: D
 	var step: Dictionary = planned.plan.steps[int(position.step_index)]
 	var entry := RegionRoute.entry_cell(step)
 	if not contact.is_empty():
-		if absf(float(contact.get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001: return fail("STALE_REGION_CONTACT")
+		if absf(float(contact.get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)): return fail("STALE_REGION_CONTACT")
 		var accepted: Dictionary = contact.get("first", {}).get("position", {})
 		if accepted.get("site") != position.site or not accepted.get("cell") is Array or accepted.cell.size() != 2:
 			return fail("STALE_REGION_CONTACT")
@@ -6994,6 +7752,15 @@ func _region_arrival_factions(state: Dictionary) -> Dictionary:
 	return factions
 
 
+## A battle on record that the arriving side cannot join (its sides are not one faction each on the Site, or the
+## newcomer is on neither side) stays with its exact owner: the live Site's Lab where the player is, the cold GD
+## original elsewhere. Before, it was always handed to the cold owner (2026-12-13: a band raiding the player's own
+## village found the record of an earlier band's siege there; the record went cold while the Site stayed live, every
+## region step then queued a player encounter for it and rebuilt the village, and the band's party home was refused).
+static func _region_arrival_unsided_battle(seed: Dictionary, player_present: bool) -> Dictionary:
+	seed.mode = "live" if player_present else "cold_exact"
+	return {"ok": true, "battle": seed}
+
 func _region_arrival_battle_candidate(before: Dictionary, after: Dictionary, party: Dictionary,
 		mapping: Dictionary, token: String, binding: Dictionary, player_present: bool) -> Dictionary:
 	var site_id := str(after.id)
@@ -7038,10 +7805,10 @@ func _region_arrival_battle_candidate(before: Dictionary, after: Dictionary, par
 			var values := {}
 			for identity: Variant in seed.get(side, []):
 				if factions.has(int(identity)): values[int(factions[int(identity)])] = true
-			if values.size() != 1: seed.mode = "cold_exact"; return {"ok": true, "battle": seed}
+			if values.size() != 1: return _region_arrival_unsided_battle(seed, player_present)
 			sides[side] = int(values.keys()[0])
 		var side := "attackers" if int(sides.attackers) == faction else ("defenders" if int(sides.defenders) == faction else "")
-		if side.is_empty(): seed.mode = "cold_exact"; return {"ok": true, "battle": seed}
+		if side.is_empty(): return _region_arrival_unsided_battle(seed, player_present)
 		for identity: int in incoming:
 			if not seed[side].has(identity): seed[side].append(identity)
 		seed.round_inputs = {}
@@ -7074,7 +7841,12 @@ func _region_player_down_settlement() -> Dictionary:
 		if not _safe_part(token): return {}
 		owner = "travel:" + token
 	var mode: Dictionary = region_registry().modes.get(owner, {})
-	if mode.get("mode") != "live" or mode.get("backend") != "gd" or mode.get("activation", {}).get("complete") != true or int(mode.get("generation", -1)) != int(_marker.get("generation", 0)):
+	# A live crowd Site's mode is "native" (TerrainLab.region_backend_expected); the Site branch admits the backend its bound
+	# original Lab reports, checked below. A party owner's mode stays "gd" (region_sync_crowd_mode skips party Labs). Before
+	# 2026-12-06 only "gd" passed: a controlled person's mapped Region death on a live crowd Site got no permit and the
+	# World stood still (PLAYER_BARRIER at every step; region_crowd_controlled_death_test).
+	var backend := str(mode.get("backend", ""))
+	if mode.get("mode") != "live" or not (backend == "gd" or backend == "native" and not party_owner) or mode.get("activation", {}).get("complete") != true or int(mode.get("generation", -1)) != int(_marker.get("generation", 0)):
 		return {}
 	if not GameplayClock.validate_mode(mode, owner, float(control.logical_game_seconds)).ok or float(mode.game_seconds) != float(control.logical_game_seconds) or float(mode.action_seconds) != float(control.fire_clock.action_seconds) or int(mode.activation.get("generation", -1)) != int(_marker.get("generation", 0)) or str(mode.consumer) != ("original_party" if party_owner else "original_site"): return {}
 	var original: TerrainLab
@@ -7087,8 +7859,12 @@ func _region_player_down_settlement() -> Dictionary:
 	elif region_owner_lab.is_valid():
 		var candidate: Object = region_owner_lab.get_object()
 		if candidate is TerrainLab: original = candidate
-	if not is_instance_valid(original) or original.restore_only or original.site_controller == null or original.site_controller.region_slot != self or original.terrain == null or str(original.terrain.site.id) != owner or original._region_bound_data != original.terrain or original._region_bind_receipt_value.get("complete") != true or original._region_bind_receipt_value.get("owners_restored") != true or original.crowd_site != null and original.crowd_site.active:
+	# An active crowd owns the bodies since the 11/02 switch; refusing it (a pre-crowd rule) left a travelling party whose
+	# controlled person died of supply loss without any permit, so the World stood still with the down timer never paid
+	# (2026-12-04, region_party_life_original).
+	if not is_instance_valid(original) or original.restore_only or original.site_controller == null or original.site_controller.region_slot != self or original.terrain == null or str(original.terrain.site.id) != owner or original._region_bound_data != original.terrain or original._region_bind_receipt_value.get("complete") != true or original._region_bind_receipt_value.get("owners_restored") != true:
 		return {}
+	if not party_owner and backend != original.region_backend_expected(): return {}
 	var bind: Dictionary = original.region_bind_receipt(original.terrain)
 	if bind.get("ok") != true or bind.get("complete") != true or str(bind.get("owner", "")) != owner or int(bind.get("generation", -1)) != int(_marker.get("generation", 0)): return {}
 	if original.get_tree().paused or bool(original.terrain.site.get("paused", false)): return {}
@@ -7146,6 +7922,7 @@ func _region_player_committed_close_action(person: Dictionary) -> float:
 		var actor: TerrainTestCharacter = person.owner
 		if not actor.is_moving() or actor.data == null or not actor.data.contains(actor.terrain_cell) or not actor.data.contains(actor.movement_from_cell) or not is_finite(actor._movement_duration) or not is_finite(actor._movement_elapsed): return 0.0
 		return maxf(0.0, actor._movement_duration - actor._movement_elapsed)
+	if not person.owner is TerrainArmy: return 0.0 # A crowd body down on the ground has no committed GD cell step to finish.
 	var team: TerrainArmy = person.owner
 	var unit := int(person.unit)
 	if unit < 0 or unit >= team.moving_to.size() or not team._reserved_cells.has(team.moving_to[unit]) or int(team._reserved_cells[team.moving_to[unit]]) != unit: return 0.0
@@ -7155,7 +7932,7 @@ func _region_player_committed_close_action(person: Dictionary) -> float:
 ## Its original destination/body is inspected; old party files are never reborn.
 func _region_mapped_player_death(event: Dictionary) -> bool:
 	var payload: Dictionary = event.get("payload", {})
-	if event.get("player") != true or str(event.get("kind", "")) not in ["player_death", "life"] or payload.get("controlled") != true or payload.get("death") != true or not str(event.get("owner", "")).begins_with("travel:") or not GameplayClock.seconds(event.get("at")) or float(event.at) > float(control.logical_game_seconds) + 0.00000001: return false
+	if event.get("player") != true or str(event.get("kind", "")) not in ["player_death", "life"] or payload.get("controlled") != true or payload.get("death") != true or not str(event.get("owner", "")).begins_with("travel:") or not GameplayClock.seconds(event.get("at")) or float(event.at) > float(control.logical_game_seconds) + clock_tolerance(float(control.logical_game_seconds)): return false
 	if not _region_player_death_effect_receipt(event): return false
 	if payload.has("family_control_transition"):
 		var family := _region_family_life_source(event)
@@ -7398,7 +8175,7 @@ func _region_life_source_proof(event: Dictionary, proof: Dictionary) -> Dictiona
 	return document
 
 func _region_live_party_candidate(interval: Dictionary, party: Dictionary) -> Dictionary:
-	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(interval.get("game_begin", -2.0))) > 0.00000001:
+	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(interval.get("game_begin", -2.0))) > clock_tolerance(float(interval.get("game_begin", -2.0))):
 		return fail("UNSETTLED_PARTY")
 	var candidate: Dictionary = party.duplicate(true)
 	candidate.upkeep.at = float(interval.game_end)
@@ -7602,7 +8379,7 @@ func _region_selected_party_document(token: String, require_current: bool = true
 	if not party is Dictionary or party.get("party_id") != token or party.get("controller") != controller \
 			or not RegionTravel.validate_identity(party.get("content", {}).get("travel_identity")):
 		return fail("CORRUPT_SAVE", "真 party 閉包非法")
-	if require_current and (absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001 \
+	if require_current and (absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)) \
 			or absf(float(party.upkeep.get("owner_action_seconds", control.fire_clock.action_seconds)) - float(control.fire_clock.action_seconds)) > 0.00000001):
 		return fail("UNSETTLED_PARTY", "真 selected party 尚未完成同一共同雙時間端點")
 	var boarding: Dictionary = preload("res://scripts/terrain_lab/site_boarding_link_contract.gd").save_guard(party.content)
@@ -7627,7 +8404,7 @@ func _region_selected_party_document(token: String, require_current: bool = true
 ## same clock check for a cached document; the miss path already ran it.
 func _region_selected_party_result(token: String, reference: Dictionary, controller: String, party: Dictionary,
 		fingerprint: String, graph: Dictionary, require_current: bool) -> Dictionary:
-	if require_current and (absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001 \
+	if require_current and (absf(float(party.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)) \
 			or absf(float(party.upkeep.get("owner_action_seconds", control.fire_clock.action_seconds)) - float(control.fire_clock.action_seconds)) > 0.00000001):
 		return fail("UNSETTLED_PARTY", "真 selected party 尚未完成同一共同雙時間端點")
 	var phase := str(party.upkeep.get("live", {}).get("phase", reference.get("phase", "travelling")))
@@ -7819,7 +8596,7 @@ func region_live_party_candidate_proof(token: String, candidate: Dictionary, pro
 	var event := {}
 	for queued: Dictionary in region_registry().events:
 		if str(queued.id) == event_id and str(queued.status) == "pending": event = queued
-	if event.is_empty() or float(event.at) > float(control.logical_game_seconds) + 0.00000001:
+	if event.is_empty() or float(event.at) > float(control.logical_game_seconds) + clock_tolerance(float(control.logical_game_seconds)):
 		return fail("STALE_REGION_EVENT", "live materialize 須真同刻待點事件")
 	var sources := []
 	var expected := {}
@@ -7933,6 +8710,8 @@ func region_original_party_runtime_proof(token: String, party: Dictionary) -> Di
 	else:
 		if not _region_npc_party_runtime.has(token) or not is_same(_region_npc_party_runtime[token], party): return fail("STALE_REGION_PARTY_OWNER")
 		actual = _region_npc_party_runtime[token]
+	var reused := _region_step_reused_party_proof(token, actual)
+	if not reused.is_empty(): return reused
 	var originals: Dictionary = get_meta(&"region_party_owner_labs", {})
 	var original: TerrainLab = originals.get(token)
 	var fingerprint := TerrainLab._region_party_hash(actual)
@@ -7945,7 +8724,7 @@ func region_original_party_runtime_proof(token: String, party: Dictionary) -> Di
 	var receipt: Dictionary = original.region_bind_receipt(original.terrain)
 	if not receipt.get("complete", false) or not receipt.get("owners_restored", false): return fail("COMMITTED_UNBOUND")
 	if actual.get("party_id") != token or not RegionTravel.validate_identity(actual.get("content", {}).get("travel_identity")) \
-			or absf(float(actual.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > 0.00000001 \
+			or absf(float(actual.get("upkeep", {}).get("at", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)) \
 			or absf(float(actual.upkeep.get("owner_action_seconds", -1.0)) - float(control.fire_clock.action_seconds)) > 0.00000001:
 		return fail("UNSETTLED_PARTY")
 	var mode: Dictionary = region_registry().modes.get("travel:" + token, {})
@@ -7953,7 +8732,7 @@ func region_original_party_runtime_proof(token: String, party: Dictionary) -> Di
 			or str(mode.get("consumer", "")) not in ["original_region_travel", "original_party"] \
 			or str(mode.get("backend", "")) != "gd" \
 			or int(mode.get("generation", -1)) != int(_marker.get("generation", 0)) \
-			or absf(float(mode.get("game_seconds", -1.0)) - float(control.logical_game_seconds)) > 0.00000001 \
+			or absf(float(mode.get("game_seconds", -1.0)) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)) \
 			or absf(float(mode.get("action_seconds", -1.0)) - float(control.fire_clock.action_seconds)) > 0.00000001:
 		return fail("STALE_REGION_PARTY_MODE")
 	# This proof only reads the selected document. Its selected_party and
@@ -7970,8 +8749,60 @@ func region_original_party_runtime_proof(token: String, party: Dictionary) -> Di
 	proof.game_seconds = float(control.logical_game_seconds)
 	proof.action_seconds = float(control.fire_clock.action_seconds)
 	proof.phase = str(actual.upkeep.get("live", {}).get("phase", proof.phase))
-	return {"ok": true, "party": actual, "lab": original, "proof": proof,
+	var proved := {"ok": true, "party": actual, "lab": original, "proof": proof,
 		"selected_party": durable.party, "original_live_graph": durable.original_live_graph}
+	_region_step_remember_party_proof(token, proved)
+	return proved
+
+## P (2026-12-07): two travelling fleets were proved 14 times a Region step (each fleet's owner is prepared by the main
+## interval, the endpoint queue's sea pair check, the interval preparation, its guard, the zero points and the body
+## progress), each proof hashing the whole party (1.6 ms for a merged contact frame) and recovering control. Inside one
+## Region step (begin_region_step_reads) a successful proof is kept and returned again while every source it read is the
+## same: the party object, its original Lab, that Lab's Site, bound data, bind receipt, input hash and Slot, the mode, the
+## party's reference, the marker, the control and its two clocks, the generation and the registry revision. A refused
+## proof is not kept; outside a step nothing is kept. A party changed in place (not replaced) inside a step is found by
+## the next step's first proof.
+var _region_step_party_proofs: Dictionary = {} # token -> [key, lab, proof, selected party, live graph], this step only
+
+func _region_step_party_proof_key(token: String, actual: Dictionary) -> Array:
+	var found: Variant = get_meta(&"region_party_owner_labs", {}).get(token)
+	if not is_instance_valid(found) or not found is TerrainLab: return []
+	var lab: TerrainLab = found
+	if lab.terrain == null or lab.site_controller == null: return []
+	var registry := region_registry()
+	var mode: Variant = registry.modes.get("travel:" + token)
+	var journey: Variant = _marker.get("journey", {}) # The marker's own journey (region_travel_journey returns a copy).
+	var player: bool = is_region_travel(journey) and str(journey.get("token", "")) == token
+	var reference: Variant = journey if player else registry.parties.get(token)
+	if not mode is Dictionary or not reference is Dictionary or not control.get("fire_clock") is Dictionary: return []
+	var receipt: Dictionary = lab._region_bind_receipt_value
+	return [[actual, lab, lab.terrain, lab._region_bound_data, receipt, lab.site_controller, lab.site_controller.region_slot, mode, reference,
+			_marker, control, control.fire_clock, registry],
+		[str(lab._region_party_input_hash), str(lab._region_party_token), str(lab.terrain.get_meta(&"region_party_owner", {}).get("party_hash", "")),
+			receipt.get("complete") == true, receipt.get("owners_restored") == true, int(mode.get("revision", -1)), int(mode.get("generation", -1)),
+			str(mode.get("consumer", "")), str(mode.get("backend", "")), float(mode.get("game_seconds", -1.0)), float(mode.get("action_seconds", -1.0)),
+			int(_marker.get("generation", 0)), int(registry.revision), float(control.logical_game_seconds), float(control.fire_clock.action_seconds),
+			str(reference.get("party_path", "")), str(reference.get("party_sha256", "")), str(reference.get("controller", "")), str(reference.get("phase", ""))]]
+
+static func _region_same_party_proof_key(a: Array, b: Array) -> bool:
+	if a.size() != 2 or b.size() != 2 or a[0].size() != b[0].size() or a[1] != b[1]: return false
+	for index: int in a[0].size():
+		if not is_same(a[0][index], b[0][index]): return false
+	return true
+
+func _region_step_reused_party_proof(token: String, actual: Dictionary) -> Dictionary:
+	if _region_step_read_depth <= 0 or not _region_step_party_proofs.has(token): return {}
+	var kept: Array = _region_step_party_proofs[token]
+	if not _region_same_party_proof_key(kept[0], _region_step_party_proof_key(token, actual)): return {}
+	return {"ok": true, "party": actual, "lab": kept[1], "proof": kept[2].duplicate(true), "selected_party": kept[3], "original_live_graph": kept[4]}
+
+func _region_step_remember_party_proof(token: String, proved: Dictionary) -> void:
+	if _region_step_read_depth <= 0: return
+	var key := _region_step_party_proof_key(token, proved.party)
+	if key.is_empty():
+		_region_step_party_proofs.erase(token)
+		return
+	_region_step_party_proofs[token] = [key, proved.lab, proved.proof.duplicate(true), proved.selected_party, proved.original_live_graph]
 
 func region_party_checkpoint_context(token: String, purpose: String, effects_complete: bool,
 		endpoint_payload: Dictionary = {}) -> Dictionary:
@@ -9010,7 +9841,7 @@ func _region_validate_npc_sea_pair_event(event: Dictionary) -> Dictionary:
 	for original: Dictionary in region_registry().events:
 		if str(original.id) == str(event.get("id", "")): queued = original
 	if queued.is_empty() or queued.status != "pending" or var_to_bytes(queued) != var_to_bytes(event): return fail("STALE_REGION_EVENT")
-	if queued.kind != "reinforcement" or bool(queued.player) or absf(float(queued.at) - float(control.logical_game_seconds)) > 0.00000001: return fail("STALE_REGION_CONTACT")
+	if queued.kind != "reinforcement" or bool(queued.player) or absf(float(queued.at) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)): return fail("STALE_REGION_CONTACT")
 	var receipt: Dictionary = queued.payload.get("contact_receipt", {})
 	if receipt.get("kind") != "npc_sea_sweep_boundary" or str(queued.payload.get("token", "")) != str(receipt.get("incoming_token", "")): return fail("INVALID_REGION_CONTACT")
 	var current := _region_npc_sea_pair_boundary(str(receipt.incoming_token), str(receipt.get("primary_token", "")))
@@ -9033,7 +9864,7 @@ func _region_land_route_node(party: Dictionary, plan: Dictionary, path: String, 
 
 func _region_land_route_preview(party: Dictionary, plan: Dictionary, path: String, to: float, moving: bool = true) -> Dictionary:
 	var world := float(control.logical_game_seconds)
-	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - world) > 0.00000001: return fail("UNSETTLED_PARTY")
+	if absf(float(party.get("upkeep", {}).get("at", -1.0)) - world) > clock_tolerance(world): return fail("UNSETTLED_PARTY")
 	if not plan.get("steps") is Array or plan.steps.size() < 2 or not _seconds(to) or to < world: return fail("CORRUPT_ROUTE")
 	plan = _region_land_physical_plan(plan)
 	var input: Dictionary = party.duplicate(true)
@@ -9063,6 +9894,9 @@ func _region_land_route_preview(party: Dictionary, plan: Dictionary, path: Strin
 	if index + 1 < plan.steps.size(): coordinates.append(Vector2i(int(plan.steps[index + 1].site[0]), int(plan.steps[index + 1].site[1])))
 	var prepared := prepare_region_route_context(null, input, coordinates)
 	if not prepared.ok: return prepared
+	var preview_key: Array = _region_step_route_preview_key(party, plan, path, to, moving, coordinates, prepared)
+	var kept_preview: Dictionary = _region_step_route_preview_hit(preview_key, party)
+	if not kept_preview.is_empty(): return kept_preview
 	var context: Dictionary = prepared.context
 	context.capabilities.start_cell = Vector2i(int(node.cell[0]), int(node.cell[1]))
 	context.capabilities.vehicle_poses = node.vehicle_poses.duplicate(true)
@@ -9083,6 +9917,7 @@ func _region_land_route_preview(party: Dictionary, plan: Dictionary, path: Strin
 				"position": {"site": node.site.duplicate(), "component": int(node.component), "step_index": index, "fraction": 1.0}}
 		coordinates = [Vector2i(int(plan.steps[index].site[0]), int(plan.steps[index].site[1])),
 			Vector2i(int(plan.steps[index + 1].site[0]), int(plan.steps[index + 1].site[1]))]
+		preview_key = []
 		prepared = prepare_region_route_context(null, input, coordinates)
 		if not prepared.ok: return prepared
 		context = prepared.context
@@ -9100,10 +9935,16 @@ func _region_land_route_preview(party: Dictionary, plan: Dictionary, path: Strin
 	var weather_end := to
 	var registry: Variant = control.get("faction_registry", {})
 	if registry is Dictionary and RegionWeather.enabled(registry):
-		var now := RegionWeather.at(str(pin.get("world_instance_id", "")), str(pin.get("atlas_id", "")), Vector2i(int(node.site[0]), int(node.site[1])), world)
+		# A Region clock a float residue short of a slot's end is already in the next slot (RegionTravel.EPS, as the upkeep
+		# events): the piece to that end (1e-9 game s at 107999.999999999 against 108000) was below the step's action
+		# epsilon, so the joint interval was cut to zero at it on every step and the world stood still (found 2026-11-29: a
+		# band sent home from the 6th head's village, day 1 06:00).
+		var weather_time := world
+		if RegionWeather.slot_end(world) - world <= RegionTravel.EPS: weather_time = RegionWeather.slot_end(world)
+		var now := RegionWeather.at(str(pin.get("world_instance_id", "")), str(pin.get("atlas_id", "")), Vector2i(int(node.site[0]), int(node.site[1])), weather_time)
 		options.speed_multiplier = float(options.speed_multiplier) * RegionWeather.speed_factor(now)
 		options["rest_factor"] = RegionWeather.rest_factor(now, RegionWeather.sheltered(input))
-		weather_end = minf(to, RegionWeather.slot_end(world))
+		weather_end = minf(to, RegionWeather.slot_end(weather_time))
 	var endpoint := RegionTravel.next_upkeep_event(input, options.merged({"until": weather_end}, true))
 	if not endpoint.ok: return endpoint
 	var end := minf(weather_end, float(endpoint.at))
@@ -9121,6 +9962,9 @@ func _region_land_route_preview(party: Dictionary, plan: Dictionary, path: Strin
 			if not probe.ok: return probe
 			if float(probe.metres) < remaining: low = middle
 			else: high = middle
+		# A crossing found within the interval's own tolerance of its end is at its end: the party's clock must be the
+		# world's to the last digit, or its body is refused STALE_REGION_PARTY_BODY where it arrives (2026-11-25).
+		if end - high <= 0.0000001: high = end
 		outcome = RegionTravel.advance_upkeep(input, high, options)
 		if not outcome.ok: return outcome
 	var candidate: Dictionary = outcome.party
@@ -9150,7 +9994,48 @@ func _region_land_route_preview(party: Dictionary, plan: Dictionary, path: Strin
 	outcome.position = {"site": actual.site.duplicate(), "component": int(actual.component),
 		"step_index": int(actual.index), "fraction": clampf((float(candidate.upkeep.distance) - before_node) / maxf(0.000001, float(plan.steps[int(actual.index)].metres)), 0.0, 1.0)}
 	outcome.arrived = candidate.upkeep.distance >= float(plan.metres) - 0.00000001 and not candidate.upkeep.has("route_blocked")
+	_region_step_remember_route_preview(preview_key, outcome)
 	return outcome
+
+## Q1 (2026-12-07): a travelling land party's route was previewed 5 times a Region step with the same inputs (the
+## endpoint forecast, the contact breaks and the two contact positions, the interval preparation), each ~0.6 ms past its
+## route context (seam entry check, current leg, upkeep advance). Inside one Region step (begin_region_step_reads) the
+## answer is kept under its whole input: the party's and the plan's bytes, the path, the end, moving, the world clock,
+## the route context's revision and its detached Site bodies, the slot's RegionData and the weather switch. A refused
+## preview and one that entered the next leg (a second route context) are not kept; outside a step nothing is kept.
+var _region_step_route_previews: Array = [] # [key, outcome without source_party], this step only
+
+func _region_step_route_preview_key(party: Dictionary, plan: Dictionary, path: String, to: float, moving: bool,
+		coordinates: Array[Vector2i], prepared: Dictionary) -> Array:
+	if _region_step_read_depth <= 0: return []
+	var bodies: Array = []
+	for coordinate: Vector2i in coordinates: bodies.append(_region_route_snapshot.get(coordinate))
+	var registry: Variant = control.get("faction_registry", {})
+	var weather: bool = registry is Dictionary and RegionWeather.enabled(registry)
+	return [path, to, moving, float(control.logical_game_seconds), str(prepared.get("revision", "")), weather, source,
+		bodies, var_to_bytes(party), var_to_bytes(plan)]
+
+func _region_step_route_preview_hit(key: Array, party: Dictionary) -> Dictionary:
+	if key.is_empty(): return {}
+	for kept: Array in _region_step_route_previews:
+		var other: Array = kept[0]
+		if other[0] != key[0] or other[1] != key[1] or other[2] != key[2] or other[3] != key[3] or other[4] != key[4] \
+				or other[5] != key[5] or not is_same(other[6], key[6]) or other[7].size() != key[7].size():
+			continue
+		var same_bodies := true
+		for index: int in key[7].size():
+			if not is_same(other[7][index], key[7][index]): same_bodies = false
+		if not same_bodies or other[8] != key[8] or other[9] != key[9]: continue
+		var answer: Dictionary = kept[1].duplicate(true)
+		answer.source_party = party
+		return answer
+	return {}
+
+func _region_step_remember_route_preview(key: Array, outcome: Dictionary) -> void:
+	if key.is_empty() or not outcome.get("ok", false): return
+	var kept := outcome.duplicate()
+	kept.erase("source_party")
+	_region_step_route_previews.append([key, kept.duplicate(true)])
 
 func _region_map_actual_world_target(party: Dictionary) -> Dictionary:
 	var frame: Dictionary = party.upkeep.live.frame
@@ -9274,7 +10159,7 @@ func _region_publish_land_candidate(token: String, candidate: Dictionary, expect
 			or not original.region_bind_receipt(original.terrain).get("complete", false): return fail("COMMITTED_UNBOUND")
 	if expected_hash.is_empty() or original._region_party_input_hash != expected_hash \
 			or original.terrain.get_meta(&"region_party_owner", {}).get("party_hash") != expected_hash \
-			or absf(float(candidate.upkeep.at) - float(control.logical_game_seconds)) > 0.00000001 \
+			or absf(float(candidate.upkeep.at) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)) \
 			or absf(float(candidate.upkeep.owner_action_seconds) - float(control.fire_clock.action_seconds)) > 0.00000001:
 		return fail("STALE_REGION_PARTY_OWNER")
 	var old_hash := str(original._region_party_input_hash)
@@ -9318,7 +10203,7 @@ func _region_revalidate_completed_land_outcome(token: String, outcome: Dictionar
 			or str(node.get("plan_id", "")) != path or int(node.get("index", -1)) != index \
 			or node.get("site") != plan.steps[index].site or not RegionTravel._frame_pair(node.get("cell")) \
 			or not node.get("vehicle_poses") is Dictionary or not _seconds(proof.get("at")) \
-			or absf(float(proof.at) - float(party.upkeep.at)) > 0.00000001 \
+			or absf(float(proof.at) - float(party.upkeep.at)) > clock_tolerance(float(party.upkeep.at)) \
 			or not _seconds(proof.get("distance")) or absf(float(proof.distance) - float(party.upkeep.distance)) > 0.00000001:
 		return fail("CORRUPT_ROUTE_ENTRY", "已付原入口缺同一 source node／端點 proof")
 	var coordinates: Array[Vector2i] = [Vector2i(int(plan.steps[index].site[0]), int(plan.steps[index].site[1])),
@@ -9508,7 +10393,7 @@ func _region_land_event_committed_endpoint(event: Dictionary) -> Dictionary:
 		var reference: Dictionary = region_registry().parties.get(npc_token, {})
 		npc_published = str(reference.get("controller", "")) == "npc" and str(reference.get("phase", "")) == "entered" \
 			and str(reference.get("destination_site", "")) == owner \
-			and absf(float(reference.get("arrival_game_seconds", -1.0)) - float(event.at)) < 0.00000001 \
+			and absf(float(reference.get("arrival_game_seconds", -1.0)) - float(event.at)) < clock_tolerance(float(event.at)) \
 			and str(payload.get("entered_site", owner)) == owner
 	if not player_published and not npc_published: return {"ok": true, "committed": false}
 	if not player_token.is_empty() and not player_published or not npc_token.is_empty() and not npc_published:
@@ -9856,7 +10741,7 @@ func record_region_officer_feature_observation(original: TerrainLab, observer_id
 	var settled := validate_settlement(original.terrain.site, float(control.logical_game_seconds))
 	var fire: Dictionary = original.terrain.site.get("fire_settlement", {})
 	if not bind.get("complete", false) or int(bind.get("generation", -1)) != int(_marker.generation) \
-		or not settled.ok or settled.legacy or float(settled.pending) > 0.00000001 \
+		or not settled.ok or settled.legacy or float(settled.pending) > clock_tolerance(float(control.logical_game_seconds)) \
 		or not validate_fire_settlement(original.terrain.site, control.fire_clock).ok \
 		or int(fire.get("sequence", -1)) != int(control.fire_clock.sequence) \
 		or float(fire.get("action_seconds", -1.0)) != float(control.fire_clock.action_seconds): return fail("STALE_ORIGINAL_OBSERVER")
@@ -10313,7 +11198,7 @@ func record_region_officer_geography_observation(original: TerrainLab, observer_
 	var bind := original.region_bind_receipt(original.terrain)
 	var settled := validate_settlement(original.terrain.site, float(control.logical_game_seconds))
 	if not bind.get("complete", false) or int(bind.get("generation", -1)) != int(_marker.generation) \
-		or not settled.ok or settled.legacy or float(settled.pending) > 0.00000001: return fail("STALE_ORIGINAL_OBSERVER")
+		or not settled.ok or settled.legacy or float(settled.pending) > clock_tolerance(float(control.logical_game_seconds)): return fail("STALE_ORIGINAL_OBSERVER")
 	var reference := RegionAI.person_ref(original.terrain.site, observer_id)
 	var person := _region_delivery_person(original, reference)
 	if person.is_empty() or not SiteSettlement._fit(person) or _region_delivery_office(original, observer_id).is_empty(): return fail("NO_OBSERVER_OFFICE")
@@ -11086,7 +11971,7 @@ func _region_n08_original_person_can_act(source_lab: TerrainLab, source_person_i
 	for token: String in region_registry().parties:
 		if region_registry().parties[token].get("phase") != "travelling": continue
 		var selected_npc := _region_npc_party(token)
-		if not selected_npc.ok or absf(float(selected_npc.party.upkeep.at) - float(control.logical_game_seconds)) > 0.00000001: continue
+		if not selected_npc.ok or absf(float(selected_npc.party.upkeep.at) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)): continue
 		for identity: String in selected_npc.party.content.travel_identity.refs.get("person", {}):
 			if RegionTravel.stable_key(selected_npc.party.content.travel_identity.refs.person[identity]) != wanted: continue
 			var bodies := RegionTravel._body_records(selected_npc.party.content)
@@ -11635,7 +12520,7 @@ func admit_original_region_contact_battle(original: TerrainLab) -> Dictionary:
 	var action := float(control.fire_clock.action_seconds)
 	var settled := validate_settlement(original.terrain.site, world)
 	var fire: Dictionary = original.terrain.site.get("fire_settlement", {})
-	if not settled.ok or settled.legacy or float(settled.pending) > 0.00000001 or fire.get("epoch") != control.fire_clock.epoch or int(fire.get("sequence", -1)) != int(control.fire_clock.sequence) or absf(float(fire.get("game_seconds", -1.0)) - world) > 0.00000001 or absf(float(fire.get("action_seconds", -1.0)) - action) > 0.00000001 or absf(original.fire_action_cursor - action) > 0.00000001 or int(mode.get("generation", -1)) != int(_marker.generation) or absf(float(mode.get("game_seconds", -1.0)) - world) > 0.00000001 or absf(float(mode.get("action_seconds", -1.0)) - action) > 0.00000001:
+	if not settled.ok or settled.legacy or float(settled.pending) > clock_tolerance(float(control.logical_game_seconds)) or fire.get("epoch") != control.fire_clock.epoch or int(fire.get("sequence", -1)) != int(control.fire_clock.sequence) or absf(float(fire.get("game_seconds", -1.0)) - world) > clock_tolerance(world) or absf(float(fire.get("action_seconds", -1.0)) - action) > 0.00000001 or absf(original.fire_action_cursor - action) > 0.00000001 or int(mode.get("generation", -1)) != int(_marker.generation) or absf(float(mode.get("game_seconds", -1.0)) - world) > clock_tolerance(world) or absf(float(mode.get("action_seconds", -1.0)) - action) > 0.00000001:
 		return fail("INCOMPLETE_ORIGINAL_BATTLE_POINT")
 	for existing: Dictionary in region_registry().battles.values():
 		if str(existing.get("site_id", "")) == owner and str(existing.get("phase", "")) != "finished":
@@ -11745,7 +12630,7 @@ func _region_first_player_siege_contact(to: float, interval: Dictionary = {}) ->
 		for id: String in battle_ids:
 			var battle: Dictionary = region_registry().battles[id]
 			if str(battle.get("kind", "")) != "siege" or str(battle.get("site_id", "")) != owner or str(battle.get("phase", "")) == "finished": continue
-			var original: TerrainLab = _region_original_labs.get(owner)
+			var original: TerrainLab = _region_siege_original_lab(owner)
 			if not is_instance_valid(original) or _region_bound_original_lab(original.terrain) != original: return fail("COMMITTED_UNBOUND")
 			if not original.terrain.contains(entry): continue
 			for identity: Variant in battle.attackers + battle.defenders:
@@ -11788,12 +12673,7 @@ func _region_validate_player_siege_contact(event: Dictionary) -> Dictionary:
 	var battle: Dictionary = region_registry().battles.get(str(witness.battle_id), {})
 	if battle.is_empty() or str(battle.get("kind", "")) != "siege" or str(battle.get("phase", "")) == "finished": return {"ok": true, "valid": false, "reason": "SIEGE_CHANNEL_ENDED"}
 	var owner := str(battle.site_id)
-	var original: TerrainLab = _region_original_labs.get(owner)
-	# A Slot reopened by the visible world-open owns its active Site through the
-	# bound main lab (as the family transition target resolves it), not a cached cold entry.
-	if not is_instance_valid(original) and owner == str(control.active_site_id) and region_owner_lab.is_valid():
-		var main_owner: Object = region_owner_lab.get_object()
-		if main_owner is TerrainLab and main_owner.terrain != null and str(main_owner.terrain.site.id) == owner: original = main_owner
+	var original: TerrainLab = _region_siege_original_lab(owner)
 	if not is_instance_valid(original) or _region_bound_original_lab(original.terrain) != original: return fail("COMMITTED_UNBOUND")
 	var bind: Dictionary = original.region_bind_receipt(original.terrain)
 	if bind.get("complete") != true or bind.get("owners_restored") != true: return fail("COMMITTED_UNBOUND")
@@ -12004,6 +12884,41 @@ func _commit_region_departure_bound(prepared: Dictionary) -> Dictionary:
 		"party": prepared.party, "vacated_housing": prepared.vacated_housing}
 
 
+## 解圍 on the player's live Site (2026-12-13). The siege refresh runs where a region step ends, and the live Site's own
+## point is still being dispatched there (its effects pending), so the live Site's siege record was never refreshed:
+## the rule that lifts a siege whose besieger is gone (2026-12-09) held only for cold Sites. In the captain 2 soak world
+## band 102's siege of the player's village stayed on record from day 45: passing parties met it, and when band 104
+## raided the village on day 58 its arrival handed the stale record to the cold owner and the world stood still on day
+## 59. Once the live point has been consumed, a siege on record there whose attackers are all gone, dead or held and
+## that has no shot of theirs in the air is finished. A besieger who comes back opens a new siege.
+func lift_live_siege_battle(original: TerrainLab) -> Dictionary:
+	if not is_instance_valid(original) or original.terrain == null: return {"ok": true, "changed": false}
+	var owner := str(original.terrain.site.get("id", ""))
+	if owner.is_empty() or owner != str(control.active_site_id) or str(region_registry().modes.get(owner, {}).get("mode", "")) != "live": return {"ok": true, "changed": false}
+	var identifier := ""
+	for id: String in region_registry().battles:
+		var open: Dictionary = region_registry().battles[id]
+		if str(open.get("site_id", "")) == owner and str(open.get("kind", "")) == "siege" and str(open.get("phase", "")) != "finished": identifier = id
+	if identifier.is_empty(): return {"ok": true, "changed": false}
+	var battle: Dictionary = region_registry().battles[identifier]
+	if battle.get("siege", {}).is_empty() or not battle.get("pending", []).is_empty() or battle.has("prepared_endpoint"): return {"ok": true, "changed": false}
+	if _region_bound_original_lab(original.terrain) != original or not RegionBattle.siege_besieger_gone(original, battle): return {"ok": true, "changed": false}
+	var candidate: Dictionary = region_registry().duplicate(true)
+	var lifted: Dictionary = candidate.battles[identifier]
+	lifted.phase = "finished"
+	lifted.siege.phase = "finished"
+	lifted.siege.source_sha256 = RegionBattle._siege_source_hash(lifted.siege)
+	lifted.completed_game_time = float(control.logical_game_seconds)
+	lifted.round_inputs = {}
+	lifted.revision = int(lifted.revision) + 1
+	candidate.revision = int(candidate.revision) + 1
+	var valid := GameplayClock.validate_registry(candidate, float(control.logical_game_seconds))
+	if not valid.ok: return valid
+	var registry := region_registry()
+	registry.clear()
+	registry.merge(candidate, true)
+	return {"ok": true, "changed": true, "battle_id": identifier}
+
 func refresh_original_region_siege_battle(original: TerrainLab) -> Dictionary:
 	if not is_instance_valid(original) or original.terrain == null or original.site_controller == null or original.site_controller.region_slot != self:
 		return fail("MISSING_ORIGINAL_SIEGE_OWNER")
@@ -12025,9 +12940,9 @@ func refresh_original_region_siege_battle(original: TerrainLab) -> Dictionary:
 		and absf(float(pending_point.get("fire_action_end", -1.0)) - action) <= 0.00000001
 	if not settled.ok or settled.get("legacy", true) or float(settled.get("pending", INF)) > 0.00000001 \
 		or str(fire.get("epoch", "")) != str(control.fire_clock.epoch) or int(fire.get("sequence", -1)) != int(control.fire_clock.sequence) \
-		or absf(float(fire.get("game_seconds", -1.0)) - world) > 0.00000001 or absf(float(fire.get("action_seconds", -1.0)) - action) > 0.00000001 \
+		or absf(float(fire.get("game_seconds", -1.0)) - world) > clock_tolerance(world) or absf(float(fire.get("action_seconds", -1.0)) - action) > 0.00000001 \
 		or absf(original.fire_action_cursor - action) > 0.00000001 and not cursor_deferred or int(mode.get("generation", -1)) != int(_marker.get("generation", 0)) \
-		or absf(float(mode.get("game_seconds", -1.0)) - world) > 0.00000001 or absf(float(mode.get("action_seconds", -1.0)) - action) > 0.00000001:
+		or absf(float(mode.get("game_seconds", -1.0)) - world) > clock_tolerance(world) or absf(float(mode.get("action_seconds", -1.0)) - action) > 0.00000001:
 		return fail("INCOMPLETE_ORIGINAL_SIEGE_POINT")
 	if not region_player_barrier().is_empty() or not original._region_point_pending.is_empty() or original._region_point_consuming or original._region_point_dispatching \
 		or not original._region_point_contacts.is_empty() or not original._region_point_wakes.is_empty() or not original._combat_contacts.is_empty() \
@@ -12132,7 +13047,7 @@ func _region_first_npc_siege_contact(token: String, to: float, interval: Diction
 		for id: String in battle_ids:
 			var battle: Dictionary = region_registry().battles[id]
 			if str(battle.get("kind", "")) != "siege" or str(battle.get("site_id", "")) != owner or str(battle.get("phase", "")) == "finished": continue
-			var original: TerrainLab = _region_original_labs.get(owner)
+			var original: TerrainLab = _region_siege_original_lab(owner)
 			if not is_instance_valid(original) or _region_bound_original_lab(original.terrain) != original: return fail("COMMITTED_UNBOUND")
 			if not original.terrain.contains(entry): continue
 			for identity: Variant in battle.attackers + battle.defenders:
@@ -12179,7 +13094,7 @@ func _region_validate_npc_siege_contact(event: Dictionary) -> Dictionary:
 		return fail("INVALID_NPC_CONTACT")
 	# The same-point tolerance every other endpoint consumer uses (1e-8): a crowd Site's clipped shared step lands within
 	# 1 ulp of the event time (found 2026-11-10 porting region_npc_static_siege_entry: 34.5 vs 34.49999999999997).
-	if float(contact.get("at", -1.0)) != float(event.get("at", -2.0)) or absf(float(event.at) - float(control.logical_game_seconds)) > 0.00000001: return fail("STALE_NPC_CONTACT")
+	if float(contact.get("at", -1.0)) != float(event.get("at", -2.0)) or absf(float(event.at) - float(control.logical_game_seconds)) > clock_tolerance(float(control.logical_game_seconds)): return fail("STALE_NPC_CONTACT")
 	var token := str(witness.party_token)
 	var reference: Dictionary = region_registry().parties.get(token, {})
 	if str(reference.get("controller", "")) != "npc" or str(reference.get("phase", "")) != "travelling": return {"ok": true, "valid": false, "reason": "NPC_ROUTE_CHANGED"}
@@ -12187,7 +13102,7 @@ func _region_validate_npc_siege_contact(event: Dictionary) -> Dictionary:
 	if battle.is_empty() or str(battle.get("kind", "")) != "siege" or str(battle.get("phase", "")) == "finished": return {"ok": true, "valid": false, "reason": "SIEGE_CHANNEL_ENDED"}
 	var owner := str(battle.site_id)
 	if owner != str(event.get("owner", "")): return fail("INVALID_NPC_CONTACT")
-	var original: TerrainLab = _region_original_labs.get(owner)
+	var original: TerrainLab = _region_siege_original_lab(owner)
 	if not is_instance_valid(original) or _region_bound_original_lab(original.terrain) != original: return fail("COMMITTED_UNBOUND")
 	var bind: Dictionary = original.region_bind_receipt(original.terrain)
 	if bind.get("complete") != true or bind.get("owners_restored") != true: return fail("COMMITTED_UNBOUND")
@@ -12230,7 +13145,7 @@ func _region_validate_npc_arrival_duplicate_event(token: String, event_id: Strin
 	for queued: Dictionary in region_registry().events:
 		if str(queued.id) == event_id: actual = queued
 	if actual.is_empty() or not GameplayClock.validate_event(actual).ok or actual.kind not in ["arrival", "player_arrival", "reinforcement"] \
-			or str(actual.payload.get("token", "")) != token or float(actual.at) > float(control.logical_game_seconds) + 0.00000001 \
+			or str(actual.payload.get("token", "")) != token or float(actual.at) > float(control.logical_game_seconds) + clock_tolerance(float(control.logical_game_seconds)) \
 			or var_to_bytes(actual) != var_to_bytes(event): return fail("STALE_NPC_ARRIVAL", "原重複到站不是同一NPC的當前真事件")
 	return {"ok": true, "reference": reference, "event": actual}
 
@@ -12253,7 +13168,7 @@ func _observe_original_food_result(original: TerrainLab, kind: String, identity:
 		# The common clocks reach the endpoint by their own accumulation; like every other
 		# endpoint proof here, they are that endpoint within the shared clock tolerance.
 		accepted = str(control.fire_clock.epoch) == str(point.epoch) and int(control.fire_clock.sequence) == int(point.sequence) \
-			and absf(float(control.logical_game_seconds) - float(point.game_end)) <= 0.00000001 and absf(float(control.fire_clock.action_seconds) - float(point.action_end)) <= 0.00000001
+			and absf(float(control.logical_game_seconds) - float(point.game_end)) <= clock_tolerance(float(point.game_end)) and absf(float(control.fire_clock.action_seconds) - float(point.action_end)) <= 0.00000001
 	_original_food_results.append({"site_id": str(original.terrain.site.id), "owner_kind": kind, "owner_id": identity, "at_game_seconds": at_game_seconds, "consumed_rations": float(consumed), "interval": identity_interval, "accepted": accepted})
 
 func take_original_food_results() -> Array[Dictionary]:
@@ -12567,7 +13482,10 @@ func _faction_site_source(path: String, site: Vector2i, checksum: String, with_p
 			if Store.faction_summary_serial() == int(shared_record.serial):
 				if with_persons: _remember_person_source(key, shared.persons)
 				return _faction_remember(key, shared.summary)
-	var loaded: Dictionary = _load_checked(path, site)
+	# 示範劇本 birth speed: the birth's commit scans every companion file it has just written and read back
+	# (_initial_readbacks, the same bytes by sha256); the scan summarises that read-back instead of loading it again.
+	var readback: Dictionary = _initial_readbacks.get(path, {})
+	var loaded: Dictionary = {"ok": true, "data": readback.data} if not readback.is_empty() and str(readback.sha256) == checksum else _load_checked(path, site)
 	if _faction_file_sha256(path) != checksum:
 		Store.invalidate_faction_summary_path(path)
 		return fail("CORRUPT_SAVE", "faction source changed during validation")
@@ -12783,7 +13701,10 @@ func _faction_scan(sites: Dictionary, clock: Dictionary, journey: Dictionary, pr
 				persons.bodies = []
 				persons.erase("pending_remap")
 			person_sources.append({"projection": persons, "location": {"kind": "party", "id": str(summary.owner)}})
-		receipts.append({"owner": "party:" + str(summary.owner), "source_generation": null, "runtime_revision": null, "checksum": checksum, "as_of_game_seconds": summary.at, "complete": true})
+		# A party carried to its interval's end may stand a last digit past the world's clock (the sum of the steps): it is now.
+		var as_of: Variant = summary.at
+		if _seconds(as_of) and float(as_of) > float(clock.logical_game_seconds) and float(as_of) <= float(clock.logical_game_seconds) + clock_tolerance(float(clock.logical_game_seconds)): as_of = float(clock.logical_game_seconds)
+		receipts.append({"owner": "party:" + str(summary.owner), "source_generation": null, "runtime_revision": null, "checksum": checksum, "as_of_game_seconds": as_of, "complete": true})
 		if with_organization_sources: organization_sources.append({"kind": "party", "owner": str(summary.owner), "path": folder.path_join(path), "checksum": checksum, "historical": historical, "phase": str(reference.get("phase", "travelling")), "original_receipt": receipts.back().duplicate(true)})
 	# Battle participant fields and remote claims are projected by their original registry/Sites.
 	var political_ids := {}
@@ -12853,7 +13774,10 @@ func checkpoint_faction_migration(data: TerrainData, prepared: Dictionary, conte
 	return checkpoint_region_site(data, context, owners, current.registry)
 
 func prepare_faction_creation(data: TerrainData, expected_revision: int, reserved_ids: Array = [], fields: Dictionary = {}) -> Dictionary:
-	if data == null or str(data.site.get("id", "")) != str(control.active_site_id): return fail("REGION_SOURCE")
+	var owner := str(data.site.get("id", "")) if data != null else ""
+	# A bound cold Site founds too (2026-11-25): its candidate is saved through the active Site (SiteController.commit_registry).
+	var bound: TerrainLab = _region_original_labs.get(owner)
+	if data == null or owner != str(control.active_site_id) and (not is_instance_valid(bound) or bound.terrain != data): return fail("REGION_SOURCE")
 	if int(control.get("faction_registry", {}).get("revision", 0)) != expected_revision: return fail("CONFLICT")
 	var all_reserved: Array = reserved_ids.duplicate()
 	var current_ids := {}
@@ -13041,8 +13965,11 @@ func _check_author_initial_state(data: TerrainData, record: Dictionary, coordina
 	var context: Dictionary = _initialization.author_context
 	var bodies: Dictionary = RegionTravel._body_records(state)
 	var controlled: int = int(state.get("controlled_person_id", -1))
-	if not bodies.has(controlled) or not RegionTravel._able(bodies[controlled]) or not _initial_site_same(bodies[controlled].get("cell"), context.start.cell) or state.has("initial_scenario") or state.has("crowd") or int(state.minute) != 0 or float(state.phase) != 0.0: return fail("INVALID_INITIAL_POPULATION")
-	if context.start.mode == "created_player":
+	# 選現成人物: a scenario person stands where the scenario put him (his house or his team), found by his name.
+	var placed: bool = str(bodies[controlled].get("name", "")) == str(context.start.name) if bodies.has(controlled) and context.start.mode == "scenario_person" else bodies.has(controlled) and _initial_site_same(bodies[controlled].get("cell"), context.start.cell)
+	if not bodies.has(controlled) or not RegionTravel._able(bodies[controlled]) or not placed or state.has("initial_scenario") or state.has("crowd") or int(state.minute) != 0 or float(state.phase) != 0.0: return fail("INVALID_INITIAL_POPULATION")
+	if context.start.mode == "scenario_person": pass # his body was checked above; no created player exists
+	elif context.start.mode == "created_player":
 		# Neutral part 2: the created player is roster unit 0 and formal commander of a one-person neutral team, not an actor.
 		if controlled != 1 or not state.get("actors", {}).is_empty() or not _created_player_team(state, controlled): return fail("INVALID_INITIAL_POPULATION")
 	elif controlled != int(context.start.person_id): return fail("INVALID_INITIAL_POPULATION")
@@ -13203,11 +14130,13 @@ func _open_person_allocator(prepare_new: bool) -> Dictionary:
 	if _marker.is_empty() and prepare_new:
 		var sources: Array = []
 		for pair: Array in source.author_initial_context().get("expected_initial_sites", []):
-			var initial: Dictionary = source.project_terrain(Vector2i(int(pair[0]), int(pair[1])), "author_initial")
-			if not initial.ok: return initial
-			var projection: Dictionary = person_projection(initial.data.site)
+			var at := Vector2i(int(pair[0]), int(pair[1]))
+			# Only the authored state's people count here. Its projection (a tile build and the state checks, about half a
+			# second a Site, 46 at a scenario birth plus their neighbours) runs where the body is used (開局速度 2026-11-27).
+			var state: Dictionary = source.author_initial_state(at)
+			var projection: Dictionary = person_projection(state)
 			if projection.bodies.is_empty(): projection.next_person_id = 1
-			sources.append({"projection": projection, "location": {"kind": "site", "id": str(initial.data.site.get("id", initial.base.site_id))}})
+			sources.append({"projection": projection, "location": {"kind": "site", "id": str(state.get("id", Grid.site_id(str(pin.atlas_id), at)))}})
 		prepared = person_migration(str(pin.world_instance_id), sources)
 	else: prepared = prepare_person_migration()
 	if not prepared.ok:

@@ -411,6 +411,10 @@ static func _unload(slot: Variant, lab: Variant, controller: Variant, mission: D
 	var owing: Dictionary = mission.goods.duplicate()
 	for resource: Variant in mission.get("sold", {}): owing[str(resource)] = int(owing.get(str(resource), 0)) + int(mission.sold[resource])
 	var returned := {}
+	# Only what the warehouse has room for goes in; the rest stays on the carriers (found 2026-12-02: a returning
+	# caravan filled a village warehouse to 149 of 120, and every later save of that Site was refused CORRUPT_SAVE).
+	var room := SiteStockpiles.room_of(lab.terrain, stock.holder, stock.cargo)
+	var kept_out := false
 	for team: Variant in lab.team_owners():
 		if int(team.team_id) != team_id: continue
 		for index: Variant in (team.combat_units.keys() if team.combat_units is Dictionary else range(team.combat_units.size())):
@@ -419,10 +423,17 @@ static func _unload(slot: Variant, lab: Variant, controller: Variant, mission: D
 			var share := {}
 			for resource: String in owing.keys():
 				var n := mini(int(owing[resource]), int(body.cargo.get(resource, 0)))
+				if room >= 0 and n > room:
+					kept_out = true
+					n = room
 				if n > 0: share[resource] = n
+				if room >= 0: room -= maxi(0, n)
 			if share.is_empty(): continue
 			var moved: Dictionary = Runtime.transfer_items(lab.terrain, body.holder, body.cargo, stock.holder, stock.cargo, share, [], int(body.holder.version), int(stock.holder.version), 2000000000)
-			if not moved.ok: continue
+			if not moved.ok:
+				if room >= 0:
+					for resource: String in share: room += int(share[resource])
+				continue
 			for resource: String in share:
 				owing[resource] = int(owing[resource]) - int(share[resource])
 				returned[resource] = int(returned.get(resource, 0)) + int(share[resource])
@@ -433,5 +444,6 @@ static func _unload(slot: Variant, lab: Variant, controller: Variant, mission: D
 		if not mission.goods.has(resource) or not source.get("used", {}).has(resource): continue
 		source.used[resource] = maxi(0, int(source.used[resource]) - mini(int(returned[resource]), int(mission.goods[resource])))
 	Caravans.remove(slot.region_registry(), int(mission.id))
-	if lab.terrain.site.get("notices") is Array: lab.terrain.site.notices.append("商隊返回並卸貨")
+	if lab.terrain.site.get("notices") is Array: lab.terrain.site.notices.append("官兵剿匪歸來，山寨物資入倉" if bool(mission.get("spoils", false)) else "商隊返回並卸貨")
+	if kept_out and lab.terrain.site.get("notices") is Array: lab.terrain.site.notices.append("倉庫已滿，其餘貨物留在隊員身上")
 	return {"ok": true, "returned": returned}

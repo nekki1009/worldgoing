@@ -1,6 +1,8 @@
 extends "res://scripts/tests/site_siege_native_integration_test.gd"
 ## Actual paid source, original ammunition transfer/crew/clear entry and common clock.
 ## gd_contact injects only a held original final publisher; it is not a normal pause.
+## 12/06: run only native_flight. gd_flight and gd_contact step the retired grid simulation (GRID_SIMULATION_RETIRED from
+## the combat tick and _resolve_exchanges; Nekki 11/14 A rule); they stay selectable but are not acceptance.
 
 const EVENT_BUSY_MESSAGE := "攻城彈體仍在飛行；原現場與存檔保留"
 var edge_case := "gd_flight"
@@ -204,9 +206,11 @@ func _blocked_unchanged(label: String, pending: bool) -> bool:
 		and original == SiteRuntime.fail("BUSY", EVENT_BUSY_MESSAGE) and store_guard == original and admission == original
 		and lab.has_siege_projectiles() and (not pending or not lab._siege_contact_batch.is_empty()),
 		label + ": specific original siege-event guard is the refusal authority", {"guard": original, "flights": lab.siege_projectiles.size(), "pending": lab._siege_contact_batch.size()}): return false
-	# Store checks Fire first. GD's non-Fire flight refuses there; active Native
-	# delegates to its earlier specific Siege owner. Neither path may be skipped.
-	var expected_save: Dictionary = original if lab.crowd_site.active else SiteRuntime.fail("BUSY", "原非 Fire 投射物仍未到保存邊界")
+	# Store checks Fire first and the non-Fire flight refuses there on both paths. Active Native used to delegate to its
+	# earlier specific Siege owner; since 2026-11-10 the fire guard's crowd hook admits active siege work (CrowdSite
+	# save_guard(true), so a Region departure from an admitted siege is not refused there), and the flight refusal comes
+	# from the Fire guard's own non-Fire projectile check. The refusal must still leave everything unchanged.
+	var expected_save: Dictionary = SiteRuntime.fail("BUSY", "原非 Fire 投射物仍未到保存邊界")
 	var saved: Dictionary = lab.site_controller.save_to(lab.site_controller.save_path)
 	if not _check(saved == expected_save and _edge_state() == before and _same_aliases(aliases)
 		and is_same(flight, lab.siege_projectiles[0]), label + ": Controller save refuses atomically with true IDs/holders/clock/endpoints/flight intact", saved): return false

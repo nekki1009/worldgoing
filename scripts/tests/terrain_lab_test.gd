@@ -79,6 +79,21 @@ func _run() -> void:
 	await _visual_lab()
 	quit(0)
 
+# Arrow keys are held directions sampled once per shared action tick (no instant step on press):
+# hold until the body commits into the target cell, release, then let the committed step finish.
+func _walk_key(lab: TerrainLab, key: InputEventKey, target: Vector2i) -> bool:
+	key.pressed = true
+	lab._unhandled_input(key)
+	for _frame: int in range(600):
+		if lab.character.terrain_cell == target: break
+		await process_frame
+	key.pressed = false
+	lab._unhandled_input(key)
+	for _frame: int in range(600):
+		if not lab.character.is_moving(): break
+		await process_frame
+	return lab.character.terrain_cell == target and not lab.character.is_moving()
+
 func _reachable_maximum(data: TerrainData) -> int:
 	var visited := PackedByteArray()
 	visited.resize(data.size.x * data.size.y)
@@ -242,12 +257,8 @@ func _visual_lab() -> void:
 	await RenderingServer.frame_post_draw
 	assert(get_root().get_texture().get_image().save_png(OUTPUT + "/09_ramp_before.png") == OK)
 	var key := InputEventKey.new()
-	key.pressed = true
 	key.keycode = [KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT][ramp_direction]
-	lab._unhandled_input(key)
-	assert(lab.character.terrain_cell == ramp_cell + TerrainData.DIRECTIONS[ramp_direction])
-	key.pressed = false
-	lab._unhandled_input(key)
+	assert(await _walk_key(lab, key, ramp_cell + TerrainData.DIRECTIONS[ramp_direction]), "Arrow key did not walk onto the ramp")
 	for _frame: int in range(3): await process_frame
 	await RenderingServer.frame_post_draw
 	assert(get_root().get_texture().get_image().save_png(OUTPUT + "/10_ramp_after.png") == OK)
@@ -258,12 +269,8 @@ func _visual_lab() -> void:
 	var preview: Image = get_root().get_texture().get_image()
 	preview.resize(1280, 720, Image.INTERPOLATE_LANCZOS)
 	assert(preview.save_jpg(OUTPUT + "/11_cliff_material_close.jpg", 0.9) == OK)
-	key.pressed = true
 	key.keycode = [KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT][(ramp_direction + 2) % 4]
-	lab._unhandled_input(key)
-	assert(lab.character.terrain_cell == ramp_cell)
-	key.pressed = false
-	lab._unhandled_input(key)
+	assert(await _walk_key(lab, key, ramp_cell), "Arrow key did not walk back off the ramp")
 	lab.movement_toggle.button_pressed = false
 	assert(not lab.movement_input_enabled and lab.character.visible)
 	key.pressed = true

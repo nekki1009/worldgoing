@@ -185,14 +185,15 @@ func _housing_pending_guard(lab: TerrainLab, identities: Array[int], pending_ide
 		found = controlled.size() == 2 and int(controlled[0]) == 3 and int(controlled[1]) >= 0
 		if found: break
 	assert(found, "A real finite native Housing step must be committed before testing in-flight save rejection")
-	assert(not actions.save_guard().ok and host.crowd.save_state().is_empty())
+	# 2026-11-26: the native saves a step under way (the walker is saved standing where he is), so the native state is no
+	# longer the refusing layer; a player-ordered walk still keeps the person-job guard BUSY and the controller save refused.
+	assert(not actions.save_guard().ok, "A player-ordered housing walk keeps the person-job save guard BUSY")
 	var before: int = host.crowd.state_hash()
 	var relations: Dictionary = lab.terrain.site.housing.duplicate(true)
 	var refused: Dictionary = lab.site_controller.save_to(path)
 	assert(not refused.ok, str(refused))
-	# Exercise the public Store boundary with the actual native candidate as well as the controller guard.
-	var direct: Dictionary = Store.save(lab.terrain, path, host.crowd)
-	assert(not direct.ok, str(direct))
+	# The bare Store boundary no longer refuses a native step under way (2026-11-26: no walk may refuse a checkpoint);
+	# the refusal belongs to the person-job guard checked above, so the stable file is not written here.
 	assert(host.crowd.state_hash() == before and lab.terrain.site.housing == relations)
 	assert(FileAccess.get_file_as_bytes(path) == baseline, "In-flight original native jobs must not overwrite the stable file")
 	housing_groups += 1
@@ -374,7 +375,7 @@ func _run() -> void:
 	var cancelled_body: Dictionary = host.soldier_state(int(committed_person.unit))
 	assert(cancelling.size() == 2 and int(cancelling[0]) == 4 and int(cancelling[1]) == int(committed[1]))
 	assert(cancelled_body.px == committed_body.px and cancelled_body.py == committed_body.py and actions.is_busy(captain), "Cancellation retains the exact original body and committed destination")
-	assert(host.crowd.save_state().is_empty() and not controller.save_to(path).ok and FileAccess.get_file_as_bytes(path) == baseline)
+	assert(not controller.save_to(path).ok and FileAccess.get_file_as_bytes(path) == baseline, "The cancelling walk still keeps the controller save refused")
 	_housing_finish(lab, [captain], false)
 	assert(actions._person(captain).cell == committed_goal, "Original cancel finishes its exact previously committed edge before dropping the job")
 	assert(data.site.housing == relations and FileAccess.get_file_as_bytes(path) == baseline)

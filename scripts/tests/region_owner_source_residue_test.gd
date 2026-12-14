@@ -43,9 +43,21 @@ func _initialize() -> void:
 	check(not debt.ok and debt.code == "REGION_OWNER_SOURCE" and before == var_to_bytes(lab.terrain.site), "larger genuine debt remains rejected without stamping or clearing")
 	lab.terrain.site.simulation_settlement.last_settled_game_seconds = 15438.0
 	lab.terrain.site.combat_left = 1.0
+	# TCM minute clock (Nekki 11/15 M2/M3 A): the World clock runs at GAME_RATE during combat too; only tactical mechanics
+	# keep 1:1 seconds (SiteRuntime.tactical_seconds). The same float residue therefore stays inside the one-ACTION_EPSILON
+	# conversion while a fight is on (before TCM combat converted 1:1 and refused it), and a genuine debt is still refused.
+	# A fight's interval is wholly tactical (else REGION_UNCLIPPED_TACTICAL refuses it first).
+	var fought: Dictionary = interval.duplicate()
+	fought.tactical_seconds = float(interval.action_end) - float(interval.action_begin)
 	before = var_to_bytes(lab.terrain.site)
-	var combat: Dictionary = lab._region_original_interval_guard(interval)
-	check(not combat.ok and combat.code == "REGION_OWNER_SOURCE" and before == var_to_bytes(lab.terrain.site), "same GAME residue exceeds the original combat ACTION conversion and remains rejected")
+	var combat: Dictionary = lab._region_original_interval_guard(fought)
+	check(combat.ok and before == var_to_bytes(lab.terrain.site), "same GAME residue inside the minute-clock ACTION conversion passes during combat without mutation")
+	lab.terrain.site.simulation_settlement.last_settled_game_seconds = world - 0.000000001
+	before = var_to_bytes(lab.terrain.site)
+	var combat_debt: Dictionary = lab._region_original_interval_guard(fought)
+	check(not combat_debt.ok and combat_debt.code == "REGION_OWNER_SOURCE" and before == var_to_bytes(lab.terrain.site), "a debt beyond the ACTION conversion remains rejected during combat")
+	lab.terrain.site.simulation_settlement.last_settled_game_seconds = 15438.0
+	lab.terrain.site.combat_left = 0.0
 	lab.terrain.site.erase("simulation_settlement")
 	var legacy: Dictionary = lab._region_original_interval_guard(interval)
 	check(not legacy.ok and legacy.code == "REGION_OWNER_SOURCE", "legacy settlement remains rejected")
