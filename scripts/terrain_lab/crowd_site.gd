@@ -3974,6 +3974,12 @@ func rejoin_original_team(identity: int) -> Dictionary:
 ## team keeps its formation, slot, faction and members). The native formal/acting/current person, the roster's commander
 ## indices, the head seat and the officer list follow; the new captain's other seat is vacated (one person, one seat).
 ## The old captain stays an ordinary member. Refusals change nothing.
+## 交接即成定局 (2026-12-14): the captain commands as the native's own settle of command leaves a formal captain in
+## command (D39): no acting captain, and his command abilities drawn once (D60) if he had none. Before, the acting seat
+## named him too and abilities came only with the native's next settle (up to 15 steps away); a team that left in the
+## same call (a field captain seated at departure) carried a record TerrainArmy refuses (a formal captain named acting
+## reads as absent, and a commander without abilities), and the next save failed CORRUPT_SAVE (found on captain 3's
+## day 320).
 func hand_over_captain(team_id: int, identity: int) -> Dictionary:
 	if not active or crowd == null: return SiteRuntime.fail("UNSUPPORTED", "群眾未啟用")
 	var roster: Dictionary = native_roster(team_id)
@@ -3989,11 +3995,12 @@ func hand_over_captain(team_id: int, identity: int) -> Dictionary:
 	var officer_persons: Array = []
 	for officer: Variant in officers:
 		if int(officer) >= 0 and int(officer) < roster.units.size(): officer_persons.append(int(roster.units[int(officer)].person_id))
-	if not set_formation_fields(int(owner.formation_index), {"formal_person": identity, "acting_person": identity, "current_person": identity, "officer_persons": officer_persons}):
+	if not set_formation_fields(int(owner.formation_index), {"formal_person": identity, "acting_person": -1, "current_person": identity, "officer_persons": officer_persons}):
 		return SiteRuntime.fail("NATIVE_REFUSED", "原生群眾拒絕指定新隊長")
+	_draw_command_abilities(int(_index_by_id[identity]), identity)
 	var held_before: bool = roster_post_holders(team_id).has(identity)
 	roster["formal_commander"] = index
-	roster["acting_commander"] = index
+	roster["acting_commander"] = -1
 	roster["current_commander"] = index
 	roster["officers"] = officers
 	if roster.get("offices") is Dictionary and not roster.offices.is_empty():
@@ -4008,6 +4015,16 @@ func hand_over_captain(team_id: int, identity: int) -> Dictionary:
 	var synced: Dictionary = sync_to_site()
 	if not synced.ok: return synced
 	return SiteRuntime.ok("", {"changed": true})
+
+
+## A commander's command abilities, 0-100 each, drawn once (native D60 ensure_ability) when the native has none for
+## him yet. Drawn from his id (the same on every replay), not from the formation's native draw sequence.
+func _draw_command_abilities(index: int, identity: int) -> void:
+	if int(soldier_state(index).get("tactics", -1)) >= 0: return
+	var values := {}
+	for kind: String in ["tactics", "leadership", "coach"]:
+		values[kind] = float(posmod(hash([identity, kind, "command_ability"]), 101))
+	set_soldier_fields(index, values)
 
 
 ## G6.5: the native exit gate for a split. It refuses a host-controlled soldier, and the controlled cadre leads the split,

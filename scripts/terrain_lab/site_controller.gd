@@ -10879,6 +10879,12 @@ func team_captain_of_team(team_id: int) -> int:
 ## person, not solo, not garrisoned (a residents' team has no military member and stays captainless). -1 when none.
 ## 留下被俘的人 (2026-12-08): with `leave_held`, a captain held captive here is to be left behind
 ## (SiteBanditAftermath._leave_held), and the team seats a field captain as when he fell.
+## 隊長走散 (2026-12-14): an able captain standing out of his formation's reach (the native counts him absent: no
+## commander, so the team takes no order and no departure) is passed over the same way, among the members who stand with
+## the formation; he stays an ordinary member (an officer) and leaves with it. Where no field captain may be seated he
+## stays the answer, as before. Found on captain 3's day 320: a band's captain and three men walked to the Site's edge
+## after the raid while the other five held in the village; go_home was refused NO_COMMANDER every quarter of an hour,
+## the village's wounded bled out unbandaged and the lingering band fought again.
 func departure_captain(team_id: int, leave_held: bool = false) -> int:
 	if not _crowd_active(): return team_captain_of_team(team_id)
 	var crowd: Variant = lab.crowd_site
@@ -10889,12 +10895,19 @@ func departure_captain(team_id: int, leave_held: bool = false) -> int:
 	# The native's formal captain (the roster's copy follows it at the next sync; a fallen captain is cleared there first).
 	var formal := int(crowd.formation_state(int(team.get("formation", -1))).get("formal_person", -1))
 	var held_captain: bool = leave_held and formal > 0 and crowd._index_by_id.has(formal) and float(crowd.soldier_state(int(crowd._index_by_id[formal])).get("captive", 0.0)) > 0.0
-	if formal > 0 and not held_captain: return formal
-	if float(lab.terrain.site.get("combat_left", 0.0)) > 0.0: return -1
-	if bool(team.get("solo", false)) or team.get("person_ids", []).has(int(lab.controlled_person_id())): return -1
-	if region_slot != null and str(region_slot.control.get("faction_registry", {}).get("entries", {}).get(str(team.get("faction", -1)), {}).get("kind", "")) == "player": return -1
+	var formal_index := int(crowd._index_by_id.get(formal, -1)) if formal > 0 else -1
+	var formal_owner: Variant = crowd.person_owner(formal) if formal_index >= 0 else null
+	var strayed: bool = not held_captain and formal_owner != null and formal_owner.combat_can_act(formal_index) \
+		and not bool(crowd.formation_state(int(team.get("formation", -1))).get("commander_present", 1)) \
+		and not bool(crowd.crowd.get_soldier_presence(formal_index))
+	if formal > 0 and not held_captain and not strayed: return formal
+	# A strayed captain stays the answer (as before) wherever no field captain may be seated.
+	var none := formal if strayed else -1
+	if float(lab.terrain.site.get("combat_left", 0.0)) > 0.0: return none
+	if bool(team.get("solo", false)) or team.get("person_ids", []).has(int(lab.controlled_person_id())): return none
+	if region_slot != null and str(region_slot.control.get("faction_registry", {}).get("entries", {}).get(str(team.get("faction", -1)), {}).get("kind", "")) == "player": return none
 	var roster: Dictionary = crowd.native_roster(team_id)
-	if roster.is_empty() or not str(roster.get("garrison_feature_id", "")).is_empty(): return -1
+	if roster.is_empty() or not str(roster.get("garrison_feature_id", "")).is_empty(): return none
 	var heir := -1
 	var best: Array = []
 	for person: Variant in team.get("person_ids", []):
@@ -10902,16 +10915,17 @@ func departure_captain(team_id: int, leave_held: bool = false) -> int:
 		var index := int(crowd._index_by_id.get(identity, -1))
 		var owner: Variant = crowd.person_owner(identity)
 		if index < 0 or owner == null or crowd._actors.has(identity) or not owner.combat_can_act(index): continue
+		if strayed and (identity == formal or not bool(crowd.crowd.get_soldier_presence(index))): continue # with the formation
 		var role := int(crowd.soldier_state(index).get("military_role", 2))
 		if role == 2: continue # a civilian never leads a team out
 		var key := [1 if role == 1 else 0, int(reputation_of(identity).prestige), -identity]
 		if heir < 0 or key > best:
 			heir = identity
 			best = key
-	if heir < 0: return -1
-	if int(best[0]) == 0 and not crowd.native_set_military_role(heir, "officer").ok: return -1
+	if heir < 0: return none
+	if int(best[0]) == 0 and not crowd.native_set_military_role(heir, "officer").ok: return none
 	var handed: Dictionary = crowd.hand_over_captain(team_id, heir)
-	if not handed.ok: return -1
+	if not handed.ok: return none
 	# The native counts a commander present only from its next settle of command (up to 15 steps away); until then a
 	# departure in the same call was refused NO_COMMANDER. He is present by the presence the native gave him at its last
 	# settle (in the formation's radius: the same rule), as settle_command would decide.
