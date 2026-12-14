@@ -548,6 +548,9 @@ static func claim_head(lab: Variant, requester_id: int) -> Dictionary:
 	if int(head.holder) > 0: return Runtime.fail("BUSY", "首長在任")
 	var person: Dictionary = lab.site_controller.person_actions._person(requester_id, false)
 	if not _fit(person) or int(person.faction) != int(settlement.owner_faction) or not cell_in_jurisdiction(data, Vector2i(person.cell)): return Runtime.fail("NO_AUTHORITY", "須是在管轄內清醒自由的同陣營原人物")
+	# Nekki 2026-12-14: the player takes the seat only by the head succession rule (as the faction leader, or named by it).
+	var ruled: Dictionary = (load("res://scripts/terrain_lab/site_head_succession.gd") as Script).call("may_take", lab, requester_id)
+	if not ruled.ok: return ruled
 	SiteOffices.vacate_unless(settlement.offices, func(holder: int) -> bool: return holder != requester_id)
 	head.holder = requester_id
 	settlement.offices.duty_ai = not bool(person.player)

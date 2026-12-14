@@ -75,6 +75,7 @@ var _resident_check := -1
 var last_resident_schedule: Dictionary = {}
 const Reputation = preload("res://scripts/terrain_lab/person_reputation.gd")
 const DutyAI = preload("res://scripts/terrain_lab/site_duty_ai.gd")
+const HeadSuccession = preload("res://scripts/terrain_lab/site_head_succession.gd") # Nekki 2026-12-14: vacant head seat rule.
 const PersonSocialPacket = preload("res://scripts/terrain_lab/person_social.gd")
 const PersonSkills = preload("res://scripts/terrain_lab/person_skills.gd")
 const MODES := ["查看", "手動採集", "隊員採集區", "清理區", "勘探區", "建設區", "馬羊捕捉區", "復育原生植被區"]
@@ -9108,6 +9109,7 @@ func _settlement_page_text() -> String:
 	var level := int(state.level)
 	lines.append("%s · %s" % [str(state.name), ("%d 級%s" % [level, str(Runtime.SETTLEMENT_LEVEL_NAMES[level])]) if level > 0 else "中心施工中"])
 	lines.append("陣營 %d · 管轄半徑 %d 格 · %s：%s" % [int(state.owner_faction), int(state.radius), str(state.head_title), ("原人物 #%d" % int(state.head)) if int(state.head) > 0 else "空缺"])
+	if int(state.head) <= 0 and level > 0: lines.append(_head_succession_text(int(state.owner_faction)))
 	lines.append("登記居民 %d 人（管轄內、同陣營、存活、已登記住宅）" % int(state.get("population", 0)))
 	lines.append("狀態：生效" if bool(state.effective) else "狀態：停效（%s）" % "、".join(state.reasons))
 	lines.append("普通建物新升級上限：%d 級" % (clampi(level, 1, Runtime.CIVIL_MAX_GRADE) if bool(state.effective) else 1))
@@ -9120,6 +9122,16 @@ func _settlement_page_text() -> String:
 	if int(fall.contest_faction) >= 0: lines.append("攻陷計時：陣營 %d · %.0f／%.0f 遊戲秒" % [int(fall.contest_faction), float(fall.contest_seconds), Settlement.CAPTURE_SECONDS])
 	if _crowd_active(): lines.append("群眾戰鬥中：聚落頁唯讀，不接受命令。")
 	return "\n".join(lines)
+
+## Nekki 2026-12-14: who fills the vacant head seat, by the head succession rule.
+func _head_succession_text(faction: int) -> String:
+	var ranked: Array = HeadSuccession.order(lab)
+	var leader: int = HeadSuccession.leader_of(lab, faction)
+	var controlled := int(lab.controlled_person_id())
+	var first := ("原人物 #%d（威望 %d、統率 %d）" % [int(ranked[0].id), int(ranked[0].prestige), int(ranked[0].leadership)]) if not ranked.is_empty() else "目前沒有合格人選"
+	if leader > 0 and leader == controlled: return "首長空缺：你是勢力首領，可在下方任命；空缺到期仍未任命，由管轄內威望最高者就任（同分比統率），目前是%s" % first
+	if leader > 0: return "首長空缺：由勢力首領 #%d 任命管轄內威望最高者（同分比統率），目前是%s" % [leader, first]
+	return "首長空缺：勢力沒有首領，空缺到期由管轄內威望最高者就任（同分比統率），目前是%s" % first
 
 func _open_settlement(host: Window = null) -> void:
 	if _existing_dialog("settlement", "site", host): return
@@ -9140,12 +9152,34 @@ func _open_settlement(host: Window = null) -> void:
 	var row := HBoxContainer.new()
 	column.add_child(row)
 	var buttons: Array[Button] = []
+	# Nekki 2026-12-14: the faction leader (the player) appoints the vacant head seat: anyone of the succession order.
+	var appoint_row := HBoxContainer.new()
+	column.add_child(appoint_row)
+	var appoint_pick := OptionButton.new()
+	appoint_pick.name = "SettlementAppointPick"
+	appoint_row.add_child(appoint_pick)
+	var appoint_buttons: Array[Button] = [] # an array: the update lambda below captures it before the button exists
 	var update := func() -> void:
 		summary.text = _settlement_page_text()
 		for button: Button in buttons: button.disabled = _crowd_active() or Settlement.record(lab.terrain).is_empty()
+		var record: Dictionary = Settlement.record(lab.terrain)
+		var controlled := int(lab.controlled_person_id())
+		var may_appoint: bool = not record.is_empty() and int(record.get("level", 0)) > 0 and int(SiteOffices.head_position(record.offices).get("holder", -1)) <= 0 \
+			and HeadSuccession.leader_of(lab, int(record.owner_faction)) == controlled
+		appoint_pick.clear()
+		if may_appoint:
+			for ranked: Dictionary in HeadSuccession.order(lab):
+				appoint_pick.add_item("#%d 威望 %d 統率 %d%s" % [int(ranked.id), int(ranked.prestige), int(ranked.leadership), "（你）" if int(ranked.id) == controlled else ""], int(ranked.id))
+		appoint_row.visible = may_appoint
+		for button: Button in appoint_buttons: button.disabled = _crowd_active() or not may_appoint or appoint_pick.item_count == 0
 	var invoke := func(action: String) -> void:
 		if not is_same(terrain_owner, lab.terrain):
 			show_result(Runtime.fail("STALE_SITE", "原聚落頁來源已變更"))
+			return
+		if action == "appoint":
+			show_result(HeadSuccession.appoint(lab, int(lab.controlled_person_id()), appoint_pick.get_selected_id()) if appoint_pick.selected >= 0 \
+				else Runtime.fail("NO_TARGET", "請先選要任命的人"))
+			update.call()
 			return
 		var result: Dictionary = Settlement.claim_head(lab, int(lab.controlled_person_id())) if action == "claim" \
 			else Settlement.request_upgrade(lab, int(lab.controlled_person_id()), reserves_cell)
@@ -9156,6 +9190,7 @@ func _open_settlement(host: Window = null) -> void:
 		update.call()
 	buttons.append(_button(row, "升級聚落（原地施工）", "SettlementUpgrade", func() -> void: invoke.call("upgrade")))
 	buttons.append(_button(row, "就任空缺首長", "SettlementClaimHead", func() -> void: invoke.call("claim")))
+	appoint_buttons.append(_button(appoint_row, "任命首長", "SettlementAppointHead", func() -> void: invoke.call("appoint")))
 	dialog.close_requested.connect(dialog.queue_free)
 	update.call()
 	_show_dialog(dialog, "settlement", "site", host)

@@ -91,6 +91,10 @@ static func take_settlement_head(lab: Variant, requester_id: int, person_id: int
 	var person: Dictionary = lab.site_controller.person_actions._person(person_id, false)
 	if not Settlement._fit(person) or int(person.faction) != int(settlement.owner_faction) or not Settlement.cell_in_jurisdiction(data, Vector2i(person.cell)):
 		return Runtime.fail("NO_TARGET", "須是在管轄內清醒自由的同陣營原人物")
+	if contest.is_empty():
+		# Nekki 2026-12-14: a controlled take follows the head succession rule (as the faction leader, or named by it).
+		var ruled: Dictionary = (load("res://scripts/terrain_lab/site_head_succession.gd") as Script).call("may_take", lab, person_id)
+		if not ruled.ok: return ruled
 	var committed: Dictionary = commit_head(settlement.offices, person_id)
 	if not committed.ok: return committed
 	var closed_episode: Dictionary = {}

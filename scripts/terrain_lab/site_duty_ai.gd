@@ -21,6 +21,7 @@ const Settlement = preload("res://scripts/terrain_lab/site_settlement.gd")
 const SiteSocial = preload("res://scripts/terrain_lab/site_social.gd")
 const VacancyEpisode = preload("res://scripts/terrain_lab/site_vacancy_episode.gd") # R5 S6: per-tick family vacancy caller.
 const Take = preload("res://scripts/terrain_lab/site_take_office.gd") # R5 S8: settlement seat contest entries.
+const HeadSuccession = preload("res://scripts/terrain_lab/site_head_succession.gd") # Nekki 2026-12-14: who takes a vacant head seat.
 const ContestInvitation = preload("res://scripts/terrain_lab/site_contest_invitation.gd") # R7 E: the live companion-invitation trigger.
 const Clock = preload("res://scripts/terrain_lab/site_vacancy_clock.gd") # R5 S9: owner proven day for the vacancy clock.
 const PersonSocial = preload("res://scripts/terrain_lab/person_social.gd") # R5 S9: read-only packet access.
@@ -181,7 +182,11 @@ static func settle_family_vacancy(lab: Variant) -> void:
 		var settlement_day: int = _owner_proven_day(lab, {"kind": "settlement", "site_id": site_id, "org_id": str(settlement.get("settlement_id", ""))}, Settlement.faction_members(lab, int(settlement.get("owner_faction", -1))).keys())
 		if settlement_day >= 0: Take.observe_settlement_proven_day(lab, settlement_day)
 		var open_settlement: Dictionary = VacancyEpisode.find_open(site.get("vacancy_episodes", {}), "settlement", site_id)
-		if not open_settlement.is_empty() and str(open_settlement.timer.status) == "deadline_reached":
+		# Nekki 2026-12-14: a vacancy nobody stands in follows the head succession rule (the faction leader appoints; without
+		# one the order takes it at the deadline). An episode with candidates or ballots of its own keeps the R5 contest.
+		if not open_settlement.is_empty() and open_settlement.candidates.is_empty() and open_settlement.ballots.is_empty():
+			HeadSuccession.step(lab, open_settlement)
+		elif not open_settlement.is_empty() and str(open_settlement.timer.status) == "deadline_reached":
 			Take.settle_settlement_contest(lab, _contest_leadership(lab, open_settlement))
 
 ## R5 S9: the owner's proven political day: the latest stored G0 stamp among the owner's affiliated members (site_vacancy_clock).
