@@ -1,7 +1,17 @@
 # 專案指揮中心狀態看板
 
-更新：2026-12-14 08:20（台北）
+更新：2026-12-14 09:05（台北）
 CURRENT 指揮中心：cmsg_019ZbHjQVQy2cHmPmpt2suCGXggCgHtXB5aprGa5fspkWt（12/06 00:11 起）。前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGXdHoMXphU1nomYnA6KXbis（12/02–12/06）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCGP8qKyKtzEnanCqxBu7uERd（11/27 10:00–12/02）；再前任 cmsg_019ZbHjQVQy2cHmPmpt2suCG2UnWm8262XqHxM4sjFiZWJ（11/20 08:00–11/27 10:05）。
+
+## 2026-12-14 09:05（台北）土匪隊長走散、回巢被拒；換隊長一次到位（d75cfd5c，未推送）
+- HEADVILLAGE1：隊長 3 從第 320 日續 10 天全過（`evidence/HEAD1214/captain3_after`，第 330 日）。首領 259 在第 320 日第一個平靜時刻任命 #551 當村長；玩家活過原本斷糧的第 328 日；死亡維持 10。
+- 未解那一項找到了：夜襲打完，土匪 105 的隊長和三人走到 Site 邊、五人留在村裡；原生只認在陣形範圍內的隊長，隊伍因此「沒有指揮」，不接軍令也不能出發，回巢每 15 分鐘被拒。傷者沒人包紮流血死，土匪又跟村民打起來，有一輪玩家被打死。
+- 修正 `SiteController.departure_captain`：能動但不在陣形範圍內的隊長，比照陣亡由留在陣形裡的人臨時接任（軍官優先、威望、編號小）；原隊長留在隊上一起走。不能補位的情況（打仗中、一人隊、玩家的隊、玩家勢力、駐營）照舊回原隊長。
+- 帶出第二個問題：`CrowdSite.hand_over_captain` 把新隊長同時記成「代理」，而且沒當過隊長的人還沒有指揮能力值；同一刻出發的隊伍離場紀錄被 TerrainArmy 判非法，下一步存檔 CORRUPT_SAVE。改成和原生結算後一樣：沒有代理、沒有能力值就照編號抽一次（0–100）。12/02 的陣亡補位也有同樣隱患，一併修好。
+- 找法（記在 memory）：存檔驗證失敗時把那筆隊伍倒成 JSON，再用逐行標記的驗證副本跑，指到 terrain_army.gd 9730 行。證據 `evidence/STRAY1214`。
+- 驗證：新測試 `site_strayed_captain_test` 過；第 320 日重跑兩輪都在第一次就回巢、沒有存檔錯誤，死亡 11（原 13）、戰後收治 2（原 0）、玩家活著；土匪／討伐／劫掠／補位／撤村 17 項全過（STRAYCAP2 19/19）。
+- 下次 FULL 加 `site_strayed_captain_test`。
+- 跑中：BREADTH1214A（08:58 起）隊長 3 第 330→345 日、隊長 4 `piece62`、酋長 2 `piece8`、領袖 2 `piece14`、隊長 2 `piece14`、村長 3 `piece12`。
 
 ## 2026-12-14 08:20（台北）第 320 日卡死三層（b9e2ce4c）；村長空缺照 Nekki B＋A（ac09f5ba）；出生職務 AI（a0c1a4dc）；均未推送
 - 隊長 3 村子斷糧追到根：第 158 日 NPC 村長戰死後永遠沒人補（空缺競爭沒人參選也沒人投票）；劇本出生的 NPC 村長還沒開職務 AI（a0c1a4dc，30 村都一樣）。
